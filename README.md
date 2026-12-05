@@ -5,6 +5,7 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 ## Fonctionnalités
 
 - **Graphe interactif** (d3) : deux personnes sont reliées dès qu'elles ont partagé un évènement, et le trait s'épaissit avec le nombre d'évènements. Filtres par cercle (tous ou aucun d'un clic), période ou évènement, et remise à zéro des filtres. Vue « personnes et évènements ». Classement des plus connectés et des passerelles entre cercles.
+- **Graphes de relations** (onglet Relations) : le réseau des liens directs, coloré par type de relation et fléché pour les liens orientés, avec la parenté déduite en option. Un arbre familial par générations autour de la personne choisie : un clic sur une carte recentre l'arbre.
 - **Fiches de personnes** : photo, e-mail, téléphone, date de naissance (avec ou sans l'année), adresse et note. Âge et anniversaires à venir.
 - **Calendriers** : vue mensuelle et vue annuelle des évènements, avec les anniversaires en option. Un clic ouvre la fiche de l'évènement, et le « + » d'un jour en crée un à cette date.
 - **Types d'évènements** : mariage, anniversaire, fête, repas, naissance, baptême, obsèques, vacances, sortie, réunion, vie associative, autre. Le type est deviné d'après le titre, et vous pouvez filtrer par type dans la liste, les calendriers et le graphe.
@@ -40,6 +41,8 @@ Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé 
 | `src/main.js` | Interface : graphe, tableaux, formulaires, import |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
 | `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |
+| `src/relations.js` | Onglet Relations : réseau des liens et arbre familial |
+| `src/familytree.js` | Mise en page de l'arbre par générations (sans DOM) |
 | `src/kinship.js` | Déduction de la parenté (sans DOM) |
 | `src/files.js` | Pièces jointes dans IndexedDB |
 | `src/contacts.js` | Lecture des fichiers CSV et vCard (sans DOM) |

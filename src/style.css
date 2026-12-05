@@ -182,3 +182,27 @@ button.cal-md.bdonly{box-shadow:inset 0 0 0 1.5px var(--c)}
 .cal-md.today{outline:2px solid var(--ink);outline-offset:-2px}
 @media(max-width:700px){.cal-d{min-height:64px}.cal-it{font-size:0;padding:0;min-height:8px;border-left:0;background:var(--c)}.cal-it span{font-size:12px}.cal-it.bd{background:none}.cal-h div{padding:6px 2px}}
 #fm .box h3{font-size:15px;margin:0 0 10px}
+
+/* relations */
+.rwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;padding:20px max(4vw,16px) 40px}
+@media(max-width:900px){.rwrap{grid-template-columns:minmax(0,1fr)}}
+.rtools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:10px}
+.rt{font-size:14px}
+.rtools select{min-height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);margin-left:4px;font-size:14px}
+.rlegend{margin-bottom:10px}
+.rleg{cursor:pointer}
+.rleg input{width:15px;height:15px;accent-color:var(--acc);margin:0}
+.rl{stroke-opacity:.85}
+.rl.ded{stroke:light-dark(#9aa3b2,#5a6273);stroke-dasharray:3 4;stroke-opacity:.8}
+#rg .ini{fill:#fff;font:600 12px Sora,sans-serif;text-anchor:middle;stroke:none;pointer-events:none}
+#rg image{pointer-events:none}
+.tree .tl,.tree .tf{fill:none;stroke:light-dark(#9aa3b2,#5a6273);stroke-width:1.6}
+.tree .tf{stroke-dasharray:4 4}
+.tree .tc{stroke:#d9466f;stroke-width:2.5}
+.card{cursor:pointer}
+.card rect{fill:var(--bg);stroke-width:2}
+.card.root rect{fill:var(--panel);stroke:var(--acc)!important;stroke-width:3}
+.card:hover rect{fill:var(--panel)}
+.card .cn{font:600 13px Inter,sans-serif;fill:var(--ink)}
+.card .ck2{font:12px Inter,sans-serif;fill:var(--mute)}
+.card text{pointer-events:none}

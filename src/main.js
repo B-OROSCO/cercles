@@ -3,6 +3,7 @@ import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_T
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE } from './files.js';
 import { buildFamily, relatives } from './kinship.js';
+import { initRelations } from './relations.js';
 import { monthWeeks, birthdaysIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
@@ -307,7 +308,7 @@ function renderStats() {
   $('#sample').hidden = !D.exemple;
   $('#out').value = exportJSON();
 }
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'graphe') drawGraph(); }
+function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
 function commit() { save(); all(); }
 
 /* ---------- fenêtres ---------- */
@@ -630,8 +631,9 @@ $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données pa
 $('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], exemple: false })));
 
 /* ---------- navigation ---------- */
-const VIEWS = ['graphe', 'personnes', 'evenements', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); }
+const REL = initRelations({ getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onShow: id => { sel = id; location.hash = 'graphe'; } });
+const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'cercles', 'donnees']; let view = '';
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); }
 addEventListener('hashchange', route);
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();
