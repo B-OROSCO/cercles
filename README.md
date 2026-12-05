@@ -4,11 +4,13 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 
 ## Fonctionnalités
 
-- **Graphe interactif** (d3) : deux personnes sont reliées dès qu'elles ont partagé un évènement, et le trait s'épaissit avec le nombre d'évènements. Filtres par cercle, période ou évènement. Vue « personnes et évènements ». Classement des plus connectés et des passerelles entre cercles.
+- **Graphe interactif** (d3) : deux personnes sont reliées dès qu'elles ont partagé un évènement, et le trait s'épaissit avec le nombre d'évènements. Filtres par cercle (tous ou aucun d'un clic), période ou évènement, et remise à zéro des filtres. Vue « personnes et évènements ». Classement des plus connectés et des passerelles entre cercles.
 - **Fiches de personnes** : photo, e-mail, téléphone, date de naissance (avec ou sans l'année), adresse et note. Âge et anniversaires à venir.
+- **Évènements** : recherche des participants par prénom ou nom, tri par prénom ou par nom, filtre par cercle ou par participation. Images et documents joints à chaque évènement (stockés dans le navigateur, avec IndexedDB).
+- **Parenté déduite** : à partir des liens parent / enfant, frère / sœur, grand-parent et conjoints, et du genre de chacun, la fiche liste toute la famille. Exemples : père, sœur, demi-frère, grand-mère, oncle, nièce, cousin germain, beau-frère, gendre, tante par alliance.
 - **Liens directs typés** : conjoints, parent / enfant, frère / sœur, grand-parent, autre famille, amis, collègues, manager, autre. Les liens orientés se lisent dans les deux sens (« parent de » ou « enfant de »), avec une précision libre en option.
 - **Import de contacts** : CSV (Google Contacts, Outlook, tableur, en français ou en anglais) et vCard `.vcf` (iPhone, Android, Mac, y compris vCard 2.1 en quoted-printable). Un aperçu s'affiche avant l'import. Les doublons sont détectés et leurs fiches complétées sans rien écraser. Les groupes du fichier sont rattachés aux cercles du même nom.
-- **Données locales** : tout reste dans le navigateur (`localStorage`). Vous pouvez exporter et importer en JSON. Les anciens exports de l'artefact sont migrés automatiquement.
+- **Données locales** : tout reste dans le navigateur (`localStorage`). Les pièces jointes sont dans IndexedDB. La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
 
 ## Développement
 
@@ -35,6 +37,8 @@ Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé 
 | `index.html` | Structure de la page et des onglets |
 | `src/main.js` | Interface : graphe, tableaux, formulaires, import |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
+| `src/kinship.js` | Déduction de la parenté (sans DOM) |
+| `src/files.js` | Pièces jointes dans IndexedDB |
 | `src/contacts.js` | Lecture des fichiers CSV et vCard (sans DOM) |
 | `src/style.css` | Styles (thème clair et sombre) |
 | `tests/` | Tests unitaires |

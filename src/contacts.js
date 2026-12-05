@@ -1,9 +1,9 @@
 // Lecture de fichiers de contacts : CSV (Google, Outlook, Apple, tableur) et vCard (.vcf).
 // Fonctions pures, sans DOM : testées dans tests/contacts.test.js.
-import { normBirth } from './model.js';
+import { normBirth, normGenre } from './model.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ nom: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ nom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -47,6 +47,7 @@ const COLS = {
   adresse: /(address|adresse|street|rue)/,
   city: /^(home city|city|ville|address 1 city|business city)$/,
   note: /^(notes?|commentaires?|remarques?)$/,
+  genre: /^(gender|genre|sexe|civilite|title|titre|name prefix)$/,
   groups: /(group membership|groups?|categories|groupes?|labels?|etiquettes?)/,
 };
 
@@ -58,7 +59,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
-    for (const f of ['full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
+    for (const f of ['genre', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
       if (COLS[f].test(k) && !(f === 'adresse' && COLS.email.test(k))) { (m[f] ??= []).push(i); return; }
     }
   });
@@ -79,6 +80,7 @@ export function parseCSV(text) {
   return rows.slice(1).map(r => {
     const c = blank();
     c.nom = pick(r, 'full') || [pick(r, 'first'), pick(r, 'middle'), pick(r, 'last')].filter(Boolean).join(' ');
+    c.genre = normGenre(pick(r, 'genre'));
     c.email = (m.email || []).map(i => (r[i] || '').split(/\s*:::\s*/)[0].trim()).find(v => v.includes('@')) || '';
     c.tel = firstOf(r, 'tel');
     c.naissance = normBirth(pick(r, 'birth'));
@@ -147,6 +149,7 @@ export function parseVCard(text) {
       case 'TEL': if (!c.tel || (isPref && !pref.tel)) { c.tel = unesc(value).replace(/^tel:/i, '').trim(); pref.tel = isPref; } break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;
       case 'ADR': if (!c.adresse || isPref) { const [, ext, rue, ville, region, cp, pays] = splitEsc(value, ';'); c.adresse = [ext, rue, [cp, ville].filter(s => s && s.trim()).join(' '), region, pays].map(s => (s || '').replace(/\s*\n\s*/g, ', ').trim()).filter(Boolean).join(', '); } break;
+      case 'GENDER': case 'X-GENDER': c.genre = normGenre(value.split(';')[0]); break;
       case 'NOTE': c.note = unesc(value).trim(); break;
       case 'CATEGORIES': c.categories.push(...splitEsc(value, ',').map(s => s.trim()).filter(Boolean)); break;
       case 'PHOTO': {

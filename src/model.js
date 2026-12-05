@@ -81,6 +81,14 @@ export function birthInfo(s, now = new Date()) {
 const S = v => String(v ?? '');
 const photoOk = p => (/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(p || '') ? p : '');
 
+/** 'h', 'f' ou '' (non précisé). Accepte aussi M/F, homme/femme, male/female. */
+export function normGenre(v) {
+  const s = String(v || '').trim().toLowerCase().replace(/[.;].*$/, '');
+  if (/^(h|m|homme|male|masculin|man|mr|monsieur)$/.test(s)) return 'h';
+  if (/^(f|w|femme|female|féminin|feminin|woman|mme|mlle|madame|mademoiselle|mrs|ms|miss)$/.test(s)) return 'f';
+  return '';
+}
+
 export function normPerson(p) {
   return {
     id: S(p.id || uid()), nom: S(p.nom || 'Sans nom'),
@@ -88,6 +96,7 @@ export function normPerson(p) {
     note: S(p.note), photo: photoOk(p.photo),
     email: S(p.email).trim(), tel: S(p.tel).trim(),
     naissance: normBirth(p.naissance), adresse: S(p.adresse).trim(),
+    genre: normGenre(p.genre),
   };
 }
 
@@ -97,18 +106,20 @@ export function norm(o) {
   return {
     cercles: A(o.cercles).map(c => ({ id: S(c.id || uid()), nom: S(c.nom || 'Cercle'), couleur: col(c.couleur) })),
     personnes: A(o.personnes).map(normPerson),
-    evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String) })),
+    evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String), fichiers: A(e.fichiers).filter(f => f && f.id).map(f => ({ id: S(f.id), nom: S(f.nom || 'fichier'), type: S(f.type), taille: +f.taille || 0 })) })),
     liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),
     exemple: !!o.exemple,
   };
 }
+
+const GENRES = { he: 'f', ja: 'h', cl: 'f', th: 'h', lu: 'f', sa: 'h', ju: 'f', an: 'h', na: 'f', ma: 'h', so: 'f', ka: 'h', el: 'f', ga: 'h' };
 
 export function sample() {
   const C = [['fam', 'Famille', '#e0533c'], ['ami', 'Amis', '#1c9a85'], ['pro', 'Professionnel', '#3a6bd4'], ['asso', 'Association', '#c4891a']].map(([id, nom, couleur]) => ({ id, nom, couleur }));
   const P = [['he', 'Hélène Martin', ['fam'], '1961-02-11'], ['ja', 'Jacques Martin', ['fam'], '1958-08-30'], ['cl', 'Claire Martin', ['fam'], '1990-03-14'], ['th', 'Thomas Martin', ['fam'], '1993-12-02'], ['lu', 'Lucie Bernard', ['fam', 'ami'], '--06-19'],
     ['sa', 'Sami Haddad', ['ami']], ['ju', 'Julie Moreau', ['ami', 'pro']], ['an', 'Antoine Roux', ['ami', 'asso']], ['na', 'Nadia Benali', ['ami']],
     ['ma', 'Marc Lefèvre', ['pro']], ['so', 'Sophie Garnier', ['pro']], ['ka', 'Karim Diallo', ['pro', 'asso']], ['el', 'Élodie Petit', ['pro']], ['ga', 'Gérard Fontaine', ['asso']]]
-    .map(([id, nom, cercles, naissance]) => normPerson({ id, nom, cercles, naissance }));
+    .map(([id, nom, cercles, naissance]) => normPerson({ id, nom, cercles, naissance, genre: GENRES[id] }));
   const E = [['Noël en famille', '2025-12-25', 'Chez Hélène', 'fam', ['he', 'ja', 'cl', 'th', 'lu']],
     ['Anniversaire de Claire', '2026-03-14', 'Lyon', '', ['cl', 'th', 'ju', 'sa', 'lu', 'he']],
     ['Séminaire d\'équipe', '2026-04-09', 'Annecy', 'pro', ['ma', 'so', 'ka', 'el', 'ju']],
@@ -117,8 +128,8 @@ export function sample() {
     ['Pot de départ de Marc', '2026-09-26', 'Bureau', 'pro', ['ma', 'so', 'ka', 'el', 'ju', 'an']],
     ['Assemblée de l\'association', '2026-10-17', 'Salle des fêtes', 'asso', ['an', 'ka', 'na', 'ga']],
     ['Crémaillère de Sami', '2026-11-21', 'Villeurbanne', 'ami', ['sa', 'ju', 'an', 'na', 'cl', 'el']]]
-    .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, date, lieu, cercle, participants }));
-  const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['cl', 'th', 'fratrie', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
+    .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, date, lieu, cercle, participants, fichiers: [] }));
+  const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['th', 'lu', 'conjoint', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
     .map(([a, b, type, libelle]) => ({ id: uid(), a, b, type, libelle }));
   return { cercles: C, personnes: P, evenements: E, liens: L, exemple: true };
 }

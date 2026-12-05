@@ -1,6 +1,8 @@
 import * as d3 from 'd3';
 import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, linkLabel, roleOf, normBirth, birthInfo, nameKey } from './model.js';
 import { parseContacts } from './contacts.js';
+import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE } from './files.js';
+import { buildFamily, relatives } from './kinship.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -103,6 +105,30 @@ function hl() {
 }
 function focusNode(id) { sel = id; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
+/* ---------- pièces jointes : affichage ---------- */
+/** Famille déduite des liens de parenté (père, cousine, beau-frère…). */
+function famBox(p) {
+  const Pm = pById(), fam = relatives(buildFamily(D), p.id);
+  if (!fam.length) return '';
+  return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li>${V.byId.has(o.id) ? `<button class="link" data-act="sel" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : `<b>${esc(o.nom)}</b>`}<small>${esc(r.label)}</small></li>`; }).join('')}</ul>
+    <p class="note" style="margin-top:8px">Déduit des liens parent / enfant, frère / sœur et conjoints. Précisez le genre de chacun pour lire « père » ou « mère ».</p></div>`;
+}
+function filesBox(e) {
+  if (!e.fichiers.length) return '';
+  const imgs = e.fichiers.filter(isImage), docs = e.fichiers.filter(f => !isImage(f));
+  return `<div class="box"><h3>Images et documents</h3>
+    ${imgs.length ? `<div class="gallery">${imgs.map(f => `<a data-fid="${esc(f.id)}" data-view title="${esc(f.nom)}" target="_blank" rel="noopener"><img alt="${esc(f.nom)}"></a>`).join('')}</div>` : ''}
+    ${docs.length ? `<ul class="list">${docs.map(f => `<li><a class="link" data-fid="${esc(f.id)}" ${isViewable(f) ? 'data-view target="_blank" rel="noopener"' : `download="${esc(f.nom)}"`}>${esc(f.nom)}</a><small>${fmtSize(f.taille)}${isViewable(f) ? '' : ' · téléchargement'}</small></li>`).join('')}</ul>` : ''}</div>`;
+}
+/** Remplit les liens et vignettes une fois les fichiers lus dans IndexedDB. */
+async function hydrateFiles(rootEl) {
+  for (const a of rootEl.querySelectorAll('[data-fid]')) {
+    const u = await fileURL(a.dataset.fid).catch(() => '');
+    if (!u) { a.replaceWith(Object.assign(document.createElement('span'), { className: 'note', textContent: 'Fichier absent de ce navigateur' })); continue; }
+    a.href = u; const img = a.querySelector('img'); if (img) img.src = u;
+  }
+}
+
 function neigh(id) { const out = []; for (const l of V.links) { const o = l.source.id === id ? l.target : l.target.id === id ? l.source : null; if (o) out.push({ n: o, l }); } return out; }
 function factsHTML(p) {
   const rows = [];
@@ -127,6 +153,7 @@ function panel() {
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      ${famBox(p)}
       ${rel.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${rel.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small></li>`).join('')}</ul></div>` : ''}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;
@@ -136,7 +163,9 @@ function panel() {
     const e = n.ref, pp = neigh(n.id).filter(x => x.l.t === 'pe');
     P.innerHTML = `<div class="box"><h2>${esc(e.titre)}</h2><p class="note">${fdate(e.date)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p><div class="chips" style="margin-top:8px">${chip(e.cercle)}</div>
       <div class="btns"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      ${filesBox(e)}
       <div class="box"><h3>${plural(pp.length, 'participant', 'participants')}</h3><ul class="list">${pp.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button></li>`).join('')}</ul></div>`;
+    hydrateFiles(P);
     return;
   }
   const ppl = V.nodes.filter(x => x.k === 'p');
@@ -152,7 +181,8 @@ function panel() {
 }
 function filters() {
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
-  $('#filters').innerHTML = `<div class="box"><h3>Cercles</h3>${D.cercles.map(c => `<label class="ck"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join('')}
+  $('#filters').innerHTML = `<div class="btns" style="margin:0 0 14px"><button class="sm" data-act="freset">Réinitialiser les filtres</button></div>
+  <div class="box"><h3>Cercles</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button></div>${D.cercles.map(c => `<label class="ck"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join('')}
     <label class="ck"><input type="checkbox" data-f="cer" value="_" ${F.cer.has('_') ? 'checked' : ''}><i class="dot" style="background:#8a90a0"></i>Sans cercle</label></div>
   <div class="box"><h3>Affichage</h3>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="p" ${F.mode === 'p' ? 'checked' : ''}>Personnes reliées entre elles</label>
@@ -198,7 +228,7 @@ function renderPeople() {
 function renderEvents() {
   const C = cById(), P = pById(), q = $('#qe').value.trim().toLowerCase();
   const rows = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date)).filter(e => !q || (e.titre + ' ' + e.lieu).toLowerCase().includes(q));
-  $('#te').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Date</th><th>Évènement</th><th>Participants</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td class="d" data-l="Date">${fdate(e.date)}</td><td data-l="Évènement"><b>${esc(e.titre)}</b><div class="note">${esc(e.lieu)}${C.has(e.cercle) ? (e.lieu ? ' · ' : '') + esc(C.get(e.cercle).nom) : ''}</div></td><td data-l="Participants"><span class="note">${plural(e.participants.length, 'personne', 'personnes')} :</span> ${e.participants.map(id => esc(P.get(id)?.nom || '?')).join(', ')}</td><td class="a"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
+  $('#te').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Date</th><th>Évènement</th><th>Participants</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td class="d" data-l="Date">${fdate(e.date)}</td><td data-l="Évènement"><b>${esc(e.titre)}</b><div class="note">${esc(e.lieu)}${C.has(e.cercle) ? (e.lieu ? ' · ' : '') + esc(C.get(e.cercle).nom) : ''}${e.fichiers.length ? `${e.lieu || C.has(e.cercle) ? ' · ' : ''}${plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')}` : ''}</div></td><td data-l="Participants"><span class="note">${plural(e.participants.length, 'personne', 'personnes')} :</span> ${e.participants.map(id => esc(P.get(id)?.nom || '?')).join(', ')}</td><td class="a"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
     : `<div class="empty">${q ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…'}</div>`;
 }
 function renderCircles() {
@@ -257,7 +287,7 @@ function formPerson(p) {
   const preview = () => { fm.querySelector('#pv').innerHTML = avatar({ ...p, nom: fm.elements.nom.value || p.nom || '?', photo }, 72); fm.querySelector('#prm').hidden = !photo; };
   modal(`<h3>${isNew ? 'Nouvelle personne' : 'Modifier la personne'}</h3>
     <div class="photo-edit"><span id="pv"></span><div class="btns" style="margin:0"><label class="sm" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 10px;cursor:pointer;font-size:14px;min-height:36px">Choisir une photo<input type="file" id="ph" accept="image/*" hidden></label><button type="button" class="sm ghost" id="prm">Retirer</button></div></div>
-    <label class="f">Nom<input name="nom" required value="${esc(p.nom)}" autocomplete="off"></label>
+    <div class="two"><label class="f">Prénom et nom<input name="nom" required value="${esc(p.nom)}" autocomplete="off"></label><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><label class="f">Adresse<input name="adresse" value="${esc(p.adresse)}"></label></div>
@@ -266,7 +296,7 @@ function formPerson(p) {
     const nom = f.nom.value.trim(); if (!nom) { $('#err').textContent = 'Le nom est obligatoire.'; return false; }
     const nb = f.naissance.value.trim(), b = normBirth(nb);
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
-    Object.assign(p, { nom, cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, adresse: f.adresse.value.trim(), photo });
+    Object.assign(p, { nom, cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
     if (isNew) D.personnes.push(p); commit();
   });
   preview();
@@ -277,21 +307,96 @@ function formPerson(p) {
     try { photo = await toPhoto(await readAsDataURL(f)); preview(); $('#err').textContent = ''; } catch { $('#err').textContent = 'Cette image n\'a pas pu être lue.'; }
   });
 }
+/** Prénom = premier mot du nom ; nom de famille = le reste. */
+const splitName = nom => { const w = nom.trim().split(/\s+/); return { prenom: w[0] || '', famille: w.slice(1).join(' ') || w[0] || '' }; };
+const cmpFr = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
+const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
 function formEvent(e) {
-  const isNew = !e; e = e || { id: uid(), titre: '', date: today(), lieu: '', cercle: '', participants: [] };
-  const ps = [...D.personnes].sort((a, b) => a.nom.localeCompare(b.nom, 'fr')), C = cById();
+  const isNew = !e; e = e || { id: uid(), titre: '', date: today(), lieu: '', cercle: '', participants: [], fichiers: [] };
+  const C = cById();
+  const chosen = new Set(e.participants);
+  // Pièces jointes : on n'écrit dans IndexedDB qu'à l'enregistrement.
+  const files = e.fichiers.map(f => ({ ...f })), added = new Map(), removed = new Set();
+  const st = { q: '', tri: 'prenom', cer: '', vue: 'tous' };
   modal(`<h3>${isNew ? 'Nouvel évènement' : 'Modifier l\'évènement'}</h3><label class="f">Titre<input name="titre" required value="${esc(e.titre)}"></label>
     <div class="two"><label class="f">Date<input type="date" name="date" value="${esc(e.date)}"></label><label class="f">Lieu<input name="lieu" value="${esc(e.lieu)}"></label></div>
     <label class="f">Cercle principal<select name="cercle"><option value="">Mixte / aucun</option>${D.cercles.map(c => `<option value="${esc(c.id)}" ${c.id === e.cercle ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
-    <fieldset><legend>Participants (<span id="pc">${e.participants.length}</span>)</legend>
-      <div class="chips" style="margin-bottom:8px">${D.cercles.map(c => `<button type="button" class="sm" data-addc="${esc(c.id)}">+ ${esc(c.nom)}</button>`).join('')}</div>
-      <input id="ps" placeholder="Filtrer…" aria-label="Filtrer les participants" style="width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;margin-bottom:8px;background:var(--bg)">
-      <div class="plist">${ps.map(p => `<label class="ck" data-n="${esc(p.nom.toLowerCase())}"><input type="checkbox" name="p" value="${esc(p.id)}" ${e.participants.includes(p.id) ? 'checked' : ''}>${esc(p.nom)} ${p.cercles.filter(c => C.has(c)).map(c => `<i class="dot" style="background:${col(C.get(c).couleur)}"></i>`).join('')}</label>`).join('') || '<p class="note">Ajoutez d\'abord des personnes.</p>'}</div></fieldset><p class="msg" id="err"></p>`,
-  f => { const t = f.titre.value.trim(); if (!t) { $('#err').textContent = 'Le titre est obligatoire.'; return false; } Object.assign(e, { titre: t, date: f.date.value, lieu: f.lieu.value.trim(), cercle: f.cercle.value, participants: checked('p') }); if (isNew) D.evenements.push(e); commit(); });
-  const upd = () => { $('#pc').textContent = fm.querySelectorAll('[name=p]:checked').length; };
-  fm.querySelector('.plist').addEventListener('change', upd);
-  $('#ps').addEventListener('input', ev => { const q = ev.target.value.toLowerCase(); for (const l of fm.querySelectorAll('.plist .ck')) l.hidden = !l.dataset.n.includes(q); });
-  for (const b of fm.querySelectorAll('[data-addc]')) b.addEventListener('click', () => { const ids = new Set(D.personnes.filter(p => p.cercles.includes(b.dataset.addc)).map(p => p.id)); for (const x of fm.querySelectorAll('[name=p]')) if (ids.has(x.value)) x.checked = true; upd(); });
+    <fieldset><legend>Participants (<span id="pc"></span>)</legend>
+      <div class="pick-tools">
+        <input id="ps" type="search" placeholder="Rechercher par prénom ou nom…" aria-label="Rechercher une personne" autocomplete="off">
+        <label>Trier par <select id="ptri"><option value="prenom">prénom</option><option value="famille">nom</option></select></label>
+        <label>Cercle <select id="pcer"><option value="">tous</option>${D.cercles.map(c => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}<option value="_">sans cercle</option></select></label>
+        <label>Afficher <select id="pvue"><option value="tous">tout le monde</option><option value="oui">les participants</option><option value="non">les non-participants</option></select></label>
+      </div>
+      <div class="chips" style="margin:8px 0">${D.cercles.map(c => `<button type="button" class="sm" data-addc="${esc(c.id)}">+ ${esc(c.nom)}</button>`).join('')}<button type="button" class="sm" id="pvis">Cocher la liste affichée</button><button type="button" class="sm ghost" id="pnone">Tout décocher</button></div>
+      <div class="plist" id="plist"></div></fieldset>
+    <fieldset><legend>Images et documents (<span id="fc"></span>)</legend>
+      <div id="flist" class="flist"></div>
+      <label class="dropzone" id="fdrop">Ajouter des images ou des documents<span class="note">ou glissez-les ici · 25 Mo maximum par fichier</span><input type="file" id="fin" multiple hidden></label>
+    </fieldset><p class="msg" id="err"></p>`,
+  async f => {
+    const t = f.titre.value.trim(); if (!t) { $('#err').textContent = 'Le titre est obligatoire.'; return false; }
+    try {
+      for (const [id, blob] of added) await putFile(id, blob);
+      if (removed.size) await deleteFiles([...removed]);
+    } catch { $('#err').textContent = 'Les fichiers n\'ont pas pu être enregistrés : l\'espace du navigateur est peut-être plein.'; return false; }
+    for (const id of removed) forgetURL(id);
+    if (added.size) persist();
+    Object.assign(e, { titre: t, date: f.date.value, lieu: f.lieu.value.trim(), cercle: f.cercle.value, participants: [...chosen].filter(id => D.personnes.some(p => p.id === id)), fichiers: files });
+    if (isNew) D.evenements.push(e); commit(); if (sel === 'ev:' + e.id) panel();
+  }, 'Enregistrer', true);
+
+  const plist = fm.querySelector('#plist');
+  const renderList = () => {
+    const q = fold(st.q.trim());
+    const key = p => { const n = splitName(p.nom); return st.tri === 'prenom' ? n.prenom + ' ' + n.famille : n.famille + ' ' + n.prenom; };
+    const rows = D.personnes.filter(p => (!q || fold(p.nom).split(/\s+/).some(w => w.startsWith(q)) || fold(p.nom).includes(q))
+      && (!st.cer || (st.cer === '_' ? !p.cercles.some(c => C.has(c)) : p.cercles.includes(st.cer)))
+      && (st.vue === 'tous' || (st.vue === 'oui') === chosen.has(p.id)))
+      .sort((a, b) => cmpFr(key(a), key(b)));
+    plist.innerHTML = rows.map(p => { const n = splitName(p.nom); const label = st.tri === 'famille' && n.famille !== n.prenom ? `<b>${esc(n.famille.toUpperCase())}</b> ${esc(n.prenom)}` : `${esc(n.prenom)} <b>${esc(n.famille === n.prenom ? '' : n.famille)}</b>`;
+      return `<label class="ck"><input type="checkbox" value="${esc(p.id)}" ${chosen.has(p.id) ? 'checked' : ''}>${avatar(p, 24, C)}<span>${label}</span></label>`; }).join('')
+      || `<p class="note">${D.personnes.length ? 'Personne ne correspond à cette recherche.' : 'Ajoutez d\'abord des personnes.'}</p>`;
+    fm.querySelector('#pc').textContent = chosen.size;
+  };
+  plist.addEventListener('change', ev => { const x = ev.target; x.checked ? chosen.add(x.value) : chosen.delete(x.value); fm.querySelector('#pc').textContent = chosen.size; if (st.vue !== 'tous') renderList(); });
+  fm.querySelector('#ps').addEventListener('input', ev => { st.q = ev.target.value; renderList(); });
+  fm.querySelector('#ps').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); const x = plist.querySelector('input'); if (x && plist.querySelectorAll('input').length === 1) { x.click(); ev.target.select(); } } });
+  fm.querySelector('#ptri').addEventListener('change', ev => { st.tri = ev.target.value; renderList(); });
+  fm.querySelector('#pcer').addEventListener('change', ev => { st.cer = ev.target.value; renderList(); });
+  fm.querySelector('#pvue').addEventListener('change', ev => { st.vue = ev.target.value; renderList(); });
+  fm.querySelector('#pvis').addEventListener('click', () => { for (const x of plist.querySelectorAll('input')) chosen.add(x.value); renderList(); });
+  fm.querySelector('#pnone').addEventListener('click', () => { chosen.clear(); renderList(); });
+  for (const b of fm.querySelectorAll('[data-addc]')) b.addEventListener('click', () => { for (const p of D.personnes) if (p.cercles.includes(b.dataset.addc)) chosen.add(p.id); renderList(); });
+  renderList();
+
+  const flist = fm.querySelector('#flist');
+  const renderFiles = async () => {
+    fm.querySelector('#fc').textContent = files.length;
+    flist.innerHTML = files.map(x => `<div class="fitem" data-fid="${esc(x.id)}">${isImage(x) ? '<img alt="">' : `<span class="ficon">${esc((x.nom.split('.').pop() || 'doc').slice(0, 4).toUpperCase())}</span>`}<span class="fname">${esc(x.nom)}<small class="note">${fmtSize(x.taille)}</small></span><button type="button" class="sm ghost" data-frm="${esc(x.id)}" aria-label="Retirer ${esc(x.nom)}">Retirer</button></div>`).join('');
+    for (const x of files) if (isImage(x)) {
+      const img = flist.querySelector(`[data-fid="${CSS.escape(x.id)}"] img`);
+      img.src = added.has(x.id) ? (x._url ??= URL.createObjectURL(added.get(x.id))) : await fileURL(x.id);
+    }
+  };
+  flist.addEventListener('click', ev => { const b = ev.target.closest('[data-frm]'); if (!b) return; const i = files.findIndex(x => x.id === b.dataset.frm); if (i < 0) return; const [x] = files.splice(i, 1); if (added.has(x.id)) added.delete(x.id); else removed.add(x.id); renderFiles(); });
+  const addFiles = list => {
+    const tooBig = [];
+    for (const file of list) {
+      if (file.size > MAX_SIZE) { tooBig.push(file.name); continue; }
+      const id = uid() + uid(); added.set(id, file);
+      files.push({ id, nom: file.name, type: file.type, taille: file.size });
+    }
+    $('#err').textContent = tooBig.length ? `Trop volumineux (plus de 25 Mo) : ${tooBig.join(', ')}.` : '';
+    renderFiles();
+  };
+  fm.querySelector('#fin').addEventListener('change', ev => { addFiles([...ev.target.files]); ev.target.value = ''; });
+  const drop = fm.querySelector('#fdrop');
+  drop.addEventListener('dragover', ev => { ev.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', ev => { ev.preventDefault(); drop.classList.remove('over'); addFiles([...ev.dataTransfer.files]); });
+  renderFiles();
 }
 const PALETTE = ['#7b5cd6', '#c4891a', '#2f8fbf', '#b5487a', '#5c8a2e', '#d0632a', '#4b7f8c'];
 function formCircle(c) {
@@ -373,7 +478,7 @@ function importPreview(list, filename) {
       const cer = [f.cer.value, ...c.categories.map(x => Cname.get(nameKey(x))?.id)].filter(Boolean);
       if (act === 'merge') {
         const p = r.dup;
-        for (const k of ['email', 'tel', 'naissance', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' ? normBirth(c[k]) : c[k];
+        for (const k of ['genre', 'email', 'tel', 'naissance', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' ? normBirth(c[k]) : c[k];
         if (!p.photo && photo) p.photo = photo;
         if (c.note && !p.note.includes(c.note)) p.note = [p.note, c.note].filter(Boolean).join('\n');
         p.cercles = [...new Set([...p.cercles, ...cer])];
@@ -401,12 +506,15 @@ document.addEventListener('click', e => {
     ep: () => P() && formPerson(P()), ee: () => { const r = id.startsWith('ev:') ? D.evenements.find(x => 'ev:' + x.id === id) : E(); r && formEvent(r); },
     ec: () => { const c = D.cercles.find(x => x.id === id); c && formCircle(c); }, el: () => { const l = D.liens.find(x => x.id === id); l && formLink(l); },
     dp: () => ask(`Supprimer <b>${esc(P()?.nom)}</b> ? Cette personne sera retirée de tous les évènements et liens.`, () => { D.personnes = D.personnes.filter(x => x.id !== id); D.evenements.forEach(x => { x.participants = x.participants.filter(y => y !== id); }); D.liens = D.liens.filter(x => x.a !== id && x.b !== id); commit(); }),
-    de: () => ask(`Supprimer l'évènement <b>${esc(E()?.titre)}</b> ?`, () => { D.evenements = D.evenements.filter(x => x.id !== id); F.ev?.delete(id); commit(); }),
+    de: () => ask(`Supprimer l'évènement <b>${esc(E()?.titre)}</b> ?`, () => { const ids = E()?.fichiers.map(f => f.id) || []; D.evenements = D.evenements.filter(x => x.id !== id); F.ev?.delete(id); commit(); deleteFiles(ids).catch(() => {}); ids.forEach(forgetURL); }),
     dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.`, () => { D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
     dl: () => ask('Supprimer ce lien direct ?', () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { sel = id; location.hash = 'graphe'; },
-    evall: () => { F.ev = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
+    evall: () => { F.ev = null; filters(); drawGraph(); },
+    cerall: () => { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); },
+    cernone: () => { F.cer = new Set(); filters(); drawGraph(); },
+    freset: () => { Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
   })[a]?.();
 });
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
@@ -416,9 +524,28 @@ $('#reheat').addEventListener('click', () => { pos.clear(); drawGraph(); });
 
 /* ---------- données ---------- */
 $('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#out').value); $('#m1').textContent = 'JSON copié dans le presse-papiers.'; } catch { $('#out').select(); $('#m1').textContent = 'Copie bloquée : le texte est sélectionné, utilisez Ctrl+C.'; } });
-$('#dl').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportJSON()], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click(); URL.revokeObjectURL(a.href); });
-function reset(d) { D = d; F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); sel = null; commit(); }
-function importText(t, m) { try { const d = norm(JSON.parse(t)); d.exemple = false; reset(d); m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}.`; } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; } }
+// Sauvegarde complète : les données et le contenu de toutes les pièces jointes.
+$('#dl').addEventListener('click', async () => {
+  $('#m1').textContent = 'Préparation de la sauvegarde…';
+  const ids = D.evenements.flatMap(e => e.fichiers.map(f => f.id));
+  const fichiers = await exportFiles(ids).catch(() => ({}));
+  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, fichiers };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
+});
+function reset(d, keepFiles = false) { if (!keepFiles) clearFiles().catch(() => {}); D = d; F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); sel = null; commit(); }
+async function importText(t, m) {
+  let o, d;
+  try { o = JSON.parse(t); d = norm(o); } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; return; }
+  d.exemple = false;
+  await clearFiles().catch(() => {});
+  let lost = 0;
+  try { await importFiles(o.fichiers); } catch { lost = 1; }
+  reset(d, true);
+  const nf = d.evenements.reduce((n, e) => n + e.fichiers.length, 0);
+  m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf ? `, ${plural(nf, 'pièce jointe', 'pièces jointes')}` : ''}.${lost ? ' Certaines pièces jointes n\'ont pas pu être restaurées.' : ''}`;
+}
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
