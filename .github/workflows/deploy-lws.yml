@@ -1,0 +1,37 @@
+# Publie le site sur l'hébergement LWS par FTP à chaque mise à jour de main.
+# À configurer une fois dans GitHub → Settings → Secrets and variables → Actions :
+#   variables : FTP_SERVER (ex. ftp.mondomaine.fr), FTP_USERNAME, FTP_DIR (ex. public_html/ ou htdocs/cercles/)
+#   secret    : FTP_PASSWORD
+# Tant que FTP_SERVER n'est pas renseigné, le déploiement est simplement ignoré.
+name: Publier sur LWS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-lws
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ vars.FTP_SERVER != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Envoi FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ vars.FTP_SERVER }}
+          username: ${{ vars.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./dist/
+          server-dir: ${{ vars.FTP_DIR || './' }}

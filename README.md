@@ -19,6 +19,15 @@ npm test         # tests unitaires (vitest)
 npm run build    # version de production dans dist/
 ```
 
+## Publication sur LWS
+
+`npm run build` produit le dossier `dist/`, un site statique qui marche à la racine d'un domaine ou dans un sous-dossier. Deux façons de le publier :
+
+- **À la main** : déposez le contenu de `dist/` (`index.html` et le dossier `assets/`) dans le dossier web de l'hébergement, via le gestionnaire de fichiers du panneau LWS ou un client FTP.
+- **Automatiquement** : le workflow `.github/workflows/deploy-lws.yml` publie par FTP à chaque mise à jour de `main`. Renseignez une fois, dans *Settings → Secrets and variables → Actions*, les variables `FTP_SERVER`, `FTP_USERNAME` et `FTP_DIR` (dossier web, ex. `public_html/`), ainsi que le secret `FTP_PASSWORD`.
+
+Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé au serveur.
+
 ## Structure
 
 | Fichier | Rôle |
