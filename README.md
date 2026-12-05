@@ -6,6 +6,8 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 
 - **Graphe interactif** (d3) : deux personnes sont reliées dès qu'elles ont partagé un évènement, et le trait s'épaissit avec le nombre d'évènements. Filtres par cercle (tous ou aucun d'un clic), période ou évènement, et remise à zéro des filtres. Vue « personnes et évènements ». Classement des plus connectés et des passerelles entre cercles.
 - **Fiches de personnes** : photo, e-mail, téléphone, date de naissance (avec ou sans l'année), adresse et note. Âge et anniversaires à venir.
+- **Calendriers** : vue mensuelle et vue annuelle des évènements, avec les anniversaires en option. Un clic ouvre la fiche de l'évènement, et le « + » d'un jour en crée un à cette date.
+- **Types d'évènements** : mariage, anniversaire, fête, repas, naissance, baptême, obsèques, vacances, sortie, réunion, vie associative, autre. Le type est deviné d'après le titre, et vous pouvez filtrer par type dans la liste, les calendriers et le graphe.
 - **Évènements** : recherche des participants par prénom ou nom, tri par prénom ou par nom, filtre par cercle ou par participation. Images et documents joints à chaque évènement (stockés dans le navigateur, avec IndexedDB).
 - **Parenté déduite** : à partir des liens parent / enfant, frère / sœur, grand-parent et conjoints, et du genre de chacun, la fiche liste toute la famille. Exemples : père, sœur, demi-frère, grand-mère, oncle, nièce, cousin germain, beau-frère, gendre, tante par alliance.
 - **Liens directs typés** : conjoints, parent / enfant, frère / sœur, grand-parent, autre famille, amis, collègues, manager, autre. Les liens orientés se lisent dans les deux sens (« parent de » ou « enfant de »), avec une précision libre en option.
@@ -37,6 +39,7 @@ Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé 
 | `index.html` | Structure de la page et des onglets |
 | `src/main.js` | Interface : graphe, tableaux, formulaires, import |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
+| `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |
 | `src/kinship.js` | Déduction de la parenté (sans DOM) |
 | `src/files.js` | Pièces jointes dans IndexedDB |
 | `src/contacts.js` | Lecture des fichiers CSV et vCard (sans DOM) |

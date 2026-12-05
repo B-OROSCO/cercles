@@ -49,6 +49,39 @@ export function linkLabel(l, id) {
   return l.libelle && l.libelle.toLowerCase() !== base.toLowerCase() ? `${base} · ${l.libelle}` : base;
 }
 
+/* ---------- types d'évènements ---------- */
+export const EVENT_TYPES = [
+  { id: 'mariage', nom: 'Mariage', icone: '💍' },
+  { id: 'anniversaire', nom: 'Anniversaire', icone: '🎂' },
+  { id: 'fete', nom: 'Fête', icone: '🎉' },
+  { id: 'repas', nom: 'Repas', icone: '🍽️' },
+  { id: 'naissance', nom: 'Naissance', icone: '👶' },
+  { id: 'ceremonie', nom: 'Baptême, communion', icone: '🕊️' },
+  { id: 'obseques', nom: 'Obsèques', icone: '🕯️' },
+  { id: 'vacances', nom: 'Vacances, voyage', icone: '🧳' },
+  { id: 'sortie', nom: 'Sortie, sport', icone: '🥾' },
+  { id: 'reunion', nom: 'Réunion, travail', icone: '💼' },
+  { id: 'association', nom: 'Vie associative', icone: '🤝' },
+  { id: 'autre', nom: 'Autre', icone: '📌' },
+];
+export const ET = new Map(EVENT_TYPES.map(t => [t.id, t]));
+
+/** Devine le type d'un évènement d'après son titre (évènements créés avant les types). */
+export function guessEventType(titre) {
+  const s = String(titre || '').toLowerCase();
+  const R = [
+    ['mariage', /mariage|noces|pacs/], ['anniversaire', /anniversaire|anniv\b/], ['naissance', /naissance|bébé|bebe/],
+    ['ceremonie', /baptême|bapteme|communion|bar mitzvah|confirmation/], ['obseques', /obsèques|obseques|enterrement|funérailles|funerailles|décès|deces/],
+    ['repas', /repas|dîner|diner|déjeuner|dejeuner|brunch|barbecue|pique-nique|restaurant|apéro|apero/],
+    ['fete', /fête|fete|soirée|soiree|noël|noel|réveillon|reveillon|crémaillère|cremaillere|pot\b|nouvel an|party/],
+    ['vacances', /vacances|voyage|séjour|sejour|week-end à|vacance/], ['sortie', /randonnée|randonnee|rando|sortie|match|ski|vélo|velo|concert|cinéma|cinema|balade|course/],
+    ['reunion', /séminaire|seminaire|réunion|reunion|conférence|conference|salon|formation|bureau|équipe|equipe/],
+    ['association', /assemblée|assemblee|association|bénévol|benevol|club/],
+  ];
+  for (const [id, re] of R) if (re.test(s)) return id;
+  return 'autre';
+}
+
 /* ---------- dates de naissance ----------
    Stockées en « AAAA-MM-JJ », ou « --MM-JJ » quand l'année est inconnue. */
 export function normBirth(s) {
@@ -106,7 +139,7 @@ export function norm(o) {
   return {
     cercles: A(o.cercles).map(c => ({ id: S(c.id || uid()), nom: S(c.nom || 'Cercle'), couleur: col(c.couleur) })),
     personnes: A(o.personnes).map(normPerson),
-    evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String), fichiers: A(e.fichiers).filter(f => f && f.id).map(f => ({ id: S(f.id), nom: S(f.nom || 'fichier'), type: S(f.type), taille: +f.taille || 0 })) })),
+    evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), type: ET.has(e.type) ? e.type : guessEventType(e.titre), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String), fichiers: A(e.fichiers).filter(f => f && f.id).map(f => ({ id: S(f.id), nom: S(f.nom || 'fichier'), type: S(f.type), taille: +f.taille || 0 })) })),
     liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),
     exemple: !!o.exemple,
   };
@@ -128,7 +161,7 @@ export function sample() {
     ['Pot de départ de Marc', '2026-09-26', 'Bureau', 'pro', ['ma', 'so', 'ka', 'el', 'ju', 'an']],
     ['Assemblée de l\'association', '2026-10-17', 'Salle des fêtes', 'asso', ['an', 'ka', 'na', 'ga']],
     ['Crémaillère de Sami', '2026-11-21', 'Villeurbanne', 'ami', ['sa', 'ju', 'an', 'na', 'cl', 'el']]]
-    .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, date, lieu, cercle, participants, fichiers: [] }));
+    .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, type: guessEventType(titre), date, lieu, cercle, participants, fichiers: [] }));
   const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['th', 'lu', 'conjoint', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
     .map(([a, b, type, libelle]) => ({ id: uid(), a, b, type, libelle }));
   return { cercles: C, personnes: P, evenements: E, liens: L, exemple: true };

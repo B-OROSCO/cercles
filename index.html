@@ -51,7 +51,11 @@
 </section>
 
 <section class="view wrap" id="v-evenements" hidden>
-  <div class="bar"><h2>Évènements</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qe" placeholder="Rechercher…" aria-label="Rechercher un évènement"><button class="pri" data-act="ne">Ajouter un évènement</button></div></div>
+  <div class="bar"><h2>Évènements</h2><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <div class="seg" role="group" aria-label="Affichage des évènements"><button data-vue="liste">Liste</button><button data-vue="mois">Mois</button><button data-vue="annee">Année</button></div>
+    <select id="te-type" aria-label="Filtrer par type"></select>
+    <input id="qe" placeholder="Rechercher…" aria-label="Rechercher un évènement"><button class="pri" data-act="ne">Ajouter un évènement</button></div></div>
+  <div id="cal"></div>
   <div id="te"></div>
 </section>
 

@@ -46,3 +46,21 @@ describe('modèle', () => {
     expect(norm(s).liens).toHaveLength(s.liens.length);
   });
 });
+
+import { guessEventType } from '../src/model.js';
+describe('types d’évènements', () => {
+  it('devine le type des anciens évènements', () => {
+    expect(guessEventType('Mariage de Lucie')).toBe('mariage');
+    expect(guessEventType('Anniversaire de Claire')).toBe('anniversaire');
+    expect(guessEventType('Noël en famille')).toBe('fete');
+    expect(guessEventType('Crémaillère de Sami')).toBe('fete');
+    expect(guessEventType('Pot de départ de Marc')).toBe('fete');
+    expect(guessEventType('Séminaire d’équipe')).toBe('reunion');
+    expect(guessEventType('Week-end randonnée')).toBe('sortie');
+    expect(guessEventType('Assemblée de l’association')).toBe('association');
+    expect(guessEventType('Truc')).toBe('autre');
+  });
+  it('conserve un type valide et migre les autres', () => {
+    expect(norm({ evenements: [{ titre: 'Mariage', type: 'fete' }, { titre: 'Mariage', type: 'zzz' }] }).evenements.map(e => e.type)).toEqual(['fete', 'mariage']);
+  });
+});

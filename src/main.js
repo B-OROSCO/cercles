@@ -1,8 +1,9 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, linkLabel, roleOf, normBirth, birthInfo, nameKey } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE } from './files.js';
 import { buildFamily, relatives } from './kinship.js';
+import { monthWeeks, birthdaysIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,7 +22,7 @@ const save = () => {
   }
 };
 
-const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false };
+const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false, type: '' };
 const pById = () => new Map(D.personnes.map(p => [p.id, p]));
 const cById = () => new Map(D.cercles.map(c => [c.id, c]));
 const pColor = (p, C = cById()) => { const c = p.cercles.find(x => C.has(x)); return c ? col(C.get(c).couleur) : '#8a90a0'; };
@@ -43,11 +44,11 @@ function compute() {
   const prim = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || '';
   const persons = D.personnes.filter(p => { const cs = p.cercles.filter(c => C.has(c)); return cs.length ? cs.some(c => F.cer.has(c)) : F.cer.has('_'); });
   const pid = new Set(persons.map(p => p.id));
-  const evs = D.evenements.filter(e => (!F.ev || F.ev.has(e.id)) && (!F.from || e.date >= F.from) && (!F.to || e.date <= F.to));
+  const evs = D.evenements.filter(e => (!F.ev || F.ev.has(e.id)) && (!F.type || e.type === F.type) && (!F.from || e.date >= F.from) && (!F.to || e.date <= F.to));
   let nodes = persons.map(p => ({ id: p.id, k: 'p', label: p.nom, ref: p, c: prim(p), c2: p.cercles.filter(c => C.has(c) && c !== prim(p))[0] || '' }));
   const links = [];
   if (F.mode === 'p') { for (const v of pairs(evs, x => pid.has(x)).values()) if (v.evs.length >= F.minW) links.push({ source: v.a, target: v.b, t: 'co', w: v.evs.length, evs: v.evs }); }
-  else { for (const e of evs) { const ps = [...new Set(e.participants)].filter(x => pid.has(x)); if (!ps.length) continue; nodes.push({ id: 'ev:' + e.id, k: 'e', label: e.titre, ref: e, c: C.has(e.cercle) ? e.cercle : '' }); for (const p of ps) links.push({ source: p, target: 'ev:' + e.id, t: 'pe', w: 1 }); } }
+  else { for (const e of evs) { const ps = [...new Set(e.participants)].filter(x => pid.has(x)); if (!ps.length) continue; nodes.push({ id: 'ev:' + e.id, k: 'e', label: `${evIcon(e)} ${e.titre}`, ref: e, c: C.has(e.cercle) ? e.cercle : '' }); for (const p of ps) links.push({ source: p, target: 'ev:' + e.id, t: 'pe', w: 1 }); } }
   if (F.rel) for (const l of D.liens) if (pid.has(l.a) && pid.has(l.b) && l.a !== l.b) links.push({ source: l.a, target: l.b, t: 'rel', w: 1, ref: l });
   const deg = new Map(), score = new Map();
   for (const l of links) { for (const x of [l.source, l.target]) { deg.set(x, (deg.get(x) || 0) + 1); score.set(x, (score.get(x) || 0) + (l.t === 'co' ? l.w : l.t === 'rel' ? 1 : 0)); } }
@@ -161,7 +162,7 @@ function panel() {
   }
   if (n && n.k === 'e') {
     const e = n.ref, pp = neigh(n.id).filter(x => x.l.t === 'pe');
-    P.innerHTML = `<div class="box"><h2>${esc(e.titre)}</h2><p class="note">${fdate(e.date)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p><div class="chips" style="margin-top:8px">${chip(e.cercle)}</div>
+    P.innerHTML = `<div class="box"><h2>${esc(e.titre)}</h2><p class="note">${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')} · ${fdate(e.date)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p><div class="chips" style="margin-top:8px">${chip(e.cercle)}</div>
       <div class="btns"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${filesBox(e)}
       <div class="box"><h3>${plural(pp.length, 'participant', 'participants')}</h3><ul class="list">${pp.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button></li>`).join('')}</ul></div>`;
@@ -192,7 +193,7 @@ function filters() {
     <label class="ck"><input type="checkbox" data-f="iso" ${F.iso ? 'checked' : ''}>Masquer les isolés</label>
     <label style="display:block;font-size:14px;margin-top:8px">Au moins <b id="mwv">${F.minW}</b> évènement(s) en commun<input type="range" min="1" max="5" value="${F.minW}" data-f="minW" style="width:100%;accent-color:var(--acc)"></label></div>
   <div class="box"><h3>Période</h3><div class="dates"><label style="font-size:13px">Du<input type="date" data-f="from" value="${esc(F.from)}"></label><label style="font-size:13px">Au<input type="date" data-f="to" value="${esc(F.to)}"></label></div></div>
-  <div class="box"><h3>Évènements</h3><div style="display:flex;gap:8px"><button class="sm" data-act="evall">Tous</button><button class="sm" data-act="evnone">Aucun</button></div>
+  <div class="box"><h3>Évènements</h3><select data-f="type" aria-label="Type d'évènement" style="margin-bottom:8px">${typeOptions(F.type, 'Tous les types')}</select><div style="display:flex;gap:8px"><button class="sm" data-act="evall">Tous</button><button class="sm" data-act="evnone">Aucun</button></div>
     <div class="evlist">${evs.map(e => `<label class="ck"><input type="checkbox" data-f="ev" value="${esc(e.id)}" ${!F.ev || F.ev.has(e.id) ? 'checked' : ''}><span>${esc(e.titre)}<small>${fdate(e.date)}</small></span></label>`).join('') || '<p class="note">Aucun évènement.</p>'}</div></div>`;
 }
 $('#filters').addEventListener('input', e => {
@@ -201,7 +202,7 @@ $('#filters').addEventListener('input', e => {
   else if (f === 'ev') { if (!F.ev) F.ev = new Set(D.evenements.map(x => x.id)); t.checked ? F.ev.add(t.value) : F.ev.delete(t.value); }
   else if (f === 'mode') F.mode = t.value;
   else if (f === 'minW') { F.minW = +t.value; $('#mwv').textContent = t.value; }
-  else if (f === 'from' || f === 'to') F[f] = t.value;
+  else if (f === 'from' || f === 'to' || f === 'type') F[f] = t.value;
   else F[f] = t.checked;
   drawGraph();
 });
@@ -225,11 +226,75 @@ function renderPeople() {
   const P = pById();
   $('#tl').innerHTML = D.liens.length ? `<table class="stack"><thead><tr><th>Personne</th><th>Relation</th><th>Personne</th><th></th></tr></thead><tbody>${D.liens.map(l => `<tr><td data-l="Personne">${esc(P.get(l.a)?.nom || '?')}</td><td data-l="Relation"><span class="note">est</span> ${esc(roleOf(l, l.a))}${l.libelle ? `<div class="note">${esc(l.libelle)}</div>` : ''}</td><td data-l="Personne">${esc(P.get(l.b)?.nom || '?')}</td><td class="a"><button class="sm" data-act="el" data-id="${esc(l.id)}">Modifier</button> <button class="sm ghost" data-act="dl" data-id="${esc(l.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun lien direct.</div>';
 }
+/* ---------- évènements : liste et calendriers ---------- */
+const evIcon = e => ET.get(e.type)?.icone || '📌';
+const typeOptions = (v, empty) => (empty ? `<option value="">${empty}</option>` : '') + EVENT_TYPES.map(t => `<option value="${t.id}" ${t.id === v ? 'selected' : ''}>${t.icone} ${esc(t.nom)}</option>`).join('');
+const now0 = new Date();
+const EV = { vue: 'mois', y: now0.getFullYear(), m: now0.getMonth(), type: '', bday: true };
+const fdateLong = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+
+function eventsShown() {
+  const q = $('#qe').value.trim().toLowerCase();
+  return D.evenements.filter(e => (!EV.type || e.type === EV.type) && (!q || (e.titre + ' ' + e.lieu).toLowerCase().includes(q)));
+}
 function renderEvents() {
-  const C = cById(), P = pById(), q = $('#qe').value.trim().toLowerCase();
-  const rows = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date)).filter(e => !q || (e.titre + ' ' + e.lieu).toLowerCase().includes(q));
-  $('#te').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Date</th><th>Évènement</th><th>Participants</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td class="d" data-l="Date">${fdate(e.date)}</td><td data-l="Évènement"><b>${esc(e.titre)}</b><div class="note">${esc(e.lieu)}${C.has(e.cercle) ? (e.lieu ? ' · ' : '') + esc(C.get(e.cercle).nom) : ''}${e.fichiers.length ? `${e.lieu || C.has(e.cercle) ? ' · ' : ''}${plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')}` : ''}</div></td><td data-l="Participants"><span class="note">${plural(e.participants.length, 'personne', 'personnes')} :</span> ${e.participants.map(id => esc(P.get(id)?.nom || '?')).join(', ')}</td><td class="a"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
-    : `<div class="empty">${q ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…'}</div>`;
+  const sel = $('#te-type'); if (!sel.options.length) sel.innerHTML = typeOptions('', 'Tous les types');
+  sel.value = EV.type;
+  for (const b of document.querySelectorAll('[data-vue]')) b.setAttribute('aria-pressed', b.dataset.vue === EV.vue);
+  $('#te').hidden = EV.vue !== 'liste'; $('#cal').hidden = EV.vue === 'liste';
+  if (EV.vue === 'liste') renderList(); else renderCal();
+}
+function renderList() {
+  const C = cById(), P = pById(), q = $('#qe').value.trim();
+  const rows = eventsShown().sort((a, b) => b.date.localeCompare(a.date));
+  $('#te').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Date</th><th>Évènement</th><th>Participants</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td class="d" data-l="Date">${fdate(e.date)}</td><td data-l="Évènement"><button class="link" data-act="oe" data-id="${esc(e.id)}">${evIcon(e)} ${esc(e.titre)}</button><div class="note">${[ET.get(e.type)?.nom, e.lieu, C.get(e.cercle)?.nom, e.fichiers.length && plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')].filter(Boolean).map(esc).join(' · ')}</div></td><td data-l="Participants"><span class="note">${plural(e.participants.length, 'personne', 'personnes')} :</span> ${e.participants.map(id => esc(P.get(id)?.nom || '?')).join(', ')}</td><td class="a"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
+    : `<div class="empty">${q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…'}</div>`;
+}
+/** Éléments du calendrier pour l'année y : évènements filtrés et anniversaires. */
+function calItems(y) {
+  const C = cById(), P = pById();
+  const evs = eventsShown().filter(e => e.date.startsWith(y + '-')).sort((a, b) => a.titre.localeCompare(b.titre, 'fr'))
+    .map(e => ({ date: e.date, k: 'e', id: e.id, label: e.titre, icon: evIcon(e), color: C.has(e.cercle) ? col(C.get(e.cercle).couleur) : '#8a90a0' }));
+  const bd = EV.bday && (!EV.type || EV.type === 'anniversaire') ? birthdaysIn(D.personnes, y).map(b => { const p = P.get(b.id); return { date: b.date, k: 'b', id: b.id, label: `${p.nom}${b.age != null ? ` (${b.age} ans)` : ''}`, icon: '🎈', color: pColor(p, C) }; }) : [];
+  return byDay([...evs, ...bd]);
+}
+const calItem = x => `<button class="cal-it ${x.k === 'b' ? 'bd' : ''}" style="--c:${x.color}" data-act="${x.k === 'e' ? 'oe' : 'show'}" data-id="${esc(x.id)}" title="${esc(x.label)}"><span aria-hidden="true">${x.icon}</span> ${esc(x.label)}</button>`;
+function renderCal() {
+  const t = today(), y = EV.y, m = EV.m, items = calItems(y);
+  const title = EV.vue === 'mois' ? `${MOIS[m][0].toUpperCase() + MOIS[m].slice(1)} ${y}` : String(y);
+  let body;
+  if (EV.vue === 'mois') {
+    body = `<div class="cal-m" role="grid" aria-label="${esc(title)}"><div class="cal-h" role="row">${JOURS.map(j => `<div role="columnheader">${j}</div>`).join('')}</div>
+      ${monthWeeks(y, m).map(w => `<div class="cal-w" role="row">${w.map(d => { const its = (d.date.startsWith(y + '-') ? items : calItems(+d.date.slice(0, 4))).get(d.date) || []; return `<div role="gridcell" class="cal-d ${d.dansMois ? '' : 'out'} ${d.date === t ? 'today' : ''}">
+        <div class="cal-dn"><span>${d.jour}</span><button class="cal-add" data-act="nedate" data-id="${d.date}" aria-label="Ajouter un évènement le ${fdateLong(d.date)}" title="Ajouter un évènement">+</button></div>
+        ${its.slice(0, 3).map(calItem).join('')}${its.length > 3 ? `<button class="cal-more" data-act="day" data-id="${d.date}">+ ${its.length - 3} autres</button>` : ''}</div>`; }).join('')}</div>`).join('')}</div>`;
+  } else {
+    body = `<div class="cal-y">${MOIS.map((nm, mi) => { const n = [...items].filter(([d, v]) => +d.slice(5, 7) === mi + 1).reduce((a, [, v]) => a + v.filter(x => x.k === 'e').length, 0);
+      return `<div class="cal-ym"><button class="cal-ymt" data-act="gomonth" data-id="${mi}">${nm[0].toUpperCase() + nm.slice(1)}<small class="note">${n ? plural(n, 'évènement', 'évènements') : ''}</small></button>
+      <div class="cal-mini">${JOURS.map(j => `<span class="cal-mh">${j[0].toUpperCase()}</span>`).join('')}${monthWeeks(y, mi).flat().map(d => { if (!d.dansMois) return '<span></span>'; const its = items.get(d.date) || []; const ev = its.filter(x => x.k === 'e');
+        return its.length ? `<button class="cal-md ${ev.length ? 'has' : 'bdonly'} ${d.date === t ? 'today' : ''}" style="--c:${(ev[0] || its[0]).color}" data-act="${its.length === 1 && ev.length === 1 ? 'oe' : 'day'}" data-id="${its.length === 1 && ev.length === 1 ? esc(ev[0].id) : d.date}" title="${esc(its.map(x => x.icon + ' ' + x.label).join('\n'))}">${d.jour}</button>` : `<span class="cal-md ${d.date === t ? 'today' : ''}">${d.jour}</span>`; }).join('')}</div></div>`; }).join('')}</div>`;
+  }
+  $('#cal').innerHTML = `<div class="cal-bar"><div class="cal-nav"><button class="sm" data-act="calprev" aria-label="Précédent">‹</button><h3>${title}</h3><button class="sm" data-act="calnext" aria-label="Suivant">›</button><button class="sm" data-act="caltoday">Aujourd'hui</button></div>
+    <label class="ck" style="font-size:14px"><input type="checkbox" id="calbd" ${EV.bday ? 'checked' : ''}>Afficher les anniversaires 🎈</label></div>${body}`;
+  $('#calbd').addEventListener('change', ev => { EV.bday = ev.target.checked; renderCal(); });
+}
+/** Les évènements et anniversaires d'un jour. */
+function openDay(date) {
+  const its = calItems(+date.slice(0, 4)).get(date) || [];
+  modal(`<h3>${esc(fdateLong(date))}</h3>${its.length ? `<div class="cal-day">${its.map(calItem).join('')}</div>` : '<p class="note">Rien ce jour-là.</p>'}
+    <div class="btns"><button type="button" class="sm" data-act="nedate" data-id="${date}">Ajouter un évènement ce jour</button></div>`, null);
+}
+/** Fiche d'un évènement, ouverte depuis le calendrier ou la liste. */
+function openEvent(id) {
+  const e = D.evenements.find(x => x.id === id); if (!e) return;
+  const C = cById(), P = pById(), ps = e.participants.map(x => P.get(x)).filter(Boolean).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  modal(`<h3>${evIcon(e)} ${esc(e.titre)}</h3>
+    <p class="note" style="margin:-8px 0 10px">${esc(ET.get(e.type)?.nom || '')} · ${esc(fdateLong(e.date))}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p>
+    ${C.has(e.cercle) ? `<div class="chips" style="margin-bottom:12px"><span class="chip"><i class="dot" style="background:${col(C.get(e.cercle).couleur)}"></i>${esc(C.get(e.cercle).nom)}</span></div>` : ''}
+    <div class="box"><h3>${plural(ps.length, 'participant', 'participants')}</h3><div class="soon" style="margin:0">${ps.map(p => `<button type="button" class="chip link" style="text-decoration:none" data-act="show" data-id="${esc(p.id)}">${avatar(p, 26, C)}${esc(p.nom)}</button>`).join('') || '<span class="note">Aucun participant.</span>'}</div></div>
+    ${filesBox(e)}
+    <div class="btns"><button type="button" class="pri" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button type="button" data-act="evgraph" data-id="${esc(e.id)}">Voir dans le graphe</button></div>`, null);
+  hydrateFiles(fm);
 }
 function renderCircles() {
   $('#tc').innerHTML = D.cercles.length ? `<table class="stack"><thead><tr><th>Cercle</th><th class="n">Personnes</th><th class="n">Évènements</th><th></th></tr></thead><tbody>${D.cercles.map(c => `<tr><td data-l="Cercle"><span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></td><td data-l="Personnes" class="n">${D.personnes.filter(p => p.cercles.includes(c.id)).length}</td><td data-l="Évènements" class="n">${D.evenements.filter(e => e.cercle === c.id).length}</td><td class="a"><button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button> <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun cercle.</div>';
@@ -312,14 +377,15 @@ const splitName = nom => { const w = nom.trim().split(/\s+/); return { prenom: w
 const cmpFr = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
 const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-function formEvent(e) {
-  const isNew = !e; e = e || { id: uid(), titre: '', date: today(), lieu: '', cercle: '', participants: [], fichiers: [] };
+function formEvent(e, date) {
+  const isNew = !e; e = e || { id: uid(), titre: '', type: '', date: date || today(), lieu: '', cercle: '', participants: [], fichiers: [] };
   const C = cById();
   const chosen = new Set(e.participants);
   // Pièces jointes : on n'écrit dans IndexedDB qu'à l'enregistrement.
   const files = e.fichiers.map(f => ({ ...f })), added = new Map(), removed = new Set();
   const st = { q: '', tri: 'prenom', cer: '', vue: 'tous' };
-  modal(`<h3>${isNew ? 'Nouvel évènement' : 'Modifier l\'évènement'}</h3><label class="f">Titre<input name="titre" required value="${esc(e.titre)}"></label>
+  if (!e.type) e.type = guessEventType(e.titre);
+  modal(`<h3>${isNew ? 'Nouvel évènement' : 'Modifier l\'évènement'}</h3><div class="two"><label class="f">Titre<input name="titre" required value="${esc(e.titre)}"></label><label class="f">Type<select name="type">${typeOptions(e.type)}</select></label></div>
     <div class="two"><label class="f">Date<input type="date" name="date" value="${esc(e.date)}"></label><label class="f">Lieu<input name="lieu" value="${esc(e.lieu)}"></label></div>
     <label class="f">Cercle principal<select name="cercle"><option value="">Mixte / aucun</option>${D.cercles.map(c => `<option value="${esc(c.id)}" ${c.id === e.cercle ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
     <fieldset><legend>Participants (<span id="pc"></span>)</legend>
@@ -343,10 +409,14 @@ function formEvent(e) {
     } catch { $('#err').textContent = 'Les fichiers n\'ont pas pu être enregistrés : l\'espace du navigateur est peut-être plein.'; return false; }
     for (const id of removed) forgetURL(id);
     if (added.size) persist();
-    Object.assign(e, { titre: t, date: f.date.value, lieu: f.lieu.value.trim(), cercle: f.cercle.value, participants: [...chosen].filter(id => D.personnes.some(p => p.id === id)), fichiers: files });
+    Object.assign(e, { titre: t, type: f.type.value, date: f.date.value, lieu: f.lieu.value.trim(), cercle: f.cercle.value, participants: [...chosen].filter(id => D.personnes.some(p => p.id === id)), fichiers: files });
     if (isNew) D.evenements.push(e); commit(); if (sel === 'ev:' + e.id) panel();
   }, 'Enregistrer', true);
 
+  // Nouveau : le type suit le titre tant qu'on ne l'a pas choisi à la main.
+  let typeTouched = !isNew;
+  fm.elements.type.addEventListener('change', () => { typeTouched = true; });
+  fm.elements.titre.addEventListener('input', ev => { if (!typeTouched) fm.elements.type.value = guessEventType(ev.target.value); });
   const plist = fm.querySelector('#plist');
   const renderList = () => {
     const q = fold(st.q.trim());
@@ -510,14 +580,22 @@ document.addEventListener('click', e => {
     dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.`, () => { D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
     dl: () => ask('Supprimer ce lien direct ?', () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
-    show: () => { sel = id; location.hash = 'graphe'; },
+    show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
+    oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
+    gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
+    calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
+    calnext: () => { if (EV.vue === 'mois') { EV.m++; if (EV.m > 11) { EV.m = 0; EV.y++; } } else EV.y++; renderCal(); },
+    caltoday: () => { const d = new Date(); EV.y = d.getFullYear(); EV.m = d.getMonth(); renderCal(); },
+    evgraph: () => { closeM(); Object.assign(F, { mode: 'b', ev: null, type: '', from: '', to: '' }); sel = 'ev:' + id; location.hash === '#graphe' ? (filters(), drawGraph()) : (location.hash = 'graphe', filters()); },
     cerall: () => { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); },
     cernone: () => { F.cer = new Set(); filters(); drawGraph(); },
-    freset: () => { Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
+    freset: () => { Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
   })[a]?.();
 });
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
+$('#te-type').addEventListener('change', e => { EV.type = e.target.value; renderEvents(); });
+for (const b of document.querySelectorAll('[data-vue]')) b.addEventListener('click', () => { EV.vue = b.dataset.vue; renderEvents(); });
 $('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); const p = D.personnes.find(x => x.nom.toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p && V?.byId.has(p.id)) focusNode(p.id); });
 $('#fit').addEventListener('click', () => svg && svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity));
 $('#reheat').addEventListener('click', () => { pos.clear(); drawGraph(); });
