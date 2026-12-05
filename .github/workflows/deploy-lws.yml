@@ -19,14 +19,22 @@ jobs:
     if: ${{ vars.FTP_SERVER != '' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Dossier distant (ajoute le « / » final si besoin)
+        id: dir
+        env:
+          FTP_DIR: ${{ vars.FTP_DIR }}
+        run: |
+          d="${FTP_DIR:-./}"
+          case "$d" in */) ;; *) d="$d/" ;; esac
+          echo "path=$d" >> "$GITHUB_OUTPUT"
       - name: Envoi FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
@@ -34,4 +42,4 @@ jobs:
           username: ${{ vars.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./dist/
-          server-dir: ${{ vars.FTP_DIR || './' }}
+          server-dir: ${{ steps.dir.outputs.path }}
