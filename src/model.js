@@ -1,0 +1,127 @@
+// Modèle de données, données d'exemple et migration des anciens exports.
+
+export const KEY = 'cercles-relations-v1';
+
+export const uid = () => Math.random().toString(36).slice(2, 10);
+export const col = c => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '#8a90a0');
+const pad = n => String(n).padStart(2, '0');
+export const today = () => { const t = new Date(); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
+
+/* ---------- types de liens directs ----------
+   sym : le lien se lit pareil dans les deux sens.
+   Sinon « a » porte le rôle `ab` vis-à-vis de « b », et « b » le rôle `ba`. */
+export const LINK_TYPES = [
+  { id: 'conjoint', nom: 'Conjoints', sym: true, ab: 'conjoint·e de' },
+  { id: 'parent', nom: 'Parent / enfant', sym: false, ab: 'parent de', ba: 'enfant de' },
+  { id: 'fratrie', nom: 'Frère / sœur', sym: true, ab: 'frère ou sœur de' },
+  { id: 'grandparent', nom: 'Grand-parent / petit-enfant', sym: false, ab: 'grand-parent de', ba: 'petit-enfant de' },
+  { id: 'famille', nom: 'Autre famille', sym: true, ab: 'de la famille de' },
+  { id: 'ami', nom: 'Amis', sym: true, ab: 'ami·e de' },
+  { id: 'collegue', nom: 'Collègues', sym: true, ab: 'collègue de' },
+  { id: 'manager', nom: 'Manager / collaborateur', sym: false, ab: 'manager de', ba: 'collaborateur·rice de' },
+  { id: 'autre', nom: 'Autre', sym: true, ab: 'lié·e à' },
+];
+export const LT = new Map(LINK_TYPES.map(t => [t.id, t]));
+
+/** Devine un type à partir d'un ancien libellé libre (exports antérieurs). */
+export function guessType(libelle) {
+  const s = String(libelle || '').toLowerCase();
+  if (/conjoint|époux|épouse|epoux|epouse|mari|femme|couple|compagn|pacs/.test(s)) return 'conjoint';
+  if (/grand/.test(s)) return 'grandparent';
+  if (/m[èe]re|p[èe]re|parent|fils|fille|enfant/.test(s)) return 'parent';
+  if (/fr[èe]re|s(œ|oe)ur/.test(s)) return 'fratrie';
+  if (/oncle|tante|cousin|neveu|nièce|niece|beau|belle/.test(s)) return 'famille';
+  if (/manager|chef|responsable|n\+1/.test(s)) return 'manager';
+  if (/coll[èe]gue|bin[ôo]me|associ/.test(s)) return 'collegue';
+  if (/ami|copain|copine/.test(s)) return 'ami';
+  return 'autre';
+}
+
+/** Comment `id` voit le lien `l` : « parent de », « enfant de »… */
+export function roleOf(l, id) {
+  const t = LT.get(l.type) || LT.get('autre');
+  return t.sym || l.a === id ? t.ab : t.ba;
+}
+/** Libellé complet d'un lien, ex. « parent de (mère / fille) ». */
+export function linkLabel(l, id) {
+  const t = LT.get(l.type) || LT.get('autre');
+  const base = id ? roleOf(l, id) : t.nom;
+  return l.libelle && l.libelle.toLowerCase() !== base.toLowerCase() ? `${base} · ${l.libelle}` : base;
+}
+
+/* ---------- dates de naissance ----------
+   Stockées en « AAAA-MM-JJ », ou « --MM-JJ » quand l'année est inconnue. */
+export function normBirth(s) {
+  s = String(s || '').trim();
+  let m;
+  if ((m = s.match(/^(\d{4})-?(\d{2})-?(\d{2})/))) return valid(m[1], m[2], m[3]);
+  if ((m = s.match(/^--(\d{2})-?(\d{2})$/))) return valid('', m[1], m[2]);
+  if ((m = s.match(/^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{4}))?$/))) return valid(m[3] || '', pad(m[2]), pad(m[1]));
+  return '';
+  function valid(y, mo, d) {
+    if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31) return '';
+    return y && y !== '0000' && y !== '1604' ? `${y}-${pad(mo)}-${pad(d)}` : `--${pad(mo)}-${pad(d)}`;
+  }
+}
+/** { age, jours } : âge actuel (si l'année est connue) et jours avant le prochain anniversaire. */
+export function birthInfo(s, now = new Date()) {
+  const b = normBirth(s); if (!b) return null;
+  const known = !b.startsWith('--');
+  const [y, mo, d] = known ? b.split('-').map(Number) : [0, ...b.slice(2).split('-').map(Number)];
+  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let next = new Date(t0.getFullYear(), mo - 1, d);
+  if (next < t0) next = new Date(t0.getFullYear() + 1, mo - 1, d);
+  const jours = Math.round((next - t0) / 864e5);
+  let age = null;
+  if (known) { age = t0.getFullYear() - y; if (t0 < new Date(t0.getFullYear(), mo - 1, d)) age--; }
+  return { age, jours, mois: mo, jour: d, annee: known ? y : null };
+}
+
+/* ---------- normalisation et migration ---------- */
+const S = v => String(v ?? '');
+const photoOk = p => (/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(p || '') ? p : '');
+
+export function normPerson(p) {
+  return {
+    id: S(p.id || uid()), nom: S(p.nom || 'Sans nom'),
+    cercles: (Array.isArray(p.cercles) ? p.cercles : []).map(String),
+    note: S(p.note), photo: photoOk(p.photo),
+    email: S(p.email).trim(), tel: S(p.tel).trim(),
+    naissance: normBirth(p.naissance), adresse: S(p.adresse).trim(),
+  };
+}
+
+export function norm(o) {
+  if (!o || typeof o !== 'object') throw new Error('format');
+  const A = x => (Array.isArray(x) ? x : []);
+  return {
+    cercles: A(o.cercles).map(c => ({ id: S(c.id || uid()), nom: S(c.nom || 'Cercle'), couleur: col(c.couleur) })),
+    personnes: A(o.personnes).map(normPerson),
+    evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String) })),
+    liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),
+    exemple: !!o.exemple,
+  };
+}
+
+export function sample() {
+  const C = [['fam', 'Famille', '#e0533c'], ['ami', 'Amis', '#1c9a85'], ['pro', 'Professionnel', '#3a6bd4'], ['asso', 'Association', '#c4891a']].map(([id, nom, couleur]) => ({ id, nom, couleur }));
+  const P = [['he', 'Hélène Martin', ['fam'], '1961-02-11'], ['ja', 'Jacques Martin', ['fam'], '1958-08-30'], ['cl', 'Claire Martin', ['fam'], '1990-03-14'], ['th', 'Thomas Martin', ['fam'], '1993-12-02'], ['lu', 'Lucie Bernard', ['fam', 'ami'], '--06-19'],
+    ['sa', 'Sami Haddad', ['ami']], ['ju', 'Julie Moreau', ['ami', 'pro']], ['an', 'Antoine Roux', ['ami', 'asso']], ['na', 'Nadia Benali', ['ami']],
+    ['ma', 'Marc Lefèvre', ['pro']], ['so', 'Sophie Garnier', ['pro']], ['ka', 'Karim Diallo', ['pro', 'asso']], ['el', 'Élodie Petit', ['pro']], ['ga', 'Gérard Fontaine', ['asso']]]
+    .map(([id, nom, cercles, naissance]) => normPerson({ id, nom, cercles, naissance }));
+  const E = [['Noël en famille', '2025-12-25', 'Chez Hélène', 'fam', ['he', 'ja', 'cl', 'th', 'lu']],
+    ['Anniversaire de Claire', '2026-03-14', 'Lyon', '', ['cl', 'th', 'ju', 'sa', 'lu', 'he']],
+    ['Séminaire d\'équipe', '2026-04-09', 'Annecy', 'pro', ['ma', 'so', 'ka', 'el', 'ju']],
+    ['Week-end randonnée', '2026-05-23', 'Vercors', 'ami', ['sa', 'ju', 'an', 'na', 'th']],
+    ['Mariage de Lucie', '2026-07-04', 'Mâcon', 'fam', ['lu', 'he', 'ja', 'cl', 'th', 'na', 'sa']],
+    ['Pot de départ de Marc', '2026-09-26', 'Bureau', 'pro', ['ma', 'so', 'ka', 'el', 'ju', 'an']],
+    ['Assemblée de l\'association', '2026-10-17', 'Salle des fêtes', 'asso', ['an', 'ka', 'na', 'ga']],
+    ['Crémaillère de Sami', '2026-11-21', 'Villeurbanne', 'ami', ['sa', 'ju', 'an', 'na', 'cl', 'el']]]
+    .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, date, lieu, cercle, participants }));
+  const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['cl', 'th', 'fratrie', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
+    .map(([a, b, type, libelle]) => ({ id: uid(), a, b, type, libelle }));
+  return { cercles: C, personnes: P, evenements: E, liens: L, exemple: true };
+}
+
+/** Clé de comparaison des noms pour repérer les doublons (casse, accents, ordre des mots). */
+export const nameKey = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').sort().join(' ');

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cercles de relations</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2711%27 cy=%2712%27 r=%277%27 fill=%27%23e0533c%27/%3E%3Ccircle cx=%2722%27 cy=%2712%27 r=%276%27 fill=%27%231c9a85%27/%3E%3Ccircle cx=%2716%27 cy=%2723%27 r=%276%27 fill=%27%233a6bd4%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+
+<header class="band top">
+  <div class="row">
+    <div>
+      <h1>Cercles de relations</h1>
+      <p>Famille, amis, collègues : chaque évènement partagé tisse un lien. Le graphe montre qui se connaît, et par où passent les ponts entre vos cercles.</p>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+  <nav id="nav">
+    <a href="#graphe">Graphe</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#cercles">Cercles</a><a href="#donnees">Données</a>
+  </nav>
+</header>
+
+<section class="view" id="v-graphe">
+  <div class="gwrap">
+    <div class="figbox">
+      <p class="sample" id="sample" hidden>Données d'exemple — remplacez-les depuis l'onglet Données.</p>
+      <div class="figbar">
+        <input id="find" list="names" placeholder="Trouver une personne…" aria-label="Trouver une personne">
+        <datalist id="names"></datalist>
+        <div style="display:flex;gap:8px"><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button></div>
+      </div>
+      <div class="fig" id="fig"><svg id="g" role="img" aria-label="Graphe des connexions"></svg></div>
+      <p class="note" style="margin-top:8px">Épaisseur d'un trait = nombre d'évènements partagés. Pointillés = lien direct (parenté, couple…). Cliquez une personne pour voir sa fiche ; glissez pour déplacer, molette pour zoomer.</p>
+    </div>
+    <aside class="panel" id="panel"></aside>
+    <aside class="filters" id="filters"></aside>
+  </div>
+</section>
+
+<section class="view wrap" id="v-personnes" hidden>
+  <div class="bar"><h2>Personnes</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qp" placeholder="Rechercher…" aria-label="Rechercher une personne"><button data-act="imc">Importer des contacts</button><button class="pri" data-act="np">Ajouter une personne</button></div></div>
+  <div id="bday"></div>
+  <div id="tp"></div>
+  <div class="bar" style="margin-top:36px"><h2 style="font-size:22px">Liens directs</h2><button data-act="nl">Ajouter un lien</button></div>
+  <p class="note" style="margin:-8px 0 12px">Relations connues hors évènements : conjoints, parent / enfant, collègues directs…</p>
+  <div id="tl"></div>
+</section>
+
+<section class="view wrap" id="v-evenements" hidden>
+  <div class="bar"><h2>Évènements</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qe" placeholder="Rechercher…" aria-label="Rechercher un évènement"><button class="pri" data-act="ne">Ajouter un évènement</button></div></div>
+  <div id="te"></div>
+</section>
+
+<section class="view wrap" id="v-cercles" hidden>
+  <div class="bar"><h2>Cercles</h2><button class="pri" data-act="nc">Ajouter un cercle</button></div>
+  <p class="note" style="margin:-8px 0 16px">Une personne peut appartenir à plusieurs cercles : sa couleur principale vient du premier, le contour du second.</p>
+  <div id="tc"></div>
+</section>
+
+<section class="view wrap" id="v-donnees" hidden>
+  <div class="bar"><h2>Données</h2></div>
+  <p class="note" style="margin:-8px 0 20px">Tout est enregistré dans ce navigateur. Pour sauvegarder ou passer sur un autre appareil, copiez le JSON puis importez-le ailleurs.</p>
+  <div class="box"><h3>Importer des contacts</h3><p class="note" style="margin:0 0 10px">Fichier CSV (Google Contacts, Outlook, tableur) ou vCard <code>.vcf</code> (iPhone, Android, Mac). Vous verrez un aperçu avant l'import.</p><button class="pri" data-act="imc">Choisir un fichier de contacts</button></div>
+  <div class="grid2" style="margin-top:20px">
+    <div class="box"><h3>Exporter</h3><textarea id="out" rows="9" readonly aria-label="Export JSON"></textarea><div class="btns"><button class="pri" id="copy">Copier le JSON</button><button id="dl">Télécharger</button></div><div class="msg" id="m1"></div></div>
+    <div class="box"><h3>Importer une sauvegarde</h3><textarea id="inp" rows="9" placeholder="Collez ici un JSON exporté…" aria-label="Import JSON"></textarea><div class="btns"><button class="pri" id="imp">Importer le texte</button><label class="ck" style="min-height:44px"><input type="file" id="file" accept=".json,application/json" style="width:auto;height:auto"></label></div><div class="msg" id="m2"></div></div>
+  </div>
+  <div class="box" style="margin-top:20px"><h3>Réinitialiser</h3><div class="btns"><button id="demo">Charger l'exemple</button><button id="wipe">Tout effacer</button></div></div>
+</section>
+
+<div id="ov" hidden><form id="fm" novalidate></form></div>
+<input type="file" id="cfile" accept=".vcf,.csv,.txt,text/vcard,text/csv" hidden>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

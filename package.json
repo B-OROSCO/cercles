@@ -1,0 +1,20 @@
+{
+  "name": "cercles",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Cercles de relations : graphes de connexions entre famille, amis et collègues selon les évènements partagés",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "d3": "^7.9.2"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
