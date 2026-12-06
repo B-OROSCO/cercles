@@ -14,7 +14,8 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 - **Parentés à vérifier** : chaque parenté déduite peut être confirmée (elle devient une relation enregistrée), ajustée (type et libellé modifiables avant d'enregistrer) ou rejetée si elle est fausse. Une liste de revue permet de tout passer en revue, et un bouton « Tout confirmer » est disponible.
 - **Liens directs typés** : conjoints, parent / enfant, frère / sœur, grand-parent, autre famille, amis, collègues, manager, autre. Les liens orientés se lisent dans les deux sens (« parent de » ou « enfant de »), avec une précision libre en option.
 - **Import de contacts** : CSV (Google Contacts, Outlook, tableur, en français ou en anglais) et vCard `.vcf` (iPhone, Android, Mac, y compris vCard 2.1 en quoted-printable). Un aperçu s'affiche avant l'import. Les doublons sont détectés et leurs fiches complétées sans rien écraser. Les groupes du fichier sont rattachés aux cercles du même nom.
-- **Données locales** : tout reste dans le navigateur (`localStorage`). Les pièces jointes sont dans IndexedDB. La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
+- **Comptes** : sur un hébergement PHP + MySQL, l'accès demande une connexion et les données de chaque compte sont enregistrées sur le serveur (pièces jointes comprises). Chaque compte peut se relier à sa fiche personnelle et changer son mot de passe. À la première connexion, les données déjà saisies dans le navigateur peuvent être reprises dans le compte.
+- **Mode navigateur** : sans API PHP (développement, hébergement statique), tout reste dans le navigateur (`localStorage`, pièces jointes dans IndexedDB). La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
 
 - **Sélection multiple** : des cases à cocher dans le tableau Personnes (la case d'en-tête coche les lignes filtrées). Actions en lot : ajouter à un cercle ou en retirer, ajouter à un évènement ou en retirer, créer un évènement avec la sélection, définir le genre, supprimer.
 - **Tableaux** : tri par clic sur l'en-tête et filtre sur chaque colonne (« >2 » ou « =0 » pour les nombres).
@@ -36,13 +37,24 @@ npm run build    # version de production dans dist/
 - **À la main** : déposez le contenu de `dist/` (`index.html` et le dossier `assets/`) dans le dossier web de l'hébergement, via le gestionnaire de fichiers du panneau LWS ou un client FTP.
 - **Automatiquement** : le workflow `.github/workflows/deploy-lws.yml` publie par FTP à chaque mise à jour de `main`. Renseignez une fois, dans *Settings → Secrets and variables → Actions*, les variables `FTP_SERVER`, `FTP_USERNAME` et `FTP_DIR` (dossier web, ex. `public_html/`), ainsi que le secret `FTP_PASSWORD`.
 
-Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé au serveur.
+### Installation des comptes (une seule fois)
+
+1. Dans le panneau LWS, créez une base MySQL et notez le serveur, le nom de la base, l'utilisateur et son mot de passe.
+2. Ouvrez `https://votre-site/api/install.php`, saisissez ces informations puis l'e-mail et le mot de passe du compte administrateur.
+3. La page écrit `api/config.php` sur le serveur (jamais dans le dépôt), crée les tables (préfixe `cx_`) et le dossier protégé `api/data/` des pièces jointes. Elle se désactive ensuite d'elle-même.
+
+Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.
+
+L'API (`api/index.php`) utilise des sessions PHP (cookie `HttpOnly`, `SameSite=Strict`), des mots de passe hachés (`password_hash`), un en-tête obligatoire contre les requêtes venues d'autres sites et une limite de 10 essais de connexion ratés par quart d'heure.
 
 ## Structure
 
 | Fichier | Rôle |
 | --- | --- |
 | `index.html` | Structure de la page et des onglets |
+| `src/boot.js` | Démarrage : connexion si l'API PHP répond, sinon mode navigateur |
+| `src/server.js` | Appels à l'API, écran de connexion, enregistrement des changements sur le serveur |
+| `public/api/` | API PHP (`index.php`), outils communs (`lib.php`), installation (`install.php`) |
 | `src/main.js` | Interface : graphe, tableaux, formulaires, import |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
 | `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |

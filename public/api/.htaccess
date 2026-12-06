@@ -1,0 +1,13 @@
+# Fichiers internes de l'API : jamais servis directement.
+<IfModule mod_authz_core.c>
+  <FilesMatch "^(config|lib)\.php$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+  <FilesMatch "^(config|lib)\.php$">
+    Order allow,deny
+    Deny from all
+  </FilesMatch>
+</IfModule>
+Options -Indexes

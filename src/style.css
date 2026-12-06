@@ -249,3 +249,21 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 .bulk select{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px;max-width:100%}
 .bulk .danger.sm{border-color:currentColor}
 @media(max-width:600px){.stack.dt td.cb{padding-inline-start:0}.stack.dt td.cb::before{content:none}}
+
+/* ---------- comptes ---------- */
+#login[hidden]{display:none}
+#login{position:fixed;inset:0;z-index:100;background:var(--deep);display:grid;place-items:center;padding:16px;overflow:auto}
+#login .lbox{background:var(--bg);color:var(--ink);border-radius:16px;padding:28px;width:min(400px,100%);display:grid;gap:12px;box-shadow:0 10px 40px #0005}
+#login h1{font-size:26px;margin:0}
+#login label{display:grid;gap:4px;font-weight:500;font-size:14px}
+#login input{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#login .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;text-decoration:none}
+#acct{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none;padding-bottom:6px}
+#acct button{min-height:36px;background:transparent;color:#fff;border-color:#2f4a52;font-size:14px}
+.sync{font-size:13px;color:#b8c9cd;white-space:nowrap}
+.sync[data-s=saving]{color:#ffd58a}.sync[data-s=error],.sync[data-s=auth]{color:#ff9c8a}
+#banner:empty{display:none}
+#banner .bn{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px clamp(16px,4vw,48px);background:light-dark(#fff4d6,#33290f);border-bottom:1px solid var(--line)}
+#banner .bn p{margin:0;max-width:80ch}
+#banner .bn div{display:flex;gap:8px;flex-wrap:wrap}
+.moi{font-size:12px;font-weight:600;background:var(--acc);color:#fff;border-radius:99px;padding:2px 8px;vertical-align:middle}

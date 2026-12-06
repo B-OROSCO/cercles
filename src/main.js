@@ -1,7 +1,8 @@
 import * as d3 from 'd3';
 import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, ageOf } from './model.js';
 import { parseContacts } from './contacts.js';
-import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE } from './files.js';
+import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
+import { S, COLLS, api, startSync, schedule, flush, pending, onSync, sync, loginScreen, remoteFiles } from './server.js';
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
@@ -15,10 +16,22 @@ const fdate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Numbe
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
+const emptyData = () => ({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], rejets: [], exemple: false });
+const localData = () => { try { const s = localStorage.getItem(KEY); return s ? norm(JSON.parse(s)) : null; } catch { return null; } };
 let D;
-try { const s = localStorage.getItem(KEY); D = s ? norm(JSON.parse(s)) : sample(); } catch { D = sample(); }
+if (S.remote) {
+  // Mode serveur : les données du compte. Rien n'est écrit dans le navigateur.
+  const base = norm(S.data); base.exemple = false;
+  D = S.data.vide ? emptyData() : structuredClone(base);
+  setRemote(remoteFiles);
+  startSync(() => D, base, async () => {
+    const u = await loginScreen('Votre session a expiré. Reconnectez-vous pour enregistrer vos modifications.');
+    if (u.id !== S.user?.id) location.reload(); else flush();
+  });
+} else D = localData() || sample();
 let saveWarned = false;
 const save = () => {
+  if (S.remote) { schedule(); return; }
   try { localStorage.setItem(KEY, JSON.stringify(D)); saveWarned = false; }
   catch {
     if (!saveWarned) alertBox('Le navigateur refuse d\'enregistrer : l\'espace de stockage est plein (souvent à cause des photos). Exportez vos données, puis retirez quelques photos.');
@@ -188,7 +201,7 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}</h2>${p.surnom || p.prenoms.includes(' ') ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p.surnom || p.prenoms.includes(' ') ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
@@ -742,7 +755,98 @@ async function importText(t, m) {
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
-$('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], rejets: [], exemple: false })));
+$('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset(emptyData())));
+
+/* ---------- compte (mode serveur) ---------- */
+const moiId = () => (S.user?.personne_id && D.personnes.some(p => p.id === S.user.personne_id) ? S.user.personne_id : '');
+const SYNC_TXT = { ok: 'Enregistré', saving: 'Enregistrement…', error: 'Non enregistré', auth: 'Reconnexion nécessaire' };
+function renderAcct() {
+  const el = $('#acct'); if (!S.remote) return;
+  el.hidden = false;
+  el.innerHTML = `<span class="sync" data-s="${sync.state}" title="${esc(sync.msg)}" role="status">${SYNC_TXT[sync.state]}</span><button type="button" data-act="acct">${esc(S.user.email)}</button>`;
+}
+// Données encore présentes dans ce navigateur, d'avant les comptes.
+const REPRIS = KEY + '-repris';
+function localToImport() {
+  if (!S.remote) return null;
+  try { if ((localStorage.getItem(REPRIS) || '').split(',').includes(String(S.user.id))) return null; } catch { return null; }
+  const L = localData();
+  return L && !L.exemple && (L.personnes.length || L.evenements.length) ? L : null;
+}
+function renderBanner() {
+  const b = $('#banner'); const L = localToImport(); let h = '';
+  if (L) h = `<div class="bn"><p><b>Ce navigateur contient des données saisies avant la création des comptes</b> (${plural(L.personnes.length, 'personne', 'personnes')}, ${plural(L.evenements.length, 'évènement', 'évènements')}). Voulez-vous les enregistrer dans votre compte ?</p><div><button class="pri" data-act="reprise">Reprendre ces données</button><button data-act="noreprise">Non merci</button></div></div>`;
+  else if (S.remote && !moiId() && D.personnes.length) h = `<div class="bn"><p>Reliez votre compte à votre fiche personnelle : c'est elle qui vous représentera quand vous partagerez vos cercles.</p><div><button class="pri" data-act="acct">Choisir ma fiche</button></div></div>`;
+  b.innerHTML = h;
+}
+const markRepris = () => { try { const v = (localStorage.getItem(REPRIS) || '').split(',').filter(Boolean); v.push(String(S.user.id)); localStorage.setItem(REPRIS, v.join(',')); } catch { /* ignoré */ } };
+async function reprise() {
+  const L = localToImport(); if (!L) return;
+  const b = $('#banner'); b.innerHTML = '<div class="bn"><p>Reprise des données en cours…</p></div>';
+  const fresh = !D.personnes.length && !D.evenements.length && !D.liens.length;
+  if (fresh) Object.assign(D, { cercles: L.cercles, personnes: L.personnes, evenements: L.evenements, liens: L.liens, masques: L.masques, rejets: L.rejets });
+  else {
+    for (const c of COLLS) { const have = new Set(D[c].map(x => x.id)); for (const o of L[c]) if (!have.has(o.id)) D[c].push(o); }
+    D.masques = [...new Set([...D.masques, ...L.masques])]; D.rejets = [...new Set([...D.rejets, ...L.rejets])];
+  }
+  D.exemple = false;
+  F.cer = new Set([...D.cercles.map(c => c.id), '_']); pos.clear();
+  commit();
+  let lost = 0;
+  for (const f of L.evenements.flatMap(e => e.fichiers)) {
+    try { const blob = await localGet(f.id); if (blob) await putFile(f.id, new File([blob], f.nom, { type: f.type || blob.type })); else lost++; } catch { lost++; }
+  }
+  await flush();
+  markRepris(); renderBanner();
+  alertBoxOk(`${plural(L.personnes.length, 'personne', 'personnes')} et ${plural(L.evenements.length, 'évènement', 'évènements')} enregistrés dans votre compte.${lost ? ` ${plural(lost, 'pièce jointe n\'a', 'pièces jointes n\'ont')} pas pu être reprises.` : ''} La copie de ce navigateur reste en place ; vous pourrez l'effacer depuis Mon compte.`);
+}
+function openAcct() {
+  const ps = [...D.personnes].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  const cur = moiId();
+  let hasLocal = false; try { hasLocal = !!localStorage.getItem(KEY); } catch { /* ignoré */ }
+  modal(`<h3>Mon compte</h3>
+    <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b>' : ''}</p>
+    <label>Ma fiche <select name="moi"><option value="">— non reliée —</option>${ps.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
+    <p class="note">La personne qui vous représente dans vos cercles.</p>
+    <fieldset><legend>Changer le mot de passe</legend>
+      <label>Mot de passe actuel <input name="pa" type="password" autocomplete="current-password"></label>
+      <label>Nouveau (10 caractères minimum) <input name="pn" type="password" autocomplete="new-password"></label>
+      <label>Nouveau, à nouveau <input name="pn2" type="password" autocomplete="new-password"></label>
+    </fieldset>
+    ${hasLocal ? '<p class="note">Une ancienne copie des données est conservée dans ce navigateur. <button type="button" class="sm" data-act="clearlocal">L\'effacer de ce navigateur</button></p>' : ''}
+    <p class="msg" id="err"></p>`,
+  async f => {
+    const err = $('#err');
+    try {
+      if (f.moi.value !== cur) { const r = await api('profile', { personne_id: f.moi.value || null }); S.user = r.user; }
+      if (f.pa.value || f.pn.value) {
+        if (f.pn.value.length < 10) { err.textContent = 'Le nouveau mot de passe doit faire au moins 10 caractères.'; return false; }
+        if (f.pn.value !== f.pn2.value) { err.textContent = 'Les deux nouveaux mots de passe ne sont pas identiques.'; return false; }
+        await api('password', { actuel: f.pa.value, nouveau: f.pn.value });
+      }
+    } catch (e) { err.textContent = e.message; return false; }
+    renderBanner(); all(); if (sel && !String(sel).startsWith('ev:')) panel();
+  }, 'Enregistrer', false, '<button type="button" class="ghost danger" data-act="logout">Se déconnecter</button>');
+}
+async function logout() {
+  await flush();
+  if (pending() && !confirm('Des modifications ne sont pas encore enregistrées sur le serveur. Se déconnecter quand même ?')) return;
+  try { await api('logout', {}); } catch { /* ignoré */ }
+  location.reload();
+}
+if (S.remote) {
+  onSync(renderAcct); renderAcct(); renderBanner();
+  $('#dnote').textContent = 'Vos données sont enregistrées sur le serveur, dans votre compte, images et documents compris. La sauvegarde complète vous en donne une copie sur votre ordinateur.';
+  addEventListener('beforeunload', e => { if (pending()) { flush(); e.preventDefault(); } });
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-act]')?.dataset.act;
+    if (a === 'acct') openAcct();
+    else if (a === 'logout') logout();
+    else if (a === 'reprise') reprise();
+    else if (a === 'noreprise') { markRepris(); renderBanner(); }
+    else if (a === 'clearlocal') ask('Effacer la copie des données conservée dans ce navigateur ? Celles de votre compte ne changent pas.', () => { try { localStorage.removeItem(KEY); } catch { /* ignoré */ } clearLocal().catch(() => {}); });
+  });
+}
 
 /* ---------- navigation ---------- */
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });

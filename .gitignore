@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .DS_Store
+public/api/config.php
+public/api/data/

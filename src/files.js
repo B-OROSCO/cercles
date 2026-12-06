@@ -27,12 +27,23 @@ async function tx(mode, fn) {
 }
 
 /** Demande au navigateur de ne pas effacer ces données en cas de manque de place. */
-export const persist = () => navigator.storage?.persist?.().catch(() => false);
+export const persist = () => R ? Promise.resolve(true) : navigator.storage?.persist?.().catch(() => false);
 
-export const putFile = (id, blob) => tx('readwrite', s => s.put({ id, blob }));
-export const getFile = id => tx('readonly', s => s.get(id)).then(r => r?.blob || null);
-export const deleteFiles = ids => tx('readwrite', s => { for (const id of ids) s.delete(id); });
-export const clearFiles = () => tx('readwrite', s => s.clear());
+// Copie locale (navigateur) : toujours accessible, pour reprendre ses fichiers sur le serveur.
+export const localPut = (id, blob) => tx('readwrite', s => s.put({ id, blob }));
+export const localGet = id => tx('readonly', s => s.get(id)).then(r => r?.blob || null);
+const localDelete = ids => tx('readwrite', s => { for (const id of ids) s.delete(id); });
+export const clearLocal = () => tx('readwrite', s => s.clear());
+
+// En mode serveur, les fichiers passent par l'API (voir setRemote).
+let R = null;
+/** r = { put(id, blob), get(id) → Blob|null, del(ids), clear() } */
+export function setRemote(r) { R = r; }
+
+export const putFile = (id, blob) => (R ? R.put(id, blob) : localPut(id, blob));
+export const getFile = id => (R ? R.get(id) : localGet(id));
+export const deleteFiles = ids => (R ? R.del(ids) : localDelete(ids));
+export const clearFiles = () => (R ? R.clear() : clearLocal());
 
 /** URL d'affichage, gardée en cache pour la session. */
 const urls = new Map();
