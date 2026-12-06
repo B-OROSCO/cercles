@@ -64,3 +64,16 @@ describe('types d’évènements', () => {
     expect(norm({ evenements: [{ titre: 'Mariage', type: 'fete' }, { titre: 'Mariage', type: 'zzz' }] }).evenements.map(e => e.type)).toEqual(['fete', 'mariage']);
   });
 });
+
+import { normPerson, displayName } from '../src/model.js';
+describe('noms', () => {
+  it('découpe les anciens noms complets', () => {
+    expect(normPerson({ nom: 'Hélène Martin' })).toMatchObject({ prenoms: 'Hélène', nomFamille: 'Martin', nom: 'Hélène Martin', surnom: '' });
+    expect(normPerson({ nom: 'Gérard de La Fontaine' })).toMatchObject({ prenoms: 'Gérard', nomFamille: 'de La Fontaine' });
+    expect(normPerson({ nom: 'Madonna' })).toMatchObject({ prenoms: 'Madonna', nomFamille: '', nom: 'Madonna' });
+  });
+  it('affiche le premier prénom et le nom de famille', () => {
+    expect(normPerson({ prenoms: 'Claire  Marie Louise', nomFamille: 'Martin', surnom: 'Clacla', nom: 'ignoré' })).toMatchObject({ nom: 'Claire Martin', prenoms: 'Claire Marie Louise', surnom: 'Clacla' });
+    expect(displayName({ surnom: 'Mamie' })).toBe('Mamie');
+  });
+});

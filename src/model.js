@@ -122,9 +122,29 @@ export function normGenre(v) {
   return '';
 }
 
+/* ---------- noms ----------
+   prenoms : tous les prénoms (« Claire Marie ») ; nomFamille : « Martin » ; surnom : « Clacla ».
+   nom : nom d'usage affiché partout, dérivé (premier prénom + nom de famille). */
+const clean = v => S(v).replace(/\s+/g, ' ').trim();
+export function displayName(p) {
+  const first = clean(p.prenoms).split(' ')[0] || '';
+  return [first, clean(p.nomFamille)].filter(Boolean).join(' ') || clean(p.surnom) || 'Sans nom';
+}
+/** Découpe un nom complet : premier mot = prénom, le reste = nom de famille. */
+export function splitFullName(full) {
+  const w = clean(full).split(' ').filter(Boolean);
+  if (w.length < 2) return { prenoms: w[0] || '', nomFamille: '' };
+  return { prenoms: w[0], nomFamille: w.slice(1).join(' ') };
+}
+/** Texte sur lequel chercher une personne : tous ses noms. */
+export const searchText = p => [p.prenoms, p.nomFamille, p.surnom, p.nom].join(' ');
+
 export function normPerson(p) {
+  let prenoms = clean(p.prenoms), nomFamille = clean(p.nomFamille);
+  if (!prenoms && !nomFamille) ({ prenoms, nomFamille } = splitFullName(p.nom));
+  const q = { prenoms, nomFamille, surnom: clean(p.surnom) };
   return {
-    id: S(p.id || uid()), nom: S(p.nom || 'Sans nom'),
+    id: S(p.id || uid()), nom: displayName(q), ...q,
     cercles: (Array.isArray(p.cercles) ? p.cercles : []).map(String),
     note: S(p.note), photo: photoOk(p.photo),
     email: S(p.email).trim(), tel: S(p.tel).trim(),

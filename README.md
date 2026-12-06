@@ -6,7 +6,7 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 
 - **Graphe interactif** (d3) : deux personnes sont reliées dès qu'elles ont partagé un évènement, et le trait s'épaissit avec le nombre d'évènements. Filtres par cercle (tous ou aucun d'un clic), période ou évènement, et remise à zéro des filtres. Vue « personnes et évènements ». Classement des plus connectés et des passerelles entre cercles.
 - **Graphes de relations** (onglet Relations) : le réseau des liens directs, coloré par type de relation et fléché pour les liens orientés, avec la parenté déduite en option. Un arbre familial par générations autour de la personne choisie : un clic sur une carte recentre l'arbre.
-- **Fiches de personnes** : photo, e-mail, téléphone, date de naissance (avec ou sans l'année), adresse et note. Âge et anniversaires à venir.
+- **Fiches de personnes** : nom de famille, prénoms et surnom distincts (le nom affiché est « premier prénom + nom »), photo, e-mail, téléphone, date de naissance (avec ou sans l'année), adresse et note. Âge et anniversaires à venir.
 - **Calendriers** : vue mensuelle et vue annuelle des évènements, avec les anniversaires en option. Un clic ouvre la fiche de l'évènement, et le « + » d'un jour en crée un à cette date.
 - **Types d'évènements** : mariage, anniversaire, fête, repas, naissance, baptême, obsèques, vacances, sortie, réunion, vie associative, autre. Le type est deviné d'après le titre, et vous pouvez filtrer par type dans la liste, les calendriers et le graphe.
 - **Évènements** : recherche des participants par prénom ou nom, tri par prénom ou par nom, filtre par cercle ou par participation. Images et documents joints à chaque évènement (stockés dans le navigateur, avec IndexedDB).
@@ -14,6 +14,9 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 - **Liens directs typés** : conjoints, parent / enfant, frère / sœur, grand-parent, autre famille, amis, collègues, manager, autre. Les liens orientés se lisent dans les deux sens (« parent de » ou « enfant de »), avec une précision libre en option.
 - **Import de contacts** : CSV (Google Contacts, Outlook, tableur, en français ou en anglais) et vCard `.vcf` (iPhone, Android, Mac, y compris vCard 2.1 en quoted-printable). Un aperçu s'affiche avant l'import. Les doublons sont détectés et leurs fiches complétées sans rien écraser. Les groupes du fichier sont rattachés aux cercles du même nom.
 - **Données locales** : tout reste dans le navigateur (`localStorage`). Les pièces jointes sont dans IndexedDB. La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
+
+- **Tableaux** : tri par clic sur l'en-tête et filtre sur chaque colonne (« >2 » ou « =0 » pour les nombres).
+- **Suppression depuis les fiches** : une personne, une relation ou un évènement se supprime depuis sa fiche ou son formulaire, toujours après confirmation.
 
 ## Développement
 
@@ -43,6 +46,7 @@ Les données restent dans le navigateur de chaque visiteur : rien n'est envoyé 
 | `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |
 | `src/relations.js` | Onglet Relations : réseau des liens et arbre familial |
 | `src/familytree.js` | Mise en page de l'arbre par générations (sans DOM) |
+| `src/table.js` | Tableaux triables et filtrables |
 | `src/kinship.js` | Déduction de la parenté (sans DOM) |
 | `src/files.js` | Pièces jointes dans IndexedDB |
 | `src/contacts.js` | Lecture des fichiers CSV et vCard (sans DOM) |

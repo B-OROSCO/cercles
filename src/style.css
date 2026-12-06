@@ -206,3 +206,18 @@ button.cal-md.bdonly{box-shadow:inset 0 0 0 1.5px var(--c)}
 .card .cn{font:600 13px Inter,sans-serif;fill:var(--ink)}
 .card .ck2{font:12px Inter,sans-serif;fill:var(--mute)}
 .card text{pointer-events:none}
+
+/* tableaux triables et filtrables */
+.dt-sort{background:none;border:0;min-height:30px;padding:0;font:inherit;color:inherit;font-weight:500;cursor:pointer;text-align:inherit;white-space:nowrap}
+.dt-sort:hover{color:var(--ink)}
+th[aria-sort=ascending] .dt-sort,th[aria-sort=descending] .dt-sort{color:var(--ink);font-weight:600}
+.dt-f td{padding:4px 6px 8px;border-bottom:1px solid var(--line)}
+.dt-f input{width:100%;min-width:4em;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:13px}
+.dt-none{text-align:center;padding:20px}
+@media(max-width:600px){.stack.dt thead{display:block}.stack.dt thead tr{display:flex;flex-wrap:wrap;gap:6px;border:0;padding:0}.stack.dt thead th,.stack.dt .dt-f td{display:block;border:0;padding:0}.stack.dt .dt-h th:empty,.stack.dt .dt-f td:empty{display:none}.stack.dt .dt-f{margin:6px 0 10px}.stack.dt .dt-f input{width:8.5em}.dt-sort{border:1px solid var(--line);border-radius:99px;padding:0 10px;font-size:13px}}
+/* suppression */
+.danger{color:light-dark(#b3261e,#ff8a80)}
+.acts .del{margin-right:auto}
+.ltools{display:flex;gap:4px;margin-top:4px}
+.ltools .sm{min-height:28px;padding:0 8px;font-size:12.5px}
+td.nw{white-space:nowrap}

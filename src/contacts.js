@@ -3,7 +3,7 @@
 import { normBirth, normGenre } from './model.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ nom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -39,6 +39,7 @@ const key = h => h.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replac
 const COLS = {
   full: /^(name|full name|display name|nom complet|nom d affichage|nom et prenom|prenom et nom|contact)$/,
   first: /^(first name|given name|prenom|firstname)$/,
+  nick: /^(nickname|surnom|pseudo|diminutif)$/,
   middle: /^(middle name|additional name|deuxieme prenom|autre prenom)$/,
   last: /^(last name|family name|surname|nom de famille|lastname|nom)$/,
   email: /(e ?mail|courriel|adresse electronique)/,
@@ -59,7 +60,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
-    for (const f of ['genre', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
+    for (const f of ['genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
       if (COLS[f].test(k) && !(f === 'adresse' && COLS.email.test(k))) { (m[f] ??= []).push(i); return; }
     }
   });
@@ -79,7 +80,10 @@ export function parseCSV(text) {
   const firstOf = (r, f) => (m[f] || []).map(i => (r[i] || '').split(/\s*:::\s*/)[0].trim()).find(Boolean) || '';
   return rows.slice(1).map(r => {
     const c = blank();
-    c.nom = pick(r, 'full') || [pick(r, 'first'), pick(r, 'middle'), pick(r, 'last')].filter(Boolean).join(' ');
+    c.prenoms = [pick(r, 'first'), pick(r, 'middle')].filter(Boolean).join(' ');
+    c.nomFamille = pick(r, 'last');
+    c.surnom = pick(r, 'nick');
+    c.nom = pick(r, 'full') || [c.prenoms, c.nomFamille].filter(Boolean).join(' ');
     c.genre = normGenre(pick(r, 'genre'));
     c.email = (m.email || []).map(i => (r[i] || '').split(/\s*:::\s*/)[0].trim()).find(v => v.includes('@')) || '';
     c.tel = firstOf(r, 'tel');
@@ -144,7 +148,8 @@ export function parseVCard(text) {
     const isPref = /pref/i.test(p.TYPE || '') || p.PREF === '1';
     switch (name) {
       case 'FN': c.nom = unesc(value).trim(); break;
-      case 'N': { const [fam, giv, add] = splitEsc(value, ';'); c._n = [giv, add, fam].map(s => (s || '').trim()).filter(Boolean).join(' '); break; }
+      case 'N': { const [fam, giv, add] = splitEsc(value, ';').map(s => (s || '').trim()); c.nomFamille = fam || ''; c.prenoms = [giv, add].filter(Boolean).join(' '); c._n = [c.prenoms, c.nomFamille].filter(Boolean).join(' '); break; }
+      case 'NICKNAME': c.surnom = splitEsc(value, ',')[0].trim(); break;
       case 'EMAIL': if (!c.email || (isPref && !pref.email)) { c.email = unesc(value).trim(); pref.email = isPref; } break;
       case 'TEL': if (!c.tel || (isPref && !pref.tel)) { c.tel = unesc(value).replace(/^tel:/i, '').trim(); pref.tel = isPref; } break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;

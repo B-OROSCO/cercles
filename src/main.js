@@ -1,12 +1,14 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE } from './files.js';
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
+import { dataTable } from './table.js';
 import { monthWeeks, birthdaysIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fdate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
@@ -108,6 +110,8 @@ function hl() {
 function focusNode(id) { sel = id; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
 /* ---------- pièces jointes : affichage ---------- */
+/** Petits boutons Modifier / Supprimer d'une relation, dans une fiche. */
+const linkTools = l => `<span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(l.id)}" aria-label="Supprimer cette relation">Supprimer</button></span>`;
 /** Famille déduite des liens de parenté (père, cousine, beau-frère…). */
 function famBox(p) {
   const Pm = pById(), fam = relatives(buildFamily(D), p.id);
@@ -151,12 +155,12 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}</h2><div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}</h2>${p.surnom || p.prenoms.includes(' ') ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
-      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${famBox(p)}
-      ${rel.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${rel.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small></li>`).join('')}</ul></div>` : ''}
+      ${rel.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${rel.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>` : ''}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;
     return;
@@ -164,7 +168,7 @@ function panel() {
   if (n && n.k === 'e') {
     const e = n.ref, pp = neigh(n.id).filter(x => x.l.t === 'pe');
     P.innerHTML = `<div class="box"><h2>${esc(e.titre)}</h2><p class="note">${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')} · ${fdate(e.date)}${e.lieu ? ' · ' + esc(e.lieu) : ''}</p><div class="chips" style="margin-top:8px">${chip(e.cercle)}</div>
-      <div class="btns"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      <div class="btns"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button class="sm ghost danger" data-act="de" data-id="${esc(e.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${filesBox(e)}
       <div class="box"><h3>${plural(pp.length, 'participant', 'participants')}</h3><ul class="list">${pp.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button></li>`).join('')}</ul></div>`;
     hydrateFiles(P);
@@ -216,16 +220,29 @@ function renderPeople() {
   // Anniversaires des 30 prochains jours.
   const soon = D.personnes.map(p => ({ p, b: birthInfo(p.naissance) })).filter(x => x.b && x.b.jours <= 30).sort((a, b) => a.b.jours - b.b.jours);
   $('#bday').innerHTML = soon.length ? `<div class="box"><h3>Anniversaires à venir</h3><div class="soon">${soon.map(({ p, b }) => `<button class="chip link" style="text-decoration:none" data-act="show" data-id="${esc(p.id)}">${avatar(p, 28, C)}${esc(p.nom)} · ${b.jours === 0 ? 'aujourd\'hui' : `${b.jour} ${MOIS[b.mois - 1]}`}${b.age != null ? ` · ${b.age + (b.jours === 0 ? 0 : 1)} ans` : ''}</button>`).join('')}</div></div>` : '';
-  const rows = [...D.personnes].sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).filter(p => !q || [p.nom, p.email, p.tel, p.adresse, p.note].join(' ').toLowerCase().includes(q));
-  $('#tp').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Nom</th><th>Cercles</th><th>Contact</th><th class="n">Évènements</th><th class="n">Personnes croisées</th><th></th></tr></thead><tbody>${rows.map(p => `<tr>
-      <td data-l="Nom"><div class="namecell">${avatar(p, 36, C)}<div><b>${esc(p.nom)}</b>${p.naissance ? `<div class="note">${esc(birthText(p.naissance))}</div>` : ''}</div></div></td>
-      <td data-l="Cercles"><div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div></td>
-      <td data-l="Contact" class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && esc(p.tel)].filter(Boolean).join('<br>')}</td>
-      <td data-l="Évènements" class="n">${ev.get(p.id) || 0}</td><td data-l="Croisées" class="n">${cnt.get(p.id) || 0}</td>
-      <td class="a"><button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
-    : `<div class="empty">${q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.'}</div>`;
+  const rows = D.personnes.filter(p => !q || fold(searchText(p) + ' ' + [p.email, p.tel, p.adresse, p.note].join(' ')).includes(fold(q)));
+  const cerNames = p => p.cercles.filter(c => C.has(c)).map(c => C.get(c).nom);
+  const bAge = p => birthInfo(p.naissance)?.age;
+  dataTable($('#tp'), [
+    { label: 'Nom', get: p => p.nomFamille, text: p => p.nomFamille, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><b>${esc(p.nomFamille.toUpperCase())}</b></div></div>` },
+    { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
+    { label: 'Surnom', get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
+    { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
+    { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
+    { label: 'Âge', num: true, cls: 'n', get: p => bAge(p) ?? '' },
+    { label: 'Contact', get: p => [p.email, p.tel].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && esc(p.tel)].filter(Boolean).join('<br>')}</span>` },
+    { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
+    { label: 'Croisées', num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
+  ], rows, { key: 'personnes', sort: { i: 0, dir: 1 }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
+    actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
   const P = pById();
-  $('#tl').innerHTML = D.liens.length ? `<table class="stack"><thead><tr><th>Personne</th><th>Relation</th><th>Personne</th><th></th></tr></thead><tbody>${D.liens.map(l => `<tr><td data-l="Personne">${esc(P.get(l.a)?.nom || '?')}</td><td data-l="Relation"><span class="note">est</span> ${esc(roleOf(l, l.a))}${l.libelle ? `<div class="note">${esc(l.libelle)}</div>` : ''}</td><td data-l="Personne">${esc(P.get(l.b)?.nom || '?')}</td><td class="a"><button class="sm" data-act="el" data-id="${esc(l.id)}">Modifier</button> <button class="sm ghost" data-act="dl" data-id="${esc(l.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun lien direct.</div>';
+  const nm = id => P.get(id)?.nom || '?';
+  dataTable($('#tl'), [
+    { label: 'Personne', get: l => nm(l.a) },
+    { label: 'Relation', get: l => roleOf(l, l.a), text: l => `${roleOf(l, l.a)} ${LT.get(l.type)?.nom || ''} ${l.libelle}`, html: l => `<span class="note">est</span> ${esc(roleOf(l, l.a))}${l.libelle ? `<div class="note">${esc(l.libelle)}</div>` : ''}` },
+    { label: 'Personne', get: l => nm(l.b) },
+    { label: 'Famille', get: l => (['conjoint', 'parent', 'fratrie', 'grandparent', 'famille'].includes(l.type) ? 'oui' : 'non') },
+  ], D.liens, { key: 'liens', empty: 'Aucun lien direct.', actions: l => `<button class="sm" data-act="el" data-id="${esc(l.id)}">Modifier</button> <button class="sm ghost" data-act="dl" data-id="${esc(l.id)}">Supprimer</button>` });
 }
 /* ---------- évènements : liste et calendriers ---------- */
 const evIcon = e => ET.get(e.type)?.icone || '📌';
@@ -247,9 +264,16 @@ function renderEvents() {
 }
 function renderList() {
   const C = cById(), P = pById(), q = $('#qe').value.trim();
-  const rows = eventsShown().sort((a, b) => b.date.localeCompare(a.date));
-  $('#te').innerHTML = rows.length ? `<table class="stack"><thead><tr><th>Date</th><th>Évènement</th><th>Participants</th><th></th></tr></thead><tbody>${rows.map(e => `<tr><td class="d" data-l="Date">${fdate(e.date)}</td><td data-l="Évènement"><button class="link" data-act="oe" data-id="${esc(e.id)}">${evIcon(e)} ${esc(e.titre)}</button><div class="note">${[ET.get(e.type)?.nom, e.lieu, C.get(e.cercle)?.nom, e.fichiers.length && plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')].filter(Boolean).map(esc).join(' · ')}</div></td><td data-l="Participants"><span class="note">${plural(e.participants.length, 'personne', 'personnes')} :</span> ${e.participants.map(id => esc(P.get(id)?.nom || '?')).join(', ')}</td><td class="a"><button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>`
-    : `<div class="empty">${q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…'}</div>`;
+  dataTable($('#te'), [
+    { label: 'Date', cls: 'd', get: e => e.date, text: e => `${fdate(e.date)} ${e.date}`, html: e => esc(fdate(e.date)) },
+    { label: 'Type', get: e => ET.get(e.type)?.nom || '', html: e => `${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')}` },
+    { label: 'Évènement', get: e => e.titre, html: e => `<button class="link" data-act="oe" data-id="${esc(e.id)}">${esc(e.titre)}</button>${e.fichiers.length ? `<div class="note">${plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')}</div>` : ''}` },
+    { label: 'Lieu', get: e => e.lieu },
+    { label: 'Cercle', get: e => C.get(e.cercle)?.nom || '', html: e => (C.has(e.cercle) ? `<span class="chip"><i class="dot" style="background:${col(C.get(e.cercle).couleur)}"></i>${esc(C.get(e.cercle).nom)}</span>` : '') },
+    { label: 'Nb', num: true, cls: 'n', get: e => e.participants.length },
+    { label: 'Participants', get: e => e.participants.map(id => P.get(id)?.nom || '?').join(', '), html: e => `<span class="note">${esc(e.participants.map(id => P.get(id)?.nom || '?').join(', '))}</span>` },
+  ], eventsShown(), { key: 'evenements', sort: { i: 0, dir: -1 }, empty: q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…',
+    actions: e => `<button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button>` });
 }
 /** Éléments du calendrier pour l'année y : évènements filtrés et anniversaires. */
 function calItems(y) {
@@ -294,11 +318,15 @@ function openEvent(id) {
     ${C.has(e.cercle) ? `<div class="chips" style="margin-bottom:12px"><span class="chip"><i class="dot" style="background:${col(C.get(e.cercle).couleur)}"></i>${esc(C.get(e.cercle).nom)}</span></div>` : ''}
     <div class="box"><h3>${plural(ps.length, 'participant', 'participants')}</h3><div class="soon" style="margin:0">${ps.map(p => `<button type="button" class="chip link" style="text-decoration:none" data-act="show" data-id="${esc(p.id)}">${avatar(p, 26, C)}${esc(p.nom)}</button>`).join('') || '<span class="note">Aucun participant.</span>'}</div></div>
     ${filesBox(e)}
-    <div class="btns"><button type="button" class="pri" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button type="button" data-act="evgraph" data-id="${esc(e.id)}">Voir dans le graphe</button></div>`, null);
+    <div class="btns"><button type="button" class="pri" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button type="button" data-act="evgraph" data-id="${esc(e.id)}">Voir dans le graphe</button><button type="button" class="ghost danger" data-act="de" data-id="${esc(e.id)}">Supprimer</button></div>`, null);
   hydrateFiles(fm);
 }
 function renderCircles() {
-  $('#tc').innerHTML = D.cercles.length ? `<table class="stack"><thead><tr><th>Cercle</th><th class="n">Personnes</th><th class="n">Évènements</th><th></th></tr></thead><tbody>${D.cercles.map(c => `<tr><td data-l="Cercle"><span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></td><td data-l="Personnes" class="n">${D.personnes.filter(p => p.cercles.includes(c.id)).length}</td><td data-l="Évènements" class="n">${D.evenements.filter(e => e.cercle === c.id).length}</td><td class="a"><button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button> <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun cercle.</div>';
+  dataTable($('#tc'), [
+    { label: 'Cercle', get: c => c.nom, html: c => `<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span>` },
+    { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => p.cercles.includes(c.id)).length },
+    { label: 'Évènements', num: true, cls: 'n', get: c => D.evenements.filter(e => e.cercle === c.id).length },
+  ], D.cercles, { key: 'cercles', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button> <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
 }
 const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens }, null, 1);
 function renderStats() {
@@ -313,11 +341,12 @@ function commit() { save(); all(); }
 
 /* ---------- fenêtres ---------- */
 const ov = $('#ov'), fm = $('#fm'); let onOk = null;
-function modal(html, ok, label = 'Enregistrer', wide = false) {
+function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
   fm.classList.toggle('wide', wide);
-  fm.innerHTML = html + `<div class="acts"><button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
+  fm.innerHTML = html + `<div class="acts">${del ? `<span class="del">${del}</span>` : ''}<button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
   onOk = ok; ov.hidden = false; fm.querySelector('input:not([type=checkbox]):not([type=file]),select,textarea,.pri')?.focus();
 }
+const delBtn = (act, id, label) => `<button type="button" class="ghost danger" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
 function closeM() { ov.hidden = true; onOk = null; }
 fm.addEventListener('submit', async e => { e.preventDefault(); if (onOk && (await onOk(fm.elements)) !== false) closeM(); });
 fm.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeM(); });
@@ -350,23 +379,25 @@ const birthField = s => { const b = normBirth(s); if (!b) return ''; return b.st
 function formPerson(p) {
   const isNew = !p; p = p || normPerson({ id: uid(), nom: '' });
   let photo = p.photo;
-  const preview = () => { fm.querySelector('#pv').innerHTML = avatar({ ...p, nom: fm.elements.nom.value || p.nom || '?', photo }, 72); fm.querySelector('#prm').hidden = !photo; };
+  const preview = () => { fm.querySelector('#pv').innerHTML = avatar({ ...p, nom: displayName({ prenoms: fm.elements.prenoms.value, nomFamille: fm.elements.nomFamille.value, surnom: fm.elements.surnom.value }), photo }, 72); fm.querySelector('#prm').hidden = !photo; };
   modal(`<h3>${isNew ? 'Nouvelle personne' : 'Modifier la personne'}</h3>
     <div class="photo-edit"><span id="pv"></span><div class="btns" style="margin:0"><label class="sm" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 10px;cursor:pointer;font-size:14px;min-height:36px">Choisir une photo<input type="file" id="ph" accept="image/*" hidden></label><button type="button" class="sm ghost" id="prm">Retirer</button></div></div>
-    <div class="two"><label class="f">Prénom et nom<input name="nom" required value="${esc(p.nom)}" autocomplete="off"></label><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label></div>
+    <div class="two"><label class="f">Nom de famille<input name="nomFamille" value="${esc(p.nomFamille)}" autocomplete="off"></label><label class="f">Prénoms<input name="prenoms" value="${esc(p.prenoms)}" autocomplete="off" placeholder="ex. Claire Marie Louise"></label></div>
+    <div class="two"><label class="f">Surnom<input name="surnom" value="${esc(p.surnom)}" autocomplete="off" placeholder="facultatif"></label><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><label class="f">Adresse<input name="adresse" value="${esc(p.adresse)}"></label></div>
     <label class="f">Note<textarea name="note" rows="2">${esc(p.note)}</textarea></label><p class="msg" id="err"></p>`,
   f => {
-    const nom = f.nom.value.trim(); if (!nom) { $('#err').textContent = 'Le nom est obligatoire.'; return false; }
+    const names = { prenoms: f.prenoms.value, nomFamille: f.nomFamille.value, surnom: f.surnom.value };
+    if (!Object.values(names).some(v => v.trim())) { $('#err').textContent = 'Indiquez au moins un nom, un prénom ou un surnom.'; return false; }
     const nb = f.naissance.value.trim(), b = normBirth(nb);
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
-    Object.assign(p, { nom, cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
+    Object.assign(p, normPerson({ ...names, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
     if (isNew) D.personnes.push(p); commit();
-  });
+  }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
   preview();
-  fm.elements.nom.addEventListener('input', preview);
+  for (const n of ['prenoms', 'nomFamille', 'surnom']) fm.elements[n].addEventListener('input', preview);
   fm.querySelector('#prm').addEventListener('click', () => { photo = ''; preview(); });
   fm.querySelector('#ph').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -374,9 +405,8 @@ function formPerson(p) {
   });
 }
 /** Prénom = premier mot du nom ; nom de famille = le reste. */
-const splitName = nom => { const w = nom.trim().split(/\s+/); return { prenom: w[0] || '', famille: w.slice(1).join(' ') || w[0] || '' }; };
+const splitName = p => ({ prenom: p.prenoms, famille: p.nomFamille });
 const cmpFr = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
-const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 function formEvent(e, date) {
   const isNew = !e; e = e || { id: uid(), titre: '', type: '', date: date || today(), lieu: '', cercle: '', participants: [], fichiers: [] };
@@ -412,7 +442,7 @@ function formEvent(e, date) {
     if (added.size) persist();
     Object.assign(e, { titre: t, type: f.type.value, date: f.date.value, lieu: f.lieu.value.trim(), cercle: f.cercle.value, participants: [...chosen].filter(id => D.personnes.some(p => p.id === id)), fichiers: files });
     if (isNew) D.evenements.push(e); commit(); if (sel === 'ev:' + e.id) panel();
-  }, 'Enregistrer', true);
+  }, 'Enregistrer', true, isNew ? '' : delBtn('de', e.id, 'Supprimer l\'évènement'));
 
   // Nouveau : le type suit le titre tant qu'on ne l'a pas choisi à la main.
   let typeTouched = !isNew;
@@ -421,12 +451,12 @@ function formEvent(e, date) {
   const plist = fm.querySelector('#plist');
   const renderList = () => {
     const q = fold(st.q.trim());
-    const key = p => { const n = splitName(p.nom); return st.tri === 'prenom' ? n.prenom + ' ' + n.famille : n.famille + ' ' + n.prenom; };
-    const rows = D.personnes.filter(p => (!q || fold(p.nom).split(/\s+/).some(w => w.startsWith(q)) || fold(p.nom).includes(q))
+    const key = p => { const n = splitName(p); return st.tri === 'prenom' ? n.prenom + ' ' + n.famille : n.famille + ' ' + n.prenom; };
+    const rows = D.personnes.filter(p => (!q || fold(searchText(p)).includes(q))
       && (!st.cer || (st.cer === '_' ? !p.cercles.some(c => C.has(c)) : p.cercles.includes(st.cer)))
       && (st.vue === 'tous' || (st.vue === 'oui') === chosen.has(p.id)))
       .sort((a, b) => cmpFr(key(a), key(b)));
-    plist.innerHTML = rows.map(p => { const n = splitName(p.nom); const label = st.tri === 'famille' && n.famille !== n.prenom ? `<b>${esc(n.famille.toUpperCase())}</b> ${esc(n.prenom)}` : `${esc(n.prenom)} <b>${esc(n.famille === n.prenom ? '' : n.famille)}</b>`;
+    plist.innerHTML = rows.map(p => { const n = splitName(p); const label = (st.tri === 'famille' ? `<b>${esc(n.famille.toUpperCase())}</b> ${esc(n.prenom)}` : `${esc(n.prenom)} <b>${esc(n.famille)}</b>`) + (p.surnom ? ` <span class="note">« ${esc(p.surnom)} »</span>` : '');
       return `<label class="ck"><input type="checkbox" value="${esc(p.id)}" ${chosen.has(p.id) ? 'checked' : ''}>${avatar(p, 24, C)}<span>${label}</span></label>`; }).join('')
       || `<p class="note">${D.personnes.length ? 'Personne ne correspond à cette recherche.' : 'Ajoutez d\'abord des personnes.'}</p>`;
     fm.querySelector('#pc').textContent = chosen.size;
@@ -487,7 +517,7 @@ function formLink(l, withId) {
     <p class="note" id="lsum" style="margin:-4px 0 12px"></p>
     <label class="f">Précision (facultatif)<input name="libelle" value="${esc(l.libelle)}" placeholder="mère / fille, cousins germains, même équipe…"></label>
     <div class="btns" style="margin:-4px 0 8px"><button type="button" class="sm" id="swap">Inverser les deux personnes</button></div><p class="msg" id="err"></p>`,
-  f => { if (!f.a.value || !f.b.value || f.a.value === f.b.value) { $('#err').textContent = 'Choisissez deux personnes différentes.'; return false; } Object.assign(l, { a: f.a.value, b: f.b.value, type: f.type.value, libelle: f.libelle.value.trim() }); if (isNew) D.liens.push(l); commit(); });
+  f => { if (!f.a.value || !f.b.value || f.a.value === f.b.value) { $('#err').textContent = 'Choisissez deux personnes différentes.'; return false; } Object.assign(l, { a: f.a.value, b: f.b.value, type: f.type.value, libelle: f.libelle.value.trim() }); if (isNew) D.liens.push(l); commit(); }, 'Enregistrer', false, isNew ? '' : delBtn('dl', l.id, 'Supprimer la relation'));
   const P = pById();
   const sum = () => {
     const f = fm.elements, t = LT.get(f.type.value), A = P.get(f.a.value), B = P.get(f.b.value);
@@ -549,7 +579,7 @@ function importPreview(list, filename) {
       const cer = [f.cer.value, ...c.categories.map(x => Cname.get(nameKey(x))?.id)].filter(Boolean);
       if (act === 'merge') {
         const p = r.dup;
-        for (const k of ['genre', 'email', 'tel', 'naissance', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' ? normBirth(c[k]) : c[k];
+        for (const k of ['surnom', 'genre', 'email', 'tel', 'naissance', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' ? normBirth(c[k]) : c[k];
         if (!p.photo && photo) p.photo = photo;
         if (c.note && !p.note.includes(c.note)) p.note = [p.note, c.note].filter(Boolean).join('\n');
         p.cercles = [...new Set([...p.cercles, ...cer])];
@@ -579,7 +609,7 @@ document.addEventListener('click', e => {
     dp: () => ask(`Supprimer <b>${esc(P()?.nom)}</b> ? Cette personne sera retirée de tous les évènements et liens.`, () => { D.personnes = D.personnes.filter(x => x.id !== id); D.evenements.forEach(x => { x.participants = x.participants.filter(y => y !== id); }); D.liens = D.liens.filter(x => x.a !== id && x.b !== id); commit(); }),
     de: () => ask(`Supprimer l'évènement <b>${esc(E()?.titre)}</b> ?`, () => { const ids = E()?.fichiers.map(f => f.id) || []; D.evenements = D.evenements.filter(x => x.id !== id); F.ev?.delete(id); commit(); deleteFiles(ids).catch(() => {}); ids.forEach(forgetURL); }),
     dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.`, () => { D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
-    dl: () => ask('Supprimer ce lien direct ?', () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
+    dl: () => ask((() => { const l = D.liens.find(x => x.id === id), Pm = pById(); return l ? `Supprimer la relation <b>${esc(Pm.get(l.a)?.nom)} est ${esc(roleOf(l, l.a))} ${esc(Pm.get(l.b)?.nom)}</b> ?` : 'Supprimer cette relation ?'; })(), () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
