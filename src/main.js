@@ -8,6 +8,7 @@ import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
 import { kpis } from './kpi.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
+import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies } from './quality.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
@@ -17,7 +18,7 @@ const fdate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Numbe
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
-const emptyData = () => ({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], rejets: [], exemple: false });
+const emptyData = () => ({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], rejets: [], ignores: [], exemple: false });
 const localData = () => { try { const s = localStorage.getItem(KEY); return s ? norm(JSON.parse(s)) : null; } catch { return null; } };
 let D;
 if (S.remote) {
@@ -440,14 +441,79 @@ function renderCircles() {
     ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
     : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
 }
-const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets }, null, 1);
+const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores }, null, 1);
 function renderStats() {
   const n = pairs(D.evenements, () => true).size;
   $('#stats').innerHTML = [[D.personnes.length, 'personnes'], [D.cercles.length, 'cercles'], [D.evenements.length, 'évènements'], [n + D.liens.length, 'liens']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
   $('#names').innerHTML = D.personnes.map(p => `<option value="${esc(p.nom)}">`).join('');
   $('#sample').hidden = !D.exemple;
   $('#out').value = exportJSON();
+  if (view === 'donnees') renderQuality();
 }
+
+/* ---------- qualité des données : doublons, casse des noms, incohérences ---------- */
+function renderQuality() {
+  const n = [duplicates(D).length, casingChanges(D).length, inconsistencies(D)];
+  const err = n[2].filter(x => x.niveau === 'erreur').length;
+  $('#qdup').textContent = n[0] ? `Doublons possibles (${n[0]})` : 'Aucun doublon repéré';
+  $('#qcase').textContent = n[1] ? `Mettre en forme les noms (${n[1]})` : 'Noms déjà en forme';
+  $('#qinc').textContent = n[2].length ? `Incohérences (${err ? `${err} erreur${err > 1 ? 's' : ''}, ` : ''}${n[2].length - err} à vérifier)` : 'Aucune incohérence';
+}
+const pLine = (p, Pm) => {
+  const C = new Map(D.cercles.map(c => [c.id, c.nom]));
+  const nl = D.liens.filter(l => l.a === p.id || l.b === p.id).length, ne = D.evenements.filter(e => e.participants.includes(p.id)).length;
+  return [[p.prenoms, p.nomFamille].filter(Boolean).join(' ') + (p.nomNaissance ? ` (${birthNameText(p)})` : ''),
+    p.naissance && `naissance ${dayText(p.naissance)}`, p.deces && `décès ${dayText(p.deces)}`, p.email, p.tel,
+    p.cercles.length && p.cercles.map(c => C.get(c)).filter(Boolean).join(', '), `${plural(nl, 'relation', 'relations')}, ${plural(ne, 'évènement', 'évènements')}`].filter(Boolean).map(esc).join('<br>');
+};
+const richness = p => ['naissance', 'deces', 'email', 'tel', 'adresse', 'photo', 'note', 'nomNaissance'].filter(k => p[k]).length + p.cercles.length + D.liens.filter(l => l.a === p.id || l.b === p.id).length;
+function openDup() {
+  const Pm = pById(), list = duplicates(D);
+  modal(`<h3>Doublons possibles</h3>
+    <p class="note" style="margin:-6px 0 12px">Choisissez la fiche à garder : l'autre y est fusionnée (informations manquantes, cercles, dates, évènements et relations repris), puis supprimée. Les personnes nées à des dates différentes ne sont jamais proposées.</p>
+    ${list.length ? `<ul class="list dups">${list.map((x, i) => { const A = Pm.get(x.a), B = Pm.get(x.b), keepA = richness(A) >= richness(B); return `<li><p class="note" style="margin:0 0 6px">${x.fort ? '<b>Probable</b> : ' : 'Possible : '}${esc(x.raisons.join(', '))}</p>
+      <div class="dpair">${[[A, keepA], [B, !keepA]].map(([p, k]) => `<label class="dcard"><input type="radio" name="keep${i}" value="${esc(p.id)}" ${k ? 'checked' : ''}><span><b>Garder cette fiche</b><br>${pLine(p, Pm)}</span></label>`).join('')}</div>
+      <div class="btns"><button type="button" class="sm pri" data-q="merge" data-i="${i}" data-a="${esc(x.a)}" data-b="${esc(x.b)}">Fusionner</button><button type="button" class="sm ghost" data-q="nd" data-k="${esc(x.key)}">Ce sont deux personnes différentes</button></div></li>`; }).join('')}</ul>`
+    : '<p class="empty">Aucun doublon repéré.</p>'}
+    ${(D.ignores || []).some(k => k.startsWith('doublon:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unnd">Proposer à nouveau les paires écartées</button></p>` : ''}`, null, 'Enregistrer', true);
+  fm.dataset.review = 'dup';
+}
+function openCase() {
+  const list = casingChanges(D);
+  modal(`<h3>Mettre en forme les noms</h3>
+    <p class="note" style="margin:-6px 0 12px">Noms de famille et noms de naissance en majuscules, prénoms avec une majuscule au début de chaque prénom (Jean-Marie, Marie-Thérèse). Décochez les noms à laisser tels quels. Les nouvelles fiches et les imports sont mis en forme automatiquement.</p>
+    ${list.length ? `<ul class="list case">${list.map(x => `<li><label class="ck"><input type="checkbox" name="cs" value="${esc(x.id)}" checked><span>${esc(x.avant)} <span aria-hidden="true">→</span> <b>${esc(x.apres)}</b></span></label></li>`).join('')}</ul>`
+    : '<p class="empty">Tous les noms sont déjà en forme.</p>'}`,
+  list.length ? () => {
+    const ids = new Set(checked('cs')), Pm = pById(); let k = 0;
+    for (const id of ids) { const p = Pm.get(id); if (p) { Object.assign(p, casedNames(p)); k++; } }
+    commit(); modal(`<h3>Noms mis en forme</h3><p>${plural(k, 'fiche modifiée', 'fiches modifiées')}.</p>`, null); return false;
+  } : null, list.length ? `Appliquer` : 'Enregistrer', true);
+}
+function openIncoh() {
+  const Pm = pById(), list = inconsistencies(D);
+  const txt = x => esc(x.texte).replace(/\{(\d)\}/g, (_, i) => { const p = Pm.get(x.ids[+i]); return p ? `<button type="button" class="link" data-act="ep" data-id="${esc(p.id)}">${esc(p.nom)}</button>` : '?'; });
+  const sec = (niv, titre) => { const l = list.filter(x => x.niveau === niv); return l.length ? `<h4>${titre} (${l.length})</h4><ul class="list incoh">${l.map(x => `<li class="${niv}"><span>${txt(x)}</span><span class="ltools">${x.lien ? `<button type="button" class="sm ghost" data-act="el" data-id="${esc(x.lien)}">Corriger la relation</button>` : ''}<button type="button" class="sm ghost" data-q="ign" data-k="${esc(x.key)}" title="C'est normal : ne plus le signaler">Ignorer</button></span></li>`).join('')}</ul>` : ''; };
+  modal(`<h3>Incohérences de relations</h3>
+    <p class="note" style="margin:-6px 0 12px">Âges incompatibles entre parents et enfants, générations qui se contredisent (un parent placé au même niveau que son enfant, un frère d'un côté et un oncle de l'autre), dates impossibles. Cliquez sur un nom pour corriger la fiche.</p>
+    ${list.length ? sec('erreur', 'Erreurs') + sec('verif', 'À vérifier') : '<p class="empty">Aucune incohérence repérée.</p>'}
+    ${(D.ignores || []).some(k => k.startsWith('incoh:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unign">Signaler à nouveau les points ignorés</button></p>` : ''}`, null, 'Enregistrer', true);
+  fm.dataset.review = 'inc';
+}
+document.addEventListener('click', e => {
+  const q = e.target.closest('[data-q]'); if (!q) return;
+  const { k, a, b, i } = q.dataset, again = fm.dataset.review;
+  D.ignores = D.ignores || [];
+  if (q.dataset.q === 'merge') {
+    const keep = fm.querySelector(`[name="keep${i}"]:checked`)?.value || a, drop = keep === a ? b : a;
+    mergePersons(D, keep, drop); if (sel === drop) sel = keep;
+  } else if (q.dataset.q === 'nd') D.ignores = [...new Set([...D.ignores, 'doublon:' + k])];
+  else if (q.dataset.q === 'unnd') D.ignores = D.ignores.filter(x => !x.startsWith('doublon:'));
+  else if (q.dataset.q === 'ign') D.ignores = [...new Set([...D.ignores, 'incoh:' + k])];
+  else if (q.dataset.q === 'unign') D.ignores = D.ignores.filter(x => !x.startsWith('incoh:'));
+  commit();
+  if (again === 'dup') openDup(); else if (again === 'inc') openIncoh();
+});
 function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
 function commit() { save(); all(); }
 
@@ -564,6 +630,7 @@ function formPerson(p) {
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
     Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
+    Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
     linkMarriages(p); commit();
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
@@ -808,7 +875,7 @@ function importPreview(list, filename) {
         p.cercles = [...new Set([...p.cercles, ...cer])];
         made.set(r.i, p); nMerge++;
       } else {
-        const p = normPerson({ ...c, id: uid(), photo, cercles: [...new Set(cer)] });
+        const p = normPerson({ ...c, id: uid(), photo, cercles: [...new Set(cer)] }); Object.assign(p, casedNames(p));
         D.personnes.push(p); made.set(r.i, p); nNew++;
       }
     }
@@ -851,7 +918,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
-    review: () => openReview(),
+    review: () => openReview(), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
@@ -877,7 +944,7 @@ $('#dl').addEventListener('click', async () => {
   $('#m1').textContent = 'Préparation de la sauvegarde…';
   const ids = D.evenements.flatMap(e => e.fichiers.map(f => f.id));
   const fichiers = await exportFiles(ids).catch(() => ({}));
-  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, fichiers };
+  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores, fichiers };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
@@ -1053,10 +1120,10 @@ async function reprise() {
   const L = localToImport(); if (!L) return;
   const b = $('#banner'); b.innerHTML = '<div class="bn"><p>Reprise des données en cours…</p></div>';
   const fresh = !D.personnes.length && !D.evenements.length && !D.liens.length;
-  if (fresh) Object.assign(D, { cercles: L.cercles, personnes: L.personnes, evenements: L.evenements, liens: L.liens, masques: L.masques, rejets: L.rejets });
+  if (fresh) Object.assign(D, { cercles: L.cercles, personnes: L.personnes, evenements: L.evenements, liens: L.liens, masques: L.masques, rejets: L.rejets, ignores: L.ignores });
   else {
     for (const c of COLLS) { const have = new Set(D[c].map(x => x.id)); for (const o of L[c]) if (!have.has(o.id)) D[c].push(o); }
-    D.masques = [...new Set([...D.masques, ...L.masques])]; D.rejets = [...new Set([...D.rejets, ...L.rejets])];
+    D.masques = [...new Set([...D.masques, ...L.masques])]; D.rejets = [...new Set([...D.rejets, ...L.rejets])]; D.ignores = [...new Set([...(D.ignores || []), ...L.ignores])];
   }
   D.exemple = false;
   F.cer = new Set([...D.cercles.map(c => c.id), '_']); pos.clear();
@@ -1120,7 +1187,7 @@ if (S.remote) {
 /* ---------- navigation ---------- */
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); }
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); }
 addEventListener('hashchange', route);
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

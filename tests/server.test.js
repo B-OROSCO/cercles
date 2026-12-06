@@ -14,7 +14,7 @@ describe('synchronisation', () => {
     expect(d.upsert.personnes.map(p => p.id)).toEqual(['p1']);
     expect(d.upsert.liens.map(p => p.id)).toEqual(['l1']);
     expect(d.delete.personnes).toEqual(['p2']);
-    expect(d.prefs).toEqual({ masques: ['p9'], rejets: [] });
+    expect(d.prefs).toEqual({ masques: ['p9'], rejets: [], ignores: [] });
     applySent(s, d);
     expect(diff(s, D)).toBeNull();
   });

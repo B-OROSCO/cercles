@@ -39,7 +39,7 @@ export async function detect() {
 }
 
 /* ---------- différences entre deux états ---------- */
-const prefsOf = D => JSON.stringify({ masques: D.masques || [], rejets: D.rejets || [] });
+const prefsOf = D => JSON.stringify({ masques: D.masques || [], rejets: D.rejets || [], ignores: D.ignores || [] });
 
 /** Photographie de ce qui est connu du serveur : { coll: Map(id → JSON) , prefs }. */
 export function snapshot(D) {

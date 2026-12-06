@@ -231,6 +231,7 @@ export function norm(o) {
     liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),
     masques: A(o.masques).map(String),
     rejets: A(o.rejets).map(String),
+    ignores: A(o.ignores).map(String),
     exemple: !!o.exemple,
   };
 }
@@ -254,7 +255,7 @@ export function sample() {
     .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, type: guessEventType(titre), date, lieu, cercle, participants, fichiers: [] }));
   const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['th', 'lu', 'conjoint', ''], ['mr', 'od', 'conjoint', ''], ['mr', 'ja', 'parent', ''], ['od', 'ja', 'parent', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
     .map(([a, b, type, libelle]) => ({ id: uid(), a, b, type, libelle }));
-  return { cercles: C, personnes: P, evenements: E, liens: L, masques: [], rejets: [], exemple: true };
+  return { cercles: C, personnes: P, evenements: E, liens: L, masques: [], rejets: [], ignores: [], exemple: true };
 }
 
 /** Clé de comparaison des noms pour repérer les doublons (casse, accents, ordre des mots). */

@@ -299,3 +299,18 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 @media (max-width:420px){.kgrid{grid-template-columns:1fr}}
 .kbars th .dot{margin-right:6px}
 .kbars .link{font-weight:400;font-size:14px}
+
+/* qualité des données */
+.dups > li { display: block; padding: 12px 0; }
+.dpair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.dcard { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: .9em; line-height: 1.45; cursor: pointer; }
+.dcard:has(input:checked) { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+.dcard input { width: auto; height: auto; margin-top: 3px; }
+.incoh li { border-left: 3px solid #c98a12; padding-left: 10px; }
+.incoh li.erreur { border-left-color: #c8372d; }
+.incoh .link { font-weight: 600; }
+.case li { padding: 4px 0; }
+@media (max-width: 640px) { .dpair { grid-template-columns: 1fr; } }
+.incoh li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+.incoh .ltools { margin: 0; }
+#fm h4 { margin: 14px 0 4px; font-size: 14px; }

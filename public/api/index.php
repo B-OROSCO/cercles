@@ -65,7 +65,7 @@ function login(): void {
 /** Toutes les données de l'utilisateur, au format de l'application. */
 function data(array $u): void {
     $db = cx_db();
-    $out = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => [], 'masques' => [], 'rejets' => []];
+    $out = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => [], 'masques' => [], 'rejets' => [], 'ignores' => []];
     $st = $db->prepare('SELECT coll, data FROM cx_items WHERE owner_id = ?');
     $st->execute([$u['id']]);
     foreach ($st as $r) if (isset($out[$r['coll']])) $out[$r['coll']][] = json_decode($r['data'], true);
@@ -74,6 +74,7 @@ function data(array $u): void {
     $p = json_decode((string)($st->fetchColumn() ?: '{}'), true) ?: [];
     $out['masques'] = $p['masques'] ?? [];
     $out['rejets'] = $p['rejets'] ?? [];
+    $out['ignores'] = $p['ignores'] ?? [];
     $out['vide'] = !$out['cercles'] && !$out['personnes'] && !$out['evenements'] && !$out['liens'];
     // Ce que les autres partagent avec moi, marqué _o (propriétaire) et _w (modifiable).
     $out['recus'] = [];
@@ -132,7 +133,7 @@ function sync(array $u): void {
         }
     }
     if (isset($b['prefs']) && is_array($b['prefs'])) {
-        $p = ['masques' => array_values(array_filter((array)($b['prefs']['masques'] ?? []), 'is_string')), 'rejets' => array_values(array_filter((array)($b['prefs']['rejets'] ?? []), 'is_string'))];
+        $p = ['masques' => array_values(array_filter((array)($b['prefs']['masques'] ?? []), 'is_string')), 'rejets' => array_values(array_filter((array)($b['prefs']['rejets'] ?? []), 'is_string')), 'ignores' => array_values(array_filter((array)($b['prefs']['ignores'] ?? []), 'is_string'))];
         $db->prepare(cx_upsert('cx_prefs', ['user_id', 'data'], ['user_id']))->execute([$me, json_encode($p, JSON_UNESCAPED_UNICODE)]);
     }
     $db->commit();
