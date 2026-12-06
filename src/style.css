@@ -234,3 +234,8 @@ td.nw{white-space:nowrap}
 .card .hide:hover circle{fill:var(--acc);stroke:var(--acc)}
 .card .hide:hover text{fill:#fff}
 @media(hover:none){.card .hide{opacity:1}}
+
+/* parentés déduites */
+.ok{color:light-dark(#1b7a4b,#6fd39b)}
+.review li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.review .ltools{margin:0}

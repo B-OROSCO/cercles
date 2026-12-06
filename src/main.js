@@ -5,6 +5,7 @@ import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, impo
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
+import { deducedPairs, confirmLink, pairKey } from './review.js';
 import { monthWeeks, birthdaysIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
@@ -112,13 +113,42 @@ function hl() {
 function focusNode(id) { sel = id; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
 /* ---------- pièces jointes : affichage ---------- */
+/* ---------- parentés déduites : confirmer, ajuster, rejeter ---------- */
+/** Libellé saisi sur une relation « autre famille » enregistrée entre a et b (prioritaire sur la déduction). */
+const savedLabel = (a, b) => D.liens.find(l => l.type === 'famille' && l.libelle && ((l.a === a && l.b === b) || (l.a === b && l.b === a)))?.libelle || '';
+const isDirect = (a, b) => D.liens.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+/** Boutons pour « b est <label> de a ». */
+const kinTools = (a, b, label) => `<span class="ltools"><button type="button" class="sm ghost ok" data-kin="conf" data-a="${esc(a)}" data-b="${esc(b)}" data-l="${esc(label)}" title="Enregistrer cette parenté comme relation">Confirmer</button><button type="button" class="sm ghost" data-kin="adj" data-a="${esc(a)}" data-b="${esc(b)}" data-l="${esc(label)}" title="Corriger le type ou le libellé avant d'enregistrer">Ajuster</button><button type="button" class="sm ghost danger" data-kin="rej" data-a="${esc(a)}" data-b="${esc(b)}" title="Cette déduction est fausse : ne plus la proposer">Rejeter</button></span>`;
+function addLink(x) { D.liens.push({ id: uid(), a: x.a, b: x.b, type: x.type, libelle: x.libelle || '' }); }
+document.addEventListener('click', e => {
+  const k = e.target.closest('[data-kin]'); if (!k) return;
+  const { a, b, l } = k.dataset, review = fm.dataset.review === '1' && !ov.hidden;
+  if (k.dataset.kin === 'conf') { addLink(confirmLink(a, b, l)); commit(); }
+  else if (k.dataset.kin === 'rej') { D.rejets = [...new Set([...D.rejets, pairKey(a, b)])]; commit(); }
+  else if (k.dataset.kin === 'adj') { fm.dataset.review = ''; formLink(null, null, confirmLink(a, b, l)); return; }
+  else if (k.dataset.kin === 'all') { for (const x of deducedPairs(D)) addLink(confirmLink(x.a, x.b, x.label)); commit(); }
+  else if (k.dataset.kin === 'unrej') { D.rejets = []; commit(); }
+  if (review) openReview();
+});
+/** Revue de toutes les parentés déduites. */
+function openReview() {
+  const Pm = pById(), list = deducedPairs(D), nm = id => esc(Pm.get(id)?.nom || '?');
+  modal(`<h3>Parentés déduites à vérifier</h3>
+    <p class="note" style="margin:-6px 0 12px">Confirmer enregistre la parenté comme relation. Ajuster permet d'en corriger le type ou le libellé. Rejeter la retire si la déduction est fausse.</p>
+    ${list.length ? `<div class="btns" style="margin:0 0 10px"><button type="button" class="sm" data-kin="all">Tout confirmer (${list.length})</button></div>
+    <ul class="list review">${list.map(x => `<li><span><b>${nm(x.b)}</b> est <b>${esc(x.label)}</b> de <b>${nm(x.a)}</b></span>${kinTools(x.a, x.b, x.label)}</li>`).join('')}</ul>`
+    : '<p class="empty">Aucune parenté déduite à vérifier.</p>'}
+    ${D.rejets.length ? `<p class="note" style="margin-top:12px">${plural(D.rejets.length, 'parenté rejetée', 'parentés rejetées')}. <button type="button" class="sm ghost" data-kin="unrej">Les proposer à nouveau</button></p>` : ''}`, null, 'Enregistrer', true);
+  fm.dataset.review = '1';
+}
+
 /** Petits boutons Modifier / Supprimer d'une relation, dans une fiche. */
 const linkTools = l => `<span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(l.id)}" aria-label="Supprimer cette relation">Supprimer</button></span>`;
 /** Famille déduite des liens de parenté (père, cousine, beau-frère…). */
 function famBox(p) {
-  const Pm = pById(), fam = relatives(buildFamily(D), p.id);
+  const Pm = pById(), rej = new Set(D.rejets), fam = relatives(buildFamily(D), p.id).filter(r => !rej.has(pairKey(p.id, r.id)));
   if (!fam.length) return '';
-  return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li>${V.byId.has(o.id) ? `<button class="link" data-act="sel" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : `<b>${esc(o.nom)}</b>`}<small>${esc(r.label)}</small></li>`; }).join('')}</ul>
+  return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li>${V.byId.has(o.id) ? `<button class="link" data-act="sel" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : `<b>${esc(o.nom)}</b>`}<small>${esc(savedLabel(p.id, o.id) || r.label)}${isDirect(p.id, o.id) ? ' · <span class="ok">✓ enregistré</span>' : ' · <i>déduit</i>'}</small>${isDirect(p.id, o.id) ? '' : kinTools(p.id, o.id, r.label)}</li>`; }).join('')}</ul>
     <p class="note" style="margin-top:8px">Déduit des liens parent / enfant, frère / sœur et conjoints. Précisez le genre de chacun pour lire « père » ou « mère ».</p></div>`;
 }
 function filesBox(e) {
@@ -332,7 +362,7 @@ function renderCircles() {
     { label: 'Évènements', num: true, cls: 'n', get: c => D.evenements.filter(e => e.cercle === c.id).length },
   ], D.cercles, { key: 'cercles', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button> <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
 }
-const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques }, null, 1);
+const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets }, null, 1);
 function renderStats() {
   const n = pairs(D.evenements, () => true).size;
   $('#stats').innerHTML = [[D.personnes.length, 'personnes'], [D.cercles.length, 'cercles'], [D.evenements.length, 'évènements'], [n + D.liens.length, 'liens']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
@@ -346,6 +376,7 @@ function commit() { save(); all(); }
 /* ---------- fenêtres ---------- */
 const ov = $('#ov'), fm = $('#fm'); let onOk = null;
 function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
+  fm.dataset.review = '';
   fm.classList.toggle('wide', wide);
   fm.innerHTML = html + `<div class="acts">${del ? `<span class="del">${del}</span>` : ''}<button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
   onOk = ok; ov.hidden = false; fm.querySelector('input:not([type=checkbox]):not([type=file]),select,textarea,.pri')?.focus();
@@ -513,8 +544,8 @@ function formCircle(c) {
   f => { const n = f.nom.value.trim(); if (!n) { $('#err').textContent = 'Le nom est obligatoire.'; return false; } c.nom = n; c.couleur = col(f.couleur.value); if (isNew) { D.cercles.push(c); F.cer.add(c.id); } commit(); });
 }
 /** `l` : lien à modifier ; `withId` : personne pré-remplie pour un nouveau lien. */
-function formLink(l, withId) {
-  const isNew = !l; l = l || { id: uid(), a: withId || '', b: '', type: 'conjoint', libelle: '' };
+function formLink(l, withId, prefill) {
+  const isNew = !l; l = l || { id: uid(), a: withId || '', b: '', type: 'conjoint', libelle: '', ...(prefill || {}) };
   const ps = [...D.personnes].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   const opts = v => `<option value="">Choisir…</option>` + ps.map(p => `<option value="${esc(p.id)}" ${p.id === v ? 'selected' : ''}>${esc(p.nom)}</option>`).join('');
   modal(`<h3>${isNew ? 'Nouveau lien direct' : 'Modifier le lien'}</h3>
@@ -620,6 +651,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
+    review: () => openReview(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
@@ -645,7 +677,7 @@ $('#dl').addEventListener('click', async () => {
   $('#m1').textContent = 'Préparation de la sauvegarde…';
   const ids = D.evenements.flatMap(e => e.fichiers.map(f => f.id));
   const fichiers = await exportFiles(ids).catch(() => ({}));
-  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, fichiers };
+  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, fichiers };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
@@ -665,10 +697,10 @@ async function importText(t, m) {
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
-$('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], exemple: false })));
+$('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset({ cercles: [{ id: uid(), nom: 'Famille', couleur: '#e0533c' }, { id: uid(), nom: 'Amis', couleur: '#1c9a85' }, { id: uid(), nom: 'Professionnel', couleur: '#3a6bd4' }], personnes: [], evenements: [], liens: [], masques: [], rejets: [], exemple: false })));
 
 /* ---------- navigation ---------- */
-const REL = initRelations({ getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
+const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'cercles', 'donnees']; let view = '';
 function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); }
 addEventListener('hashchange', route);

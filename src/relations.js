@@ -60,7 +60,7 @@ export function initRelations(ctx) {
       const K = buildFamily(D), direct = new Set(D.liens.map(l => [l.a, l.b].sort().join('|')));
       const famIds = [...new Set(D.liens.filter(l => FAMILY.has(l.type)).flatMap(l => [l.a, l.b]))].filter(id => Pm.has(id));
       if (famIds.length <= 300) for (let i = 0; i < famIds.length; i++) for (let j = i + 1; j < famIds.length; j++) {
-        const a = famIds[i], b = famIds[j]; if (direct.has([a, b].sort().join('|'))) continue;
+        const a = famIds[i], b = famIds[j], k = [a, b].sort().join('|'); if (direct.has(k) || ctx.rejets().has(k)) continue;
         const lab = kin(K, a, b); if (lab) links.push({ source: a, target: b, t: 'deduit', lab: `${Pm.get(b).nom} est ${lab} de ${Pm.get(a).nom}` });
       }
     }
@@ -154,16 +154,16 @@ export function initRelations(ctx) {
     const D = ctx.getD(), Pm = P(), id = R.vue === 'arbre' ? R.root : R.sel, p = id && Pm.get(id);
     if (!p) {
       const counts = LINK_TYPES.map(t => [t, D.liens.filter(l => l.type === t.id).length]).filter(([, n]) => n);
-      $('#rpanel').innerHTML = `<div class="box"><h3>Relations</h3><p style="margin:0 0 8px">${D.liens.length} lien${D.liens.length > 1 ? 's' : ''} direct${D.liens.length > 1 ? 's' : ''}</p><ul class="list">${counts.map(([t, n]) => `<li><i class="dot" style="background:${LINK_COLORS[t.id]}"></i> ${esc(t.nom)} <small style="display:inline">· ${n}</small></li>`).join('')}</ul></div><p class="note">Cliquez une personne pour voir ses relations. Les flèches vont du parent vers l'enfant, du manager vers le collaborateur.</p>`;
+      $('#rpanel').innerHTML = `<div class="box"><h3>Relations</h3><p style="margin:0 0 8px">${D.liens.length} lien${D.liens.length > 1 ? 's' : ''} direct${D.liens.length > 1 ? 's' : ''}</p><ul class="list">${counts.map(([t, n]) => `<li><i class="dot" style="background:${LINK_COLORS[t.id]}"></i> ${esc(t.nom)} <small style="display:inline">· ${n}</small></li>`).join('')}</ul></div>${(() => { const n = ctx.countDeduced(); return n ? `<div class="box"><h3>Parentés déduites</h3><p style="margin:0 0 8px">${n} à vérifier</p><button class="sm pri" data-rreview>Vérifier les parentés</button></div>` : ''; })()}<p class="note">Cliquez une personne pour voir ses relations. Les flèches vont du parent vers l'enfant, du manager vers le collaborateur.</p>`;
       return;
     }
     const direct = D.liens.filter(l => l.a === id || l.b === id).map(l => ({ l, o: Pm.get(l.a === id ? l.b : l.a) })).filter(x => x.o);
-    const fam = relatives(buildFamily(D), id).filter(r => !direct.some(x => x.o.id === r.id && FAMILY.has(x.l.type)));
+    const rej = ctx.rejets(), fam = relatives(buildFamily(D), id).filter(r => !direct.some(x => x.o.id === r.id) && !rej.has([id, r.id].sort().join('|')));
     const role = (l) => { const t = LT.get(l.type); return t.sym || l.a === id ? t.ab : t.ba; };
     $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)}</h2></div></div>
       <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
       ${direct.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${direct.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>` : ''}
-      ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)}</small></li>`).join('')}</ul></div>` : ''}`;
+      ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)} · <i>déduit</i></small>${ctx.kinTools(id, r.id, r.label)}</li>`).join('')}</ul></div>` : ''}`;
   }
 
   /* ---------- rendu ---------- */
@@ -195,6 +195,7 @@ export function initRelations(ctx) {
     const uh = t.closest('[data-runhide]'); if (uh) { const D2 = ctx.getD(), id = uh.dataset.runhide; D2.masques = id === '*' ? [] : (D2.masques || []).filter(x => x !== id); ctx.onChange(); return; }
     const sh = t.closest('[data-rshow]'); if (sh) { ctx.onShow(sh.dataset.rshow); return; }
     if (t.id === 'rfit') fitView(0);
+    if (t.closest('[data-rreview]')) ctx.openReview();
   });
   document.addEventListener('change', e => {
     const t = e.target;
