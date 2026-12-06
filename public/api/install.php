@@ -20,6 +20,7 @@ if (cx_installed()) {
     $dbpass = (string)($_POST['pass'] ?? '');
     $v['driver'] = $v['driver'] === 'mysql' ? 'mysql' : 'pgsql';
     $v['port'] = preg_replace('/\D/', '', $v['port']);
+    $diag = 'PHP ' . PHP_VERSION . ', pilotes disponibles : ' . (implode(', ', array_merge(PDO::getAvailableDrivers(), function_exists('pg_connect') ? ['pgsql (classique)'] : [])) ?: 'aucun') . '.';
     $email = strtolower($v['email']);
     $p1 = (string)($_POST['p1'] ?? '');
     $p2 = (string)($_POST['p2'] ?? '');
@@ -27,7 +28,8 @@ if (cx_installed()) {
     elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'L\'adresse e-mail de l\'administrateur n\'est pas valide.';
     elseif (strlen($p1) < 10) $err = 'Le mot de passe de l\'administrateur doit faire au moins 10 caractères.';
     elseif ($p1 !== $p2) $err = 'Les deux mots de passe de l\'administrateur ne sont pas identiques.';
-    elseif (!in_array($v['driver'], PDO::getAvailableDrivers(), true)) $err = 'PHP ne dispose pas du pilote ' . ($v['driver'] === 'pgsql' ? 'PostgreSQL (pdo_pgsql)' : 'MySQL (pdo_mysql)') . ' sur ce serveur.';
+    elseif ($v['driver'] === 'pgsql' && cx_pg_mode() === '') $err = 'PHP ne dispose d\'aucun pilote PostgreSQL sur ce serveur (ni pdo_pgsql, ni pgsql). ' . $diag;
+    elseif ($v['driver'] === 'mysql' && !in_array('mysql', PDO::getAvailableDrivers(), true)) $err = 'PHP ne dispose pas du pilote MySQL (pdo_mysql) sur ce serveur. ' . $diag;
     else {
         try {
             $conf = ['driver' => $v['driver'], 'host' => $v['host'], 'port' => $v['port'], 'name' => $v['name'], 'user' => $v['user'], 'pass' => $dbpass];

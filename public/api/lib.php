@@ -30,16 +30,76 @@ function cx_dsn(array $c): string {
         ? "pgsql:host={$c['host']}{$port};dbname={$c['name']}"
         : "mysql:host={$c['host']}{$port};dbname={$c['name']};charset=utf8mb4";
 }
-function cx_connect(array $c): PDO {
+/** Pilote PostgreSQL disponible : 'pdo' (pdo_pgsql), 'natif' (extension pgsql) ou ''. */
+function cx_pg_mode(): string {
+    if (in_array('pgsql', PDO::getAvailableDrivers(), true) && !getenv('CERCLES_PG_NATIF')) return 'pdo';
+    return function_exists('pg_connect') ? 'natif' : '';
+}
+/** @return PDO|CxPg */
+function cx_connect(array $c) {
+    $pg = ($c['driver'] ?? 'mysql') === 'pgsql';
+    if ($pg && cx_pg_mode() === 'natif') return new CxPg($c);
     $pdo = new PDO(cx_dsn($c), $c['user'], $c['pass'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_TIMEOUT => 8,
     ]);
-    if (($c['driver'] ?? 'mysql') === 'pgsql') $pdo->exec("SET client_encoding TO 'UTF8'");
+    if ($pg) $pdo->exec("SET client_encoding TO 'UTF8'");
     return $pdo;
 }
-function cx_db(): PDO {
+
+/**
+ * PostgreSQL par l'extension pgsql classique, quand l'hébergeur ne fournit pas pdo_pgsql.
+ * Imite la petite partie de PDO dont l'API a besoin (prepare, execute, fetch…).
+ */
+class CxPg {
+    private $cx;
+    public function __construct(array $c) {
+        $q = fn($v) => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], (string)$v) . "'";
+        $dsn = 'host=' . $q($c['host']) . (!empty($c['port']) ? ' port=' . (int)$c['port'] : '') . ' dbname=' . $q($c['name']) . ' user=' . $q($c['user']) . ' password=' . $q($c['pass']) . " connect_timeout=8 options='--client_encoding=UTF8'";
+        $this->cx = @pg_connect($dsn, PGSQL_CONNECT_FORCE_NEW);
+        if (!$this->cx) throw new PDOException('Connexion PostgreSQL impossible.');
+    }
+    public function prepare(string $sql): CxPgStmt { return new CxPgStmt($this->cx, $sql); }
+    public function query(string $sql): CxPgStmt { $st = $this->prepare($sql); $st->execute(); return $st; }
+    public function exec(string $sql): int { return $this->query($sql)->rowCount(); }
+    public function beginTransaction(): bool { $this->exec('BEGIN'); return true; }
+    public function commit(): bool { $this->exec('COMMIT'); return true; }
+    public function rollBack(): bool { $this->exec('ROLLBACK'); return true; }
+    public function lastInsertId() { return $this->query('SELECT LASTVAL()')->fetchColumn(); }
+}
+class CxPgStmt implements IteratorAggregate {
+    private $cx; private $sql; private $res = null;
+    public function __construct($cx, string $sql) {
+        $this->cx = $cx;
+        // Les ? deviennent $1, $2… (hors des chaînes entre apostrophes).
+        $n = 0; $out = ''; $in = false;
+        for ($i = 0, $l = strlen($sql); $i < $l; $i++) {
+            $ch = $sql[$i];
+            if ($ch === "'") $in = !$in;
+            $out .= (!$in && $ch === '?') ? '$' . (++$n) : $ch;
+        }
+        $this->sql = $out;
+    }
+    public function execute(array $params = []): bool {
+        $params = array_map(fn($v) => is_bool($v) ? ($v ? 't' : 'f') : $v, array_values($params));
+        $this->res = @pg_query_params($this->cx, $this->sql, $params);
+        if ($this->res === false) throw new PDOException('PostgreSQL : ' . pg_last_error($this->cx));
+        return true;
+    }
+    public function fetch() { $r = $this->res ? pg_fetch_assoc($this->res) : false; return $r === null ? false : $r; }
+    public function fetchColumn() { $r = $this->res ? pg_fetch_row($this->res) : false; return $r ? $r[0] : false; }
+    public function fetchAll($mode = null): array {
+        if (!$this->res) return [];
+        if ($mode === PDO::FETCH_COLUMN) return pg_fetch_all_columns($this->res, 0) ?: [];
+        return pg_fetch_all($this->res) ?: [];
+    }
+    public function rowCount(): int { return $this->res ? pg_affected_rows($this->res) : 0; }
+    public function getIterator(): Iterator { return new ArrayIterator($this->fetchAll()); }
+}
+
+/** @return PDO|CxPg */
+function cx_db() {
     static $pdo = null;
     if ($pdo) return $pdo;
     $c = require cx_config_path();
@@ -85,7 +145,9 @@ function cx_user(): ?array {
     $st = cx_db()->prepare('SELECT id, email, role, personne_id FROM cx_users WHERE id = ?');
     $st->execute([$_SESSION['uid']]);
     $u = $st->fetch();
-    return $u ?: null;
+    if (!$u) return null;
+    $u['id'] = (int)$u['id'];
+    return $u;
 }
 function cx_require_user(): array {
     $u = cx_user();
