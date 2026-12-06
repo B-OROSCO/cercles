@@ -239,3 +239,13 @@ td.nw{white-space:nowrap}
 .ok{color:light-dark(#1b7a4b,#6fd39b)}
 .review li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
 .review .ltools{margin:0}
+
+/* sélection multiple */
+.cb{width:36px;text-align:center}
+.cb input{width:18px;height:18px;accent-color:var(--acc);margin:0;vertical-align:middle}
+tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
+.bulk{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 14px;margin-bottom:12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px rgb(0 0 0/.08)}
+.bulk[hidden]{display:none}
+.bulk select{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px;max-width:100%}
+.bulk .danger.sm{border-color:currentColor}
+@media(max-width:600px){.stack.dt td.cb{padding-inline-start:0}.stack.dt td.cb::before{content:none}}

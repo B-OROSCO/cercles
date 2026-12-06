@@ -16,6 +16,7 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 - **Import de contacts** : CSV (Google Contacts, Outlook, tableur, en français ou en anglais) et vCard `.vcf` (iPhone, Android, Mac, y compris vCard 2.1 en quoted-printable). Un aperçu s'affiche avant l'import. Les doublons sont détectés et leurs fiches complétées sans rien écraser. Les groupes du fichier sont rattachés aux cercles du même nom.
 - **Données locales** : tout reste dans le navigateur (`localStorage`). Les pièces jointes sont dans IndexedDB. La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
 
+- **Sélection multiple** : des cases à cocher dans le tableau Personnes (la case d'en-tête coche les lignes filtrées). Actions en lot : ajouter à un cercle ou en retirer, ajouter à un évènement ou en retirer, créer un évènement avec la sélection, définir le genre, supprimer.
 - **Tableaux** : tri par clic sur l'en-tête et filtre sur chaque colonne (« >2 » ou « =0 » pour les nombres).
 - **Suppression depuis les fiches** : une personne, une relation ou un évènement se supprime depuis sa fiche ou son formulaire, toujours après confirmation.
 

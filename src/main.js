@@ -246,6 +246,49 @@ $('#filters').addEventListener('input', e => {
 });
 
 /* ---------- tables ---------- */
+/* ---------- sélection multiple de personnes ---------- */
+const GENRE = { h: 'Homme', f: 'Femme' };
+const SELP = new Set();
+const BULK = [
+  ['cer+', 'Ajouter au cercle'], ['cer-', 'Retirer du cercle'], ['ev+', 'Ajouter à l\'évènement'], ['ev-', 'Retirer de l\'évènement'],
+  ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['del', 'Supprimer'],
+];
+let bulkAct = 'cer+', bulkMsg = '';
+function renderBulk() {
+  for (const id of [...SELP]) if (!D.personnes.some(p => p.id === id)) SELP.delete(id);
+  const el = $('#pbulk'), n = SELP.size;
+  el.hidden = !n && !bulkMsg;
+  if (!n) { el.innerHTML = bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''; bulkMsg = ''; return; }
+  const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
+  const targets = bulkAct.startsWith('cer') ? D.cercles.map(c => [c.id, c.nom]) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
+  el.innerHTML = `<b>${plural(n, 'personne sélectionnée', 'personnes sélectionnées')}</b>
+    <select id="bact" aria-label="Action">${BULK.map(([v, l]) => `<option value="${v}" ${v === bulkAct ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    ${targets.length ? `<select id="btarget" aria-label="Cible">${targets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>` : bulkAct.startsWith('cer') || (bulkAct.startsWith('ev') && bulkAct !== 'evnew') ? '<span class="note">rien à choisir</span>' : ''}
+    <button class="sm ${bulkAct === 'del' ? 'danger' : 'pri'}" id="bgo">Appliquer</button><button class="sm ghost" id="bnone">Tout désélectionner</button>
+    ${bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''}`;
+  bulkMsg = '';
+  $('#bact').onchange = e => { bulkAct = e.target.value; renderBulk(); };
+  $('#bnone').onclick = () => { SELP.clear(); renderPeople(); };
+  $('#bgo').onclick = applyBulk;
+}
+function applyBulk() {
+  const ids = [...SELP], t = $('#btarget')?.value, n = ids.length, who = plural(n, 'personne', 'personnes');
+  if (bulkAct === 'del') return ask(`Supprimer <b>${who}</b> ? Elles seront retirées de tous les évènements et liens.`, () => {
+    const s = new Set(ids); D.personnes = D.personnes.filter(p => !s.has(p.id)); D.evenements.forEach(e => { e.participants = e.participants.filter(x => !s.has(x)); }); D.liens = D.liens.filter(l => !s.has(l.a) && !s.has(l.b));
+    SELP.clear(); bulkMsg = `${who} supprimée${n > 1 ? 's' : ''}.`; commit();
+  });
+  if (bulkAct === 'evnew') return formEvent(null, null, ids);
+  if (t === undefined) return;
+  const P = pById(), C = cById(), E = D.evenements.find(e => e.id === t);
+  let k = 0;
+  if (bulkAct === 'cer+') { for (const id of ids) { const p = P.get(id); if (!p.cercles.includes(t)) { p.cercles.push(t); k++; } } bulkMsg = `${plural(k, 'personne ajoutée', 'personnes ajoutées')} au cercle ${C.get(t)?.nom}.`; }
+  if (bulkAct === 'cer-') { for (const id of ids) { const p = P.get(id); if (p.cercles.includes(t)) { p.cercles = p.cercles.filter(c => c !== t); k++; } } bulkMsg = `${plural(k, 'personne retirée', 'personnes retirées')} du cercle ${C.get(t)?.nom}.`; }
+  if (bulkAct === 'ev+' && E) { for (const id of ids) if (!E.participants.includes(id)) { E.participants.push(id); k++; } bulkMsg = `${plural(k, 'participant ajouté', 'participants ajoutés')} à « ${E.titre} ».`; }
+  if (bulkAct === 'ev-' && E) { const s = new Set(ids); k = E.participants.filter(x => s.has(x)).length; E.participants = E.participants.filter(x => !s.has(x)); bulkMsg = `${plural(k, 'participant retiré', 'participants retirés')} de « ${E.titre} ».`; }
+  if (bulkAct === 'genre') { for (const id of ids) { P.get(id).genre = t; k++; } bulkMsg = `Genre défini pour ${plural(k, 'personne', 'personnes')}.`; }
+  commit();
+}
+
 function renderPeople() {
   const C = cById(), q = $('#qp').value.trim().toLowerCase(), pm = pairs(D.evenements, () => true), cnt = new Map(), ev = new Map();
   for (const v of pm.values()) { cnt.set(v.a, (cnt.get(v.a) || 0) + 1); cnt.set(v.b, (cnt.get(v.b) || 0) + 1); }
@@ -259,6 +302,7 @@ function renderPeople() {
   dataTable($('#tp'), [
     { label: 'Nom', get: p => p.nomFamille, text: p => p.nomFamille, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><b>${esc(p.nomFamille.toUpperCase())}</b>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}</div></div>` },
     { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
+    { label: 'Genre', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
     { label: 'Surnom', get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
@@ -267,8 +311,9 @@ function renderPeople() {
     { label: 'Contact', get: p => [p.email, p.tel].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && esc(p.tel)].filter(Boolean).join('<br>')}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
-  ], rows, { key: 'personnes', sort: { i: 0, dir: 1 }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
+  ], rows, { key: 'personnes', sort: { i: 0, dir: 1 }, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
     actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
+  renderBulk();
   const P = pById();
   const nm = id => P.get(id)?.nom || '?';
   dataTable($('#tl'), [
@@ -446,8 +491,8 @@ function formPerson(p) {
 const splitName = p => ({ prenom: p.prenoms, famille: p.nomFamille });
 const cmpFr = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
 
-function formEvent(e, date) {
-  const isNew = !e; e = e || { id: uid(), titre: '', type: '', date: date || today(), lieu: '', cercle: '', participants: [], fichiers: [] };
+function formEvent(e, date, preset) {
+  const isNew = !e; e = e || { id: uid(), titre: '', type: '', date: date || today(), lieu: '', cercle: '', participants: preset ? [...preset] : [], fichiers: [] };
   const C = cById();
   const chosen = new Set(e.participants);
   // Pièces jointes : on n'écrit dans IndexedDB qu'à l'enregistrement.
