@@ -27,6 +27,30 @@ const g = (k, genre) => W[k][genre === 'h' ? 0 : genre === 'f' ? 1 : 2];
 const arriere = (n, base) => 'arrière-'.repeat(n) + base;
 
 /**
+ * Enfants du couple : par défaut, l'enfant dont un seul parent est connu est aussi l'enfant du conjoint de ce parent.
+ * Ne s'applique pas si la parenté a été rejetée dans la revue. Renvoie [[parent, enfant]].
+ */
+export function impliedParents(D) {
+  const ids = new Set(D.personnes.map(p => p.id)), rej = new Set(D.rejets || []);
+  const pk = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const parents = new Map(), spouses = new Map();
+  const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
+  for (const l of D.liens) {
+    if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) continue;
+    if (l.type === 'parent') add(parents, l.b, l.a);
+    else if (l.type === 'conjoint') { add(spouses, l.a, l.b); add(spouses, l.b, l.a); }
+  }
+  const out = [];
+  for (const [c, ps] of parents) {
+    if (ps.size !== 1) continue;
+    const [p] = ps;
+    const sp = [...(spouses.get(p) || [])].filter(s => s !== c && !rej.has(pk(s, c)));
+    if (sp.length === 1) out.push([sp[0], c]); // plusieurs conjoints connus : on ne devine pas
+  }
+  return out;
+}
+
+/**
  * Prépare les structures de parenté pour un jeu de données { personnes, liens }.
  * Renvoie un objet `K` à passer à `kin()` et `relatives()`.
  */
@@ -53,6 +77,7 @@ export function buildFamily(D) {
     else if (l.type === 'conjoint') { add(spouses, l.a, l.b); add(spouses, l.b, l.a); }
     else if (l.type === 'fratrie') { const ra = find(l.a), rb = find(l.b); if (ra !== rb) up.set(ra, rb); if (!up.has(rb)) up.set(rb, rb); }
   }
+  for (const [p, c] of impliedParents(D)) add(parents, c, p);
   const realParents = new Map([...parents].map(([k, v]) => [k, new Set(v)]));
   // Chaque groupe de fratrie partage l'union des parents connus de ses membres (ou un parent virtuel).
   const groups = new Map();

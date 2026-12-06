@@ -450,6 +450,19 @@ function renderStats() {
 function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
 function commit() { save(); all(); }
 
+/**
+ * Une date de mariage ou de PACS « avec » quelqu'un crée la relation de conjoints,
+ * et la même date apparaît sur la fiche du conjoint.
+ */
+function linkMarriages(p) {
+  for (const d of p.dates || []) {
+    if ((d.type !== 'mariage' && d.type !== 'pacs') || !d.avec) continue;
+    const o = D.personnes.find(x => x.id === d.avec); if (!o || o.id === p.id) continue;
+    if (!D.liens.some(l => l.type === 'conjoint' && ((l.a === p.id && l.b === o.id) || (l.a === o.id && l.b === p.id)))) addLink({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' });
+    if (!(o.dates || []).some(x => x.type === d.type && x.avec === p.id)) o.dates = normDates([...(o.dates || []), { type: d.type, date: d.date, avec: p.id }]);
+  }
+}
+
 /* ---------- indicateurs ---------- */
 const nf = (n, d = 0) => (n == null ? '—' : n.toLocaleString('fr-FR', { maximumFractionDigits: d }));
 /** Barres horizontales : une seule série, la valeur écrite au bout de chaque barre. */
@@ -550,7 +563,8 @@ function formPerson(p) {
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
     Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
-    if (isNew) D.personnes.push(p); commit();
+    if (isNew) D.personnes.push(p);
+    linkMarriages(p); commit();
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
   // Autres dates : décès, mariage, PACS… (une ligne par date)
   const others = D.personnes.filter(x => x.id !== p.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
@@ -802,7 +816,7 @@ function importPreview(list, filename) {
     const linked = (a, b, type) => D.liens.some(l => l.type === type && ((l.a === a && l.b === b) || (type === 'conjoint' && l.a === b && l.b === a)));
     for (const r of rows) {
       const p = made.get(r.i); if (!p) continue;
-      if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p && !linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } }
+      if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p) { if (!linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } for (const d of p.dates || []) if ((d.type === 'mariage' || d.type === 'pacs') && !d.avec) d.avec = o.id; linkMarriages(p); } }
       for (const n of r.c.parents || []) { const o = find(n); if (o && o !== p && !linked(o.id, p.id, 'parent')) { D.liens.push({ id: uid(), a: o.id, b: p.id, type: 'parent', libelle: '' }); nLinks++; } }
     }
     D.exemple = false;

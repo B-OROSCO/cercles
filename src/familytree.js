@@ -1,3 +1,5 @@
+import { impliedParents } from './kinship.js';
+
 // Mise en page d'un arbre familial par générations (sans DOM).
 // Entrée : { personnes, liens }. Sortie : positions { id, gen, x } et arêtes à tracer.
 
@@ -12,6 +14,7 @@ export function familyEdges(D) {
     else if (l.type === 'conjoint') { add(spouses, l.a, l.b); add(spouses, l.b, l.a); }
     else if (l.type === 'fratrie') { add(sibs, l.a, l.b); add(sibs, l.b, l.a); }
   }
+  for (const [p, c] of impliedParents(D)) { add(parentsOf, c, p); add(childrenOf, p, c); }
   return { parentsOf, childrenOf, spouses, sibs };
 }
 
