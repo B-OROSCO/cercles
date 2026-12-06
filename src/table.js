@@ -20,15 +20,19 @@ export function compare(a, b) {
   return String(a).localeCompare(String(b), 'fr', { sensitivity: 'base', numeric: true });
 }
 /** Trie et filtre des lignes selon l'état { sort: { i, dir }, f: { i: texte } }. */
+export const EMPTY = '\u2205';
+/** Filtre d'une colonne à choix : valeur exacte, ou « ∅ » pour les cases vides. */
+const matchChoice = (v, f) => !f || (f === EMPTY ? !String(v ?? '').trim() : fold(v) === fold(f));
 export function applyTable(cols, rows, st) {
-  let out = rows.filter(r => cols.every((c, i) => c.nofilter || matchFilter((c.text || c.get)(r), st.f[i], c.num)));
+  let out = rows.filter(r => cols.every((c, i) => c.nofilter || (c.choices ? matchChoice(c.get(r), st.f[i]) : matchFilter((c.text || c.get)(r), st.f[i], c.num))));
   if (st.sort) { const c = cols[st.sort.i], d = st.sort.dir; out = out.map((r, k) => [r, k]).sort((x, y) => compare(c.get(x[0]), c.get(y[0])) * d || x[1] - y[1]).map(x => x[0]); }
   return out;
 }
 
 /**
  * Affiche un tableau dans `el`.
- * cols : [{ label, get(row) (valeur de tri), text(row) (texte filtré, par défaut get), html(row), cls, num, nosort, nofilter }]
+ * cols : [{ label, get(row) (valeur de tri), text(row) (texte filtré, par défaut get), html(row), cls, num, nosort, nofilter,
+ *          choices (filtre par liste des valeurs présentes ; emptyLabel pour les cases vides) }]
  * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut,
  *          select: { set (Set d'ids cochés), id(row), onChange() } pour une colonne de cases à cocher }
  */
@@ -41,6 +45,11 @@ export function dataTable(el, cols, rows, opts) {
   const aria = i => (st.sort?.i === i ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
   const sel = opts.select;
   let shown = [];
+  const choiceSelect = (c, i) => {
+    const vals = [...new Set(rows.map(r => String(c.get(r) ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const hasEmpty = rows.some(r => !String(c.get(r) ?? '').trim()), cur = st.f[i] || '';
+    return `<select data-dtf="${i}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}"><option value="">${esc(c.label)} : tous</option>${vals.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}${hasEmpty ? `<option value="${EMPTY}" ${cur === EMPTY ? 'selected' : ''}>${esc(c.emptyLabel || '(vide)')}</option>` : ''}</select>`;
+  };
   const body = () => {
     shown = applyTable(cols, rows, st);
     return shown.length ? shown.map(r => `<tr${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${cols.map(c => `<td class="${c.cls || ''}" data-l="${esc(c.label)}">${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`).join('')
@@ -48,7 +57,7 @@ export function dataTable(el, cols, rows, opts) {
   };
   const nf = Object.values(st.f).filter(Boolean).length;
   el.innerHTML = `<table class="stack dt"><thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${cols.map((c, i) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}">${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}</th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
-    <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${cols.map((c, i) => `<td class="${c.cls || ''}">${c.nofilter ? '' : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${body()}</tbody></table>`;
+    <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${cols.map((c, i) => `<td class="${c.cls || ''}">${c.nofilter ? '' : c.choices ? choiceSelect(c, i) : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${body()}</tbody></table>`;
   const redraw = () => dataTable(el, cols, rows, opts);
   const syncAll = () => {
     const all = el.querySelector('[data-dtall]'); if (!all) return;

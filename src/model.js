@@ -157,14 +157,18 @@ export function splitFullName(full) {
   return { prenoms: w[0], nomFamille: w.slice(1).join(' ') };
 }
 /** Texte sur lequel chercher une personne : tous ses noms. */
-export const searchText = p => [p.prenoms, p.nomFamille, p.surnom, p.nom].join(' ');
+export const searchText = p => [p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, p.nom].join(' ');
+/** « née Dupont » (ou « né », « né·e » selon le genre) quand le nom de naissance diffère. */
+export const birthNameText = p => (p.nomNaissance ? `${p.genre === 'f' ? 'née' : p.genre === 'h' ? 'né' : 'né·e'} ${p.nomNaissance}` : '');
 
 export function normPerson(p) {
   let prenoms = clean(p.prenoms), nomFamille = clean(p.nomFamille);
   if (!prenoms && !nomFamille) ({ prenoms, nomFamille } = splitFullName(p.nom));
   const q = { prenoms, nomFamille, surnom: clean(p.surnom) };
+  const nn = clean(p.nomNaissance);
   return {
     id: S(p.id || uid()), nom: displayName(q), ...q,
+    nomNaissance: nn.toLowerCase() === nomFamille.toLowerCase() ? '' : nn,
     cercles: (Array.isArray(p.cercles) ? p.cercles : []).map(String),
     note: S(p.note), photo: photoOk(p.photo),
     email: S(p.email).trim(), tel: S(p.tel).trim(),

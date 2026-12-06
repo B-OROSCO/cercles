@@ -278,3 +278,4 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 #fm div.f{font-size:14px;font-weight:500;margin-bottom:12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 #fm div.f button{min-height:44px}
 .drow select,.drow input{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 8px;font:15px Inter,sans-serif;width:100%;min-width:0}
+.dt-f select{width:100%;min-width:6em;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 6px;font-size:13px}
