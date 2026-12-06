@@ -434,12 +434,22 @@ function renderCircles() {
     { label: 'Cercle', get: c => c.nom, html: c => `<span style="display:inline-block;margin-left:${T.depth(c.id) * 24}px">${T.depth(c.id) ? '<span class="note" aria-hidden="true">└ </span>' : ''}<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></span>` },
     { label: 'Sur-cercle', get: c => C.get(T.parent(c.id))?.nom || '', html: c => { const p = C.get(T.parent(c.id)); return p ? `<span class="note">${esc(p.nom)}</span>` : ''; } },
     { label: 'Sous-cercles', num: true, cls: 'n', get: c => T.desc(c.id).size - 1 },
-    { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => inCircle(T, p, c.id)).length },
+    { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => inCircle(T, p, c.id)).length, html: c => { const n = D.personnes.filter(p => inCircle(T, p, c.id)).length; return n ? `<button type="button" class="link" data-act="cmembers" data-id="${esc(c.id)}" title="Voir les personnes de ce cercle">${n}</button>` : '0'; } },
     { label: 'Évènements', num: true, cls: 'n', get: c => { const d = T.desc(c.id); return D.evenements.filter(e => d.has(e.cercle)).length; } },
     ...(S.remote ? [{ label: 'Partage', get: c => shareText(c), html: c => shareHTML(c) }] : []),
-  ], T.order, { key: 'cercles2', empty: 'Aucun cercle.', actions: c => c._o
+  ], T.order, { key: 'cercles2', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="cmembers" data-id="${esc(c.id)}">Personnes</button> ` + (c._o
     ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
-    : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
+    : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>`) });
+}
+/** Personnes d'un cercle, sous-cercles compris (le sous-cercle d'appartenance est indiqué). */
+function openMembers(cid) {
+  const T = CT(), C = cById(), c = C.get(cid); if (!c) return;
+  const d = T.desc(cid), list = D.personnes.filter(p => inCircle(T, p, cid)).sort((a, b) => (a.nomFamille || a.nom).localeCompare(b.nomFamille || b.nom, 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+  const via = p => p.cercles.filter(x => d.has(x) && x !== cid).map(x => C.get(x)?.nom).filter(Boolean);
+  modal(`<h3><i class="dot" style="background:${col(c.couleur)}"></i> ${esc(c.nom)}</h3>
+    <p class="note" style="margin:-6px 0 12px">${plural(list.length, 'personne', 'personnes')}${d.size > 1 ? ', sous-cercles compris' : ''}.</p>
+    ${list.length ? `<ul class="list members">${list.map(p => { const a = ageOf(p), v = via(p); return `<li>${avatar(p, 32)}<span class="mname"><b>${esc(p.nom)}</b>${p.nomNaissance ? ` <span class="note">${esc(birthNameText(p))}</span>` : ''}<br><span class="note">${[a != null ? (p.deces ? `† à ${a} ans` : `${a} ans`) : '', v.length ? `via ${v.map(esc).join(', ')}` : ''].filter(Boolean).join(' · ')}</span></span><span class="ltools"><button type="button" class="sm ghost" data-act="show" data-id="${esc(p.id)}">Voir</button>${!p._o || p._w ? `<button type="button" class="sm ghost" data-act="ep" data-id="${esc(p.id)}">Modifier</button>` : ''}</span></li>`; }).join('')}</ul>`
+    : '<p class="empty">Personne dans ce cercle pour l\'instant.</p>'}`, null, 'Enregistrer', true);
 }
 const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores }, null, 1);
 function renderStats() {
@@ -918,7 +928,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
-    review: () => openReview(), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(),
+    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },

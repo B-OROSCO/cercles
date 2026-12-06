@@ -314,3 +314,7 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 .incoh li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 .incoh .ltools { margin: 0; }
 #fm h4 { margin: 14px 0 4px; font-size: 14px; }
+.members li { display: flex; align-items: center; gap: 10px; }
+.members .mname { flex: 1; line-height: 1.35; }
+.members .ltools { margin: 0; }
+#fm h3 .dot { display: inline-block; vertical-align: middle; }
