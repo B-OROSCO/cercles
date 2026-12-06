@@ -33,7 +33,8 @@ export function applyTable(cols, rows, st) {
  * Affiche un tableau dans `el`.
  * cols : [{ label, get(row) (valeur de tri), text(row) (texte filtré, par défaut get), html(row), cls, num, nosort, nofilter,
  *          choices (filtre par liste des valeurs présentes ; emptyLabel pour les cases vides) }]
- * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut,
+ * cols[].hide : colonne masquée par défaut quand opts.columns est vrai (menu « Colonnes », choix gardé dans le navigateur).
+ * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut, columns, count: [singulier, pluriel], csv(lignes affichées),
  *          select: { set (Set d'ids cochés), id(row), onChange() } pour une colonne de cases à cocher }
  */
 export function dataTable(el, cols, rows, opts) {
@@ -45,6 +46,15 @@ export function dataTable(el, cols, rows, opts) {
   const aria = i => (st.sort?.i === i ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
   const sel = opts.select;
   let shown = [];
+  // Colonnes masquées (par libellé, pour survivre à l'ajout d'une colonne).
+  const hk = 'dt-hide-' + opts.key.replace(/-sd$/, '');
+  let hidden;
+  try { hidden = new Set(JSON.parse(localStorage.getItem(hk))); } catch { hidden = null; }
+  if (!opts.columns) hidden = new Set(); else if (!localStorage.getItem(hk)) hidden = new Set(cols.filter(c => c.hide).map(c => c.label));
+  const vis = cols.map((c, i) => [c, i]).filter(([c]) => !hidden.has(c.label));
+  for (const [i, f] of Object.entries(st.f)) if (f && hidden.has(cols[i]?.label)) delete st.f[i];
+  if (st.sort && hidden.has(cols[st.sort.i]?.label)) st.sort = null;
+  const countText = () => opts.count ? (shown.length === rows.length ? `${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}` : `${shown.length} sur ${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}`) : '';
   const choiceSelect = (c, i) => {
     const vals = [...new Set(rows.map(r => String(c.get(r) ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
     const hasEmpty = rows.some(r => !String(c.get(r) ?? '').trim()), cur = st.f[i] || '';
@@ -52,29 +62,36 @@ export function dataTable(el, cols, rows, opts) {
   };
   const body = () => {
     shown = applyTable(cols, rows, st);
-    return shown.length ? shown.map(r => `<tr${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${cols.map(c => `<td class="${c.cls || ''}" data-l="${esc(c.label)}">${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`).join('')
-      : `<tr><td colspan="${cols.length + (opts.actions ? 1 : 0) + (sel ? 1 : 0)}" class="note dt-none">Aucune ligne ne correspond aux filtres.</td></tr>`;
+    return shown.length ? shown.map(r => `<tr${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${vis.map(([c]) => `<td class="${c.cls || ''}" data-l="${esc(c.label)}">${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`).join('')
+      : `<tr><td colspan="${vis.length + (opts.actions ? 1 : 0) + (sel ? 1 : 0)}" class="note dt-none">Aucune ligne ne correspond aux filtres.</td></tr>`;
   };
   const nf = Object.values(st.f).filter(Boolean).length;
-  el.innerHTML = `<table class="stack dt"><thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${cols.map((c, i) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}">${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}</th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
-    <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${cols.map((c, i) => `<td class="${c.cls || ''}">${c.nofilter ? '' : c.choices ? choiceSelect(c, i) : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${body()}</tbody></table>`;
+  const tbody = body();
+  const tb = opts.columns || opts.count || opts.csv ? `<div class="dt-bar"><span class="note dt-n">${countText()}</span>${opts.csv ? '<button type="button" class="sm" data-dtcsv>Exporter en CSV</button>' : ''}${opts.columns ? `<details class="dt-cols"><summary>Colonnes</summary><div class="dt-menu">${cols.map(c => `<label><input type="checkbox" data-dtcol="${esc(c.label)}" ${hidden.has(c.label) ? '' : 'checked'}>${esc(c.label)}</label>`).join('')}</div></details>` : ''}</div>` : '';
+  el.innerHTML = tb + `<table class="stack dt"><thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}">${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}</th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
+    <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${vis.map(([c, i]) => `<td class="${c.cls || ''}">${c.nofilter ? '' : c.choices ? choiceSelect(c, i) : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${tbody}</tbody></table>`;
+  if (opts.columns && el.dataset.colsOpen) { el.querySelector('.dt-cols').open = true; delete el.dataset.colsOpen; }
   const redraw = () => dataTable(el, cols, rows, opts);
   const syncAll = () => {
     const all = el.querySelector('[data-dtall]'); if (!all) return;
     const n = shown.filter(r => sel.set.has(sel.id(r))).length;
     all.checked = n > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length;
   };
-  if (sel) {
-    syncAll();
-    el.onchange = e => {
-      const c = e.target;
-      if (c.dataset.dtsel !== undefined) { c.checked ? sel.set.add(c.dataset.dtsel) : sel.set.delete(c.dataset.dtsel); c.closest('tr').classList.toggle('picked', c.checked); }
-      else if (c.matches('[data-dtall]')) { for (const r of shown) c.checked ? sel.set.add(sel.id(r)) : sel.set.delete(sel.id(r)); el.querySelector('tbody').innerHTML = body(); }
-      else return;
-      syncAll(); sel.onChange();
-    };
-  }
+  if (sel) syncAll();
+  el.onchange = e => {
+    const c = e.target;
+    if (c.matches('[data-dtcol]')) {
+      c.checked ? hidden.delete(c.dataset.dtcol) : hidden.add(c.dataset.dtcol);
+      localStorage.setItem(hk, JSON.stringify([...hidden])); el.dataset.colsOpen = '1'; redraw(); return;
+    }
+    if (!sel) return;
+    if (c.dataset.dtsel !== undefined) { c.checked ? sel.set.add(c.dataset.dtsel) : sel.set.delete(c.dataset.dtsel); c.closest('tr').classList.toggle('picked', c.checked); }
+    else if (c.matches('[data-dtall]')) { for (const r of shown) c.checked ? sel.set.add(sel.id(r)) : sel.set.delete(sel.id(r)); el.querySelector('tbody').innerHTML = body(); }
+    else return;
+    syncAll(); sel.onChange();
+  };
   el.onclick = e => {
+    if (e.target.closest('[data-dtcsv]')) { opts.csv(shown); return; }
     const s = e.target.closest('[data-dts]');
     if (s) { const i = +s.dataset.dts; st.sort = st.sort?.i === i ? (st.sort.dir > 0 ? { i, dir: -1 } : null) : { i, dir: 1 }; redraw(); el.querySelector(`[data-dts="${i}"]`)?.focus(); }
     if (e.target.closest('[data-dtclear]')) { st.f = {}; redraw(); }
@@ -83,6 +100,7 @@ export function dataTable(el, cols, rows, opts) {
     const f = e.target.closest('[data-dtf]'); if (!f) return;
     st.f[f.dataset.dtf] = f.value;
     el.querySelector('tbody').innerHTML = body(); // on garde le champ et le curseur en place
+    const cn = el.querySelector('.dt-n'); if (cn) cn.textContent = countText();
     if (sel) syncAll();
     const c = el.querySelector('.dt-f td.a'); const n = Object.values(st.f).filter(Boolean).length;
     if (c) c.innerHTML = n ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : '';

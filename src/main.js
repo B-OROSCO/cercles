@@ -8,8 +8,9 @@ import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
 import { kpis } from './kpi.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
+import { RESEAUX, RS, normReseaux, guessReseau, reseauURL, reseauText } from './social.js';
 import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies } from './quality.js';
-import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS } from './calendar.js';
+import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -198,6 +199,7 @@ function factsHTML(p) {
   for (const d of p.dates || []) { const o = d.avec && Pm.get(d.avec); rows.push([esc(dateLabel(d)), `${esc(dayText(d.date))}${o ? ` · avec <button class="link" data-act="show" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : ''}`]); }
   if (p.email) rows.push(['E-mail', `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`]);
   if (p.tel) rows.push(['Téléphone', `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}">${esc(p.tel)}</a>`]);
+  for (const x of p.reseaux || []) { const u = reseauURL(x); rows.push([esc(RS.get(x.type)?.nom || 'Site'), u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(reseauText(x))}</a>` : esc(x.v)]); }
   if (p.adresse) rows.push(['Adresse', esc(p.adresse)]);
   return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '';
 }
@@ -315,13 +317,29 @@ function applyBulk() {
   commit();
 }
 
+/** Ville d'une adresse française : ce qui suit le code postal, sinon la dernière partie. */
+const cityOf = a => { a = String(a || ''); const m = a.match(/\b\d{5}\s+([^,]+)/); return (m ? m[1] : a.includes(',') ? a.split(',').pop() : '').trim(); };
+const rsBadges = p => (p.reseaux || []).length ? `<span class="rs">${p.reseaux.map(x => { const u = reseauURL(x), r = RS.get(x.type); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(r?.nom || '')} : ${esc(reseauText(x))}">${esc(r?.court || 'www')}</a>` : ''; }).join('')}</span>` : '';
+/** Export CSV des personnes affichées, avec les mêmes colonnes que l'import (on peut le réimporter). */
+function peopleCSV(list) {
+  const P = pById(), C = cById(), nets = RESEAUX.filter(r => list.some(p => (p.reseaux || []).some(x => x.type === r.id)));
+  const conj = id => D.liens.filter(l => l.type === 'conjoint' && (l.a === id || l.b === id)).map(l => P.get(l.a === id ? l.b : l.a)?.nom).filter(Boolean).join(' et ');
+  const par = id => D.liens.filter(l => l.type === 'parent' && l.b === id).map(l => P.get(l.a)?.nom).filter(Boolean).join(' et ');
+  const head = ['Genre', 'Prénom', 'Nom', 'Nom de naissance', 'Surnom', 'Date de naissance', 'Décès', 'Date de mariage', 'Conjoint', 'Parents', 'Adresse', 'Téléphone', 'E-mail', ...nets.map(r => r.nom), 'Groupes', 'Note'];
+  const rows = list.map(p => [GENRE[p.genre] || '', p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, birthField(p.naissance), birthField(p.deces), birthField((p.dates || []).find(d => d.type === 'mariage')?.date || ''), conj(p.id), par(p.id), p.adresse, p.tel, p.email,
+    ...nets.map(r => (p.reseaux || []).filter(x => x.type === r.id).map(reseauURL).join(' ')), p.cercles.map(c => C.get(c)?.nom).filter(Boolean).join(', '), p.note]);
+  const q = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const blob = new Blob(['\ufeff' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `personnes-${today()}.csv` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 function renderPeople() {
   const C = cById(), q = $('#qp').value.trim().toLowerCase(), pm = pairs(D.evenements, () => true), cnt = new Map(), ev = new Map();
   for (const v of pm.values()) { cnt.set(v.a, (cnt.get(v.a) || 0) + 1); cnt.set(v.b, (cnt.get(v.b) || 0) + 1); }
   for (const e of D.evenements) for (const p of new Set(e.participants)) ev.set(p, (ev.get(p) || 0) + 1);
   // Anniversaires des 30 prochains jours.
-  const soon = D.personnes.filter(p => !p.deces).map(p => ({ p, b: birthInfo(p.naissance) })).filter(x => x.b && x.b.jours <= 30).sort((a, b) => a.b.jours - b.b.jours);
-  $('#bday').innerHTML = soon.length ? `<div class="box"><h3>Anniversaires à venir</h3><div class="soon">${soon.map(({ p, b }) => `<button class="chip link" style="text-decoration:none" data-act="show" data-id="${esc(p.id)}">${avatar(p, 28, C)}${esc(p.nom)} · ${b.jours === 0 ? 'aujourd\'hui' : `${b.jour} ${MOIS[b.mois - 1]}`}${b.age != null ? ` · ${b.age + (b.jours === 0 ? 0 : 1)} ans` : ''}</button>`).join('')}</div></div>` : '';
+  const soon = upcoming(D.personnes, new Date(), 30);
+  $('#bday').innerHTML = soon.length ? `<p class="note bday-hint">🎈 ${plural(soon.length, 'anniversaire', 'anniversaires')} dans les 30 prochains jours${soon[0].jours === 0 ? ', dont aujourd\'hui' : ''}. <a href="#anniversaires">Voir les anniversaires</a></p>` : '';
   const rows = D.personnes.filter(p => !q || fold(searchText(p) + ' ' + [p.email, p.tel, p.adresse, p.note].join(' ')).includes(fold(q)));
   const cerNames = p => p.cercles.filter(c => C.has(c)).map(c => C.get(c).nom);
   const bAge = p => ageOf(p);
@@ -329,15 +347,18 @@ function renderPeople() {
     { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><b>${esc(p.nomFamille.toUpperCase())}</b>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
     { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
     { label: 'Genre', choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
-    { label: 'Surnom', get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
+    { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
     ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
     { label: 'Âge', num: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
-    { label: 'Contact', get: p => [p.email, p.tel].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && esc(p.tel)].filter(Boolean).join('<br>')}</span>` },
+    { label: 'Ville', get: p => cityOf(p.adresse), html: p => `<span class="note">${esc(cityOf(p.adresse))}</span>` },
+    { label: 'Contact', get: p => [p.email, p.tel, ...(p.reseaux || []).map(x => `${RS.get(x.type)?.nom} ${x.v}`)].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}" style="white-space:nowrap">${esc(p.tel)}</a>`].filter(Boolean).join('<br>')}</span>${rsBadges(p)}` },
+    { label: 'Réseaux', hide: true, choices: true, emptyLabel: 'Aucun', get: p => (p.reseaux || []).map(x => RS.get(x.type)?.nom).filter(Boolean).join(', '), html: p => rsBadges(p) },
+    { label: 'Adresse', hide: true, get: p => p.adresse, html: p => `<span class="note">${esc(p.adresse)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
-  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
+  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
     actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
   renderBulk();
   const P = pById();
@@ -359,6 +380,35 @@ const fdateLong = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(N
 function eventsShown() {
   const q = $('#qe').value.trim().toLowerCase();
   return D.evenements.filter(e => (!EV.type || e.type === EV.type) && (!q || (e.titre + ' ' + e.lieu).toLowerCase().includes(q)));
+}
+/* ---------- anniversaires : naissances, mariages et PACS (sans divorce) ---------- */
+const AN = { kind: '', days: 90 };
+function renderAnniv() {
+  const C = cById(), P = pById(), all = upcoming(D.personnes, new Date(), 366);
+  const list = all.filter(x => x.jours < AN.days && (!AN.kind || (AN.kind === 'naissance' ? x.kind === 'naissance' : x.kind !== 'naissance')));
+  const nb = all.filter(x => x.jours < AN.days), nN = nb.filter(x => x.kind === 'naissance').length;
+  const quand = j => (j === 0 ? '<b class="today">aujourd\'hui</b>' : j === 1 ? 'demain' : `dans ${j} jours`);
+  const who = id => { const p = P.get(id); return p ? `<button type="button" class="link" data-act="show" data-id="${esc(id)}">${esc(p.nom)}</button>` : '?'; };
+  const what = x => {
+    if (x.kind === 'naissance') return x.n != null ? `${x.jours === 0 ? 'fête ses' : 'aura'} ${x.n} ans` : 'anniversaire';
+    const u = x.kind === 'pacs' ? 'de PACS' : 'de mariage';
+    return x.n != null ? `${x.n} an${x.n > 1 ? 's' : ''} ${u}${x.kind === 'mariage' && NOCES[x.n] ? ` · noces ${/^[aeéiou]/.test(NOCES[x.n]) ? 'd\'' : 'de '}${NOCES[x.n]}` : ''}` : `anniversaire ${u}`;
+  };
+  let month = '';
+  const rows = list.map(x => {
+    const [y, m, d] = x.date.split('-').map(Number), dt = new Date(y, m - 1, d), p = P.get(x.id);
+    const head = `${MOIS[m - 1]} ${y}` !== month ? (month = `${MOIS[m - 1]} ${y}`, `<li class="an-m">${month}</li>`) : '';
+    const o = x.avec && P.get(x.avec);
+    return head + `<li class="an-it ${x.jours === 0 ? 'now' : ''}"><span class="an-d"><b>${d}</b><small>${dt.toLocaleDateString('fr-FR', { weekday: 'short' })}</small></span>
+      <span class="an-a">${p ? avatar(p, 34, C) : ''}${o ? avatar(o, 34, C) : ''}</span>
+      <span class="an-t"><span aria-hidden="true">${x.kind === 'naissance' ? '🎈' : DT.get(x.kind).icon}</span> ${who(x.id)}${o ? ` et ${who(o.id)}` : ''}<br><span class="note">${what(x)} · ${quand(x.jours)}</span></span></li>`;
+  }).join('');
+  $('#anniv').innerHTML = `<div class="an-bar"><div class="seg" role="group" aria-label="Type d'anniversaire">${[['', `Tous (${nb.length})`], ['naissance', `🎈 Naissances (${nN})`], ['union', `💍 Mariages et PACS (${nb.length - nN})`]].map(([v, l]) => `<button type="button" data-an-k="${v}" aria-pressed="${AN.kind === v}">${l}</button>`).join('')}</div>
+    <label class="f inline">Période<select id="an-days">${[[30, '30 prochains jours'], [90, '3 prochains mois'], [366, '12 prochains mois']].map(([v, l]) => `<option value="${v}" ${AN.days === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <p class="note" style="margin:0 0 12px">Les anniversaires de mariage et de PACS viennent des dates « Mariage » et « PACS » des fiches ; ils s'arrêtent si un divorce est enregistré ou si l'un des deux est décédé.</p>
+    ${list.length ? `<ul class="an-list">${rows}</ul>` : '<div class="empty">Aucun anniversaire sur cette période. Ajoutez des dates de naissance ou de mariage dans les fiches.</div>'}`;
+  for (const b of $('#anniv').querySelectorAll('[data-an-k]')) b.onclick = () => { AN.kind = b.dataset.anK; renderAnniv(); };
+  $('#an-days').onchange = e => { AN.days = +e.target.value; renderAnniv(); };
 }
 function renderEvents() {
   const sel = $('#te-type'); if (!sel.options.length) sel.innerHTML = typeOptions('', 'Tous les types');
@@ -524,7 +574,7 @@ document.addEventListener('click', e => {
   commit();
   if (again === 'dup') openDup(); else if (again === 'inc') openIncoh();
 });
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
+function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); }
 function commit() { save(); all(); }
 
 /**
@@ -626,6 +676,7 @@ function formPerson(p) {
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><button type="button" class="sm" id="dadd">+ Ajouter une date</button></div></div>
     <div id="dlist" class="dlist"></div>
     <label class="f">Adresse<input name="adresse" value="${esc(p.adresse)}"></label>
+    <div class="f"><span>Réseaux sociaux et sites</span><div id="rlist" class="dlist"></div><button type="button" class="sm" id="radd" style="justify-self:start">+ Ajouter un réseau</button></div>
     <label class="f">Note<textarea name="note" rows="2">${esc(p.note)}</textarea></label><p class="msg" id="err"></p>`,
   f => {
     const names = { prenoms: f.prenoms.value, nomFamille: f.nomFamille.value, surnom: f.surnom.value };
@@ -640,6 +691,7 @@ function formPerson(p) {
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
     Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
+    p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
     linkMarriages(p); commit();
@@ -665,6 +717,13 @@ function formPerson(p) {
     const r = t.closest('.drow'), avec = r.querySelector('[data-k=avec]')?.value || (conjoint ? (conjoint.a === p.id ? conjoint.b : conjoint.a) : '');
     r.querySelector('.dx').innerHTML = extra({ type: t.value, avec });
   });
+  // Réseaux sociaux : un réseau + une adresse ou un identifiant par ligne ; le réseau est deviné à partir d'une adresse collée.
+  const rRow = x => `<div class="drow rrow"><select data-k="rt" aria-label="Réseau">${RESEAUX.map(r => `<option value="${r.id}" ${r.id === x.type ? 'selected' : ''}>${esc(r.nom)}</option>`).join('')}</select><input data-k="rv" value="${esc(x.v)}" placeholder="adresse du profil ou @pseudo" aria-label="Adresse ou identifiant"><button type="button" class="sm ghost" data-rrm aria-label="Retirer ce réseau">✕</button></div>`;
+  const rlist = fm.querySelector('#rlist');
+  rlist.innerHTML = (p.reseaux || []).map(rRow).join('');
+  fm.querySelector('#radd').addEventListener('click', () => { rlist.insertAdjacentHTML('beforeend', rRow({ type: 'facebook', v: '' })); rlist.lastElementChild.querySelector('[data-k=rv]').focus(); });
+  rlist.addEventListener('click', ev => { const b = ev.target.closest('[data-rrm]'); if (b) b.closest('.drow').remove(); });
+  rlist.addEventListener('input', ev => { const t = ev.target; if (t.dataset.k !== 'rv') return; const g = guessReseau(t.value.trim()); if (g && g !== 'site') t.closest('.drow').querySelector('[data-k=rt]').value = g; });
   preview();
   for (const n of ['prenoms', 'nomFamille', 'surnom']) fm.elements[n].addEventListener('input', preview);
   fm.querySelector('#prm').addEventListener('click', () => { photo = ''; preview(); });
@@ -881,6 +940,7 @@ function importPreview(list, filename) {
         for (const k of ['surnom', 'nomNaissance', 'genre', 'email', 'tel', 'naissance', 'deces', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' || k === 'deces' ? normBirth(c[k]) : c[k];
         for (const d of c.dates || []) if (!(p.dates || []).some(x => x.type === d.type)) p.dates = normDates([...(p.dates || []), d]);
         if (!p.photo && photo) p.photo = photo;
+        if (c.reseaux?.length) p.reseaux = normReseaux([...(p.reseaux || []), ...c.reseaux]);
         if (c.note && !p.note.includes(c.note)) p.note = [p.note, c.note].filter(Boolean).join('\n');
         p.cercles = [...new Set([...p.cercles, ...cer])];
         made.set(r.i, p); nMerge++;
@@ -1198,8 +1258,8 @@ if (S.remote) {
 
 /* ---------- navigation ---------- */
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
-const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); }
+const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'indicateurs', 'cercles', 'donnees']; let view = '';
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); }
 addEventListener('hashchange', route);
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

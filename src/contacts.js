@@ -1,9 +1,10 @@
 // Lecture de fichiers de contacts : CSV (Google, Outlook, Apple, tableur) et vCard (.vcf).
 // Fonctions pures, sans DOM : testées dans tests/contacts.test.js.
 import { normBirth, normGenre } from './model.js';
+import { RESEAUX, normReseaux, guessReseau } from './social.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ conjoint: '', parents: [], beaux: [], nomNaissance: '', dates: [], deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ conjoint: '', parents: [], beaux: [], reseaux: [], nomNaissance: '', dates: [], deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -55,6 +56,7 @@ const COLS = {
   city: /^(home city|city|ville|address 1 city|business city)$/,
   note: /^(notes?|commentaires?|remarques?)$/,
   genre: /^(gender|genre|sexe|civilite|title|titre|name prefix)$/,
+  web: /^(site|site web|site internet|web|web ?page|page web|website|url|website \d+ value|web page \d*|reseaux sociaux|reseau social|reseaux|profils?|social|social profiles?)$/,
   groups: /(group membership|groups?|categories|groupes?|labels?|etiquettes?)/,
 };
 
@@ -66,6 +68,10 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
+    // Une colonne par réseau : « Facebook », « LinkedIn », « Twitter / X »…
+    const rs = RESEAUX.find(r => r.id !== 'site' && (k === r.id || k === key(r.nom) || k.replace(/ (url|value|profil|profile|lien)$/, '') === r.id || (r.id === 'x' && /^(twitter|x twitter|twitter x)$/.test(k))));
+    if (rs) { (m['rs:' + rs.id] ??= []).push(i); return; }
+    if (COLS.web.test(k)) { (m.web ??= []).push(i); return; }
     for (const f of ['death', 'mariage', 'maiden', 'conjoint', 'beaux', 'parents', 'genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
       if (COLS[f].test(k) && !(f === 'adresse' && COLS.email.test(k))) { (m[f] ??= []).push(i); return; }
     }
@@ -103,6 +109,10 @@ export function parseCSV(text) {
     { const m2 = normBirth(pick(r, 'mariage')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; }
     c.adresse = [pick(r, 'adresse', ', '), pick(r, 'city')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
     c.note = pick(r, 'note', '\n');
+    c.reseaux = normReseaux([
+      ...Object.keys(m).filter(f => f.startsWith('rs:')).flatMap(f => m[f].flatMap(i => (r[i] || '').split(/\s*(?::::|;|\s)\s*/)).filter(Boolean).map(v => ({ type: f.slice(3), v }))),
+      ...(m.web || []).flatMap(i => (r[i] || '').split(/\s*(?::::|;|\s)\s*/)).filter(Boolean).map(v => ({ type: guessReseau(v) || 'site', v })),
+    ]);
     c.categories = (m.groups || []).flatMap(i => (r[i] || '').split(/\s*(?::::|;|,)\s*/)).map(s => s.replace(/^\*\s*/, '').trim())
       .filter(s => s && !/^(mycontacts|starred|mes contacts|my contacts)$/i.test(s));
     if (!c.nom) c.nom = c.email || c.tel;
@@ -166,6 +176,8 @@ export function parseVCard(text) {
       case 'EMAIL': if (!c.email || (isPref && !pref.email)) { c.email = unesc(value).trim(); pref.email = isPref; } break;
       case 'TEL': if (!c.tel || (isPref && !pref.tel)) { c.tel = unesc(value).replace(/^tel:/i, '').trim(); pref.tel = isPref; } break;
       case 'ANNIVERSARY': case 'X-ANNIVERSARY': { const m2 = normBirth(value.replace(/T.*$/, '')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; break; }
+      case 'URL': c.reseaux = normReseaux([...c.reseaux, { type: guessReseau(unesc(value).trim(), p.TYPE) || 'site', v: unesc(value).trim() }]); break;
+      case 'X-SOCIALPROFILE': { const v = unesc(value).replace(/^x-apple:/i, '').trim(); c.reseaux = normReseaux([...c.reseaux, { type: guessReseau(v, p.TYPE || p['X-SERVICE-TYPE']) || 'site', v }]); break; }
       case 'X-MAIDENNAME': c.nomNaissance = unesc(value).trim(); break;
       case 'DEATHDATE': c.deces = normBirth(value.replace(/T.*$/, '')); break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;

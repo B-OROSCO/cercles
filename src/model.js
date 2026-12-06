@@ -1,4 +1,5 @@
 // Modèle de données, données d'exemple et migration des anciens exports.
+import { normReseaux } from './social.js';
 
 export const KEY = 'cercles-relations-v1';
 
@@ -177,6 +178,7 @@ export function normPerson(p) {
     naissance: normBirth(p.naissance), deces: normBirth(p.deces), adresse: S(p.adresse).trim(),
     genre: normGenre(p.genre),
     dates: normDates(p.dates),
+    reseaux: normReseaux(p.reseaux),
   };
 }
 

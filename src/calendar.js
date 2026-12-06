@@ -52,7 +52,9 @@ export function unionsIn(personnes, y) {
     if (d.type !== 'mariage' && d.type !== 'pacs') continue;
     const o = d.avec && P.get(d.avec);
     if (p.deces || o?.deces) continue;
-    if ((p.dates || []).some(x => x.type === 'divorce' && (!d.avec || x.avec === d.avec))) continue;
+    // Un divorce enregistré d'un côté ou de l'autre (avec ce conjoint, ou sans conjoint précisé) arrête les anniversaires.
+    if ((p.dates || []).some(x => x.type === 'divorce' && (!d.avec || !x.avec || x.avec === d.avec))) continue;
+    if (o && (o.dates || []).some(x => x.type === 'divorce' && (!x.avec || x.avec === p.id))) continue;
     const key = d.type + ':' + [p.id, d.avec || p.id].sort().join('|');
     if (seen.has(key)) continue; seen.add(key);
     const known = !d.date.startsWith('--');
@@ -70,4 +72,23 @@ export function byDay(items) {
   const m = new Map();
   for (const x of items) { if (!x.date) continue; if (!m.has(x.date)) m.set(x.date, []); m.get(x.date).push(x); }
   return m;
+}
+
+/** Noms traditionnels des anniversaires de mariage les plus fêtés. */
+export const NOCES = { 1: 'coton', 5: 'bois', 10: 'étain', 15: 'cristal', 20: 'porcelaine', 25: 'argent', 30: 'perle', 35: 'corail', 40: 'émeraude', 45: 'vermeil', 50: 'or', 55: 'orchidée', 60: 'diamant', 65: 'palissandre', 70: 'platine', 75: 'albâtre', 80: 'chêne' };
+
+/**
+ * Anniversaires (naissance, mariage, PACS) des `days` prochains jours à partir de `from` (aujourd'hui compris).
+ * Renvoie [{ kind: 'naissance' | 'mariage' | 'pacs', date, jours, id, avec, n }] triés par date ;
+ * n = âge atteint ou nombre d'années d'union (null si l'année est inconnue).
+ */
+export function upcoming(personnes, from = new Date(), days = 365) {
+  const t0 = new Date(from.getFullYear(), from.getMonth(), from.getDate()), y = t0.getFullYear(), out = [];
+  for (const yy of [y, y + 1]) {
+    for (const b of birthdaysIn(personnes, yy)) out.push({ kind: 'naissance', date: b.date, id: b.id, avec: '', n: b.age });
+    for (const u of unionsIn(personnes, yy)) out.push({ kind: u.d.type, date: u.date, id: u.id, avec: u.avec, n: u.ans });
+  }
+  return out.map(x => { const [a, m, d] = x.date.split('-').map(Number); return { ...x, jours: Math.round((new Date(a, m - 1, d) - t0) / 864e5) }; })
+    .filter(x => x.jours >= 0 && x.jours < days && x.n !== 0)
+    .sort((a, b) => a.jours - b.jours || (a.kind === 'naissance' ? -1 : 1));
 }
