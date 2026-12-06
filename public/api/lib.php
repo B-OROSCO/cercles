@@ -8,6 +8,7 @@ ini_set('display_errors', '0');
 
 const CX_COLLS = ['cercles', 'personnes', 'evenements', 'liens'];
 const CX_MAX_FILE = 25 * 1024 * 1024;
+const CX_SCHEMA = 3;
 
 function cx_json($data, int $code = 200): void {
     http_response_code($code);
@@ -21,16 +22,47 @@ function cx_fail(string $msg, int $code = 400): void { cx_json(['erreur' => $msg
 function cx_config_path(): string { return __DIR__ . '/config.php'; }
 function cx_installed(): bool { return is_file(cx_config_path()); }
 
+/** Chaîne de connexion PDO : MySQL / MariaDB ou PostgreSQL. */
+function cx_dsn(array $c): string {
+    $drv = ($c['driver'] ?? 'mysql') === 'pgsql' ? 'pgsql' : 'mysql';
+    $port = !empty($c['port']) ? ';port=' . (int)$c['port'] : '';
+    return $drv === 'pgsql'
+        ? "pgsql:host={$c['host']}{$port};dbname={$c['name']}"
+        : "mysql:host={$c['host']}{$port};dbname={$c['name']};charset=utf8mb4";
+}
+function cx_connect(array $c): PDO {
+    $pdo = new PDO(cx_dsn($c), $c['user'], $c['pass'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_TIMEOUT => 8,
+    ]);
+    if (($c['driver'] ?? 'mysql') === 'pgsql') $pdo->exec("SET client_encoding TO 'UTF8'");
+    return $pdo;
+}
 function cx_db(): PDO {
     static $pdo = null;
     if ($pdo) return $pdo;
     $c = require cx_config_path();
-    $pdo = new PDO("mysql:host={$c['host']};dbname={$c['name']};charset=utf8mb4", $c['user'], $c['pass'], [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
+    $pdo = cx_connect($c);
+    // Mise à jour des tables après une nouvelle version (une seule fois par version).
+    $mark = cx_data_dir() . '/.schema-' . CX_SCHEMA;
+    if (!is_file($mark)) { foreach (cx_schema(cx_pg()) as $sql) $pdo->exec($sql); @touch($mark); }
     return $pdo;
+}
+function cx_pg(): bool { return cx_db_driver() === 'pgsql'; }
+function cx_db_driver(): string {
+    static $d = null;
+    if ($d === null) { $c = require cx_config_path(); $d = ($c['driver'] ?? 'mysql') === 'pgsql' ? 'pgsql' : 'mysql'; }
+    return $d;
+}
+/** Heure au format SQL, calculée en PHP pour rester identique sur les deux bases. */
+function cx_time(int $offset = 0): string { return date('Y-m-d H:i:s', time() + $offset); }
+/** INSERT … qui met à jour la ligne si la clé existe déjà (syntaxe MySQL ou PostgreSQL). */
+function cx_upsert(string $table, array $cols, array $keys): string {
+    $sql = "INSERT INTO $table (" . implode(', ', $cols) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')';
+    $upd = array_values(array_diff($cols, $keys));
+    if (cx_pg()) return $sql . ' ON CONFLICT (' . implode(', ', $keys) . ') DO UPDATE SET ' . implode(', ', array_map(fn($c) => "$c = EXCLUDED.$c", $upd));
+    return $sql . ' ON DUPLICATE KEY UPDATE ' . implode(', ', array_map(fn($c) => "$c = VALUES($c)", $upd));
 }
 function cx_data_dir(): string { return __DIR__ . '/data'; }
 
@@ -68,30 +100,34 @@ function cx_body(): array {
 function cx_valid_id($id): bool { return is_string($id) && preg_match('/^[A-Za-z0-9_~-]{1,40}$/', $id) === 1; }
 
 /** Tables de l'application (préfixe cx_ pour cohabiter avec d'autres sites dans la même base). */
-function cx_schema(): array {
-    return [
+function cx_schema(bool $pg): array {
+    $id = $pg ? 'SERIAL PRIMARY KEY' : 'INT AUTO_INCREMENT PRIMARY KEY';
+    $text = $pg ? 'TEXT' : 'MEDIUMTEXT';
+    $ts = $pg ? 'TIMESTAMP' : 'DATETIME';
+    $end = $pg ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    $sql = [
         "CREATE TABLE IF NOT EXISTS cx_users (
-            id INT AUTO_INCREMENT PRIMARY KEY,
+            id $id,
             email VARCHAR(190) NOT NULL UNIQUE,
             pass VARCHAR(255) NOT NULL,
             role VARCHAR(10) NOT NULL DEFAULT 'user',
             personne_id VARCHAR(40) NULL,
             invite_token CHAR(64) NULL,
-            invite_expires DATETIME NULL,
-            created DATETIME NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            invite_expires $ts NULL,
+            created $ts NOT NULL
+        )$end",
         "CREATE TABLE IF NOT EXISTS cx_items (
             owner_id INT NOT NULL,
             coll VARCHAR(20) NOT NULL,
             id VARCHAR(40) NOT NULL,
-            data MEDIUMTEXT NOT NULL,
-            updated DATETIME NOT NULL,
+            data $text NOT NULL,
+            updated $ts NOT NULL,
             PRIMARY KEY (owner_id, coll, id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        )$end",
         "CREATE TABLE IF NOT EXISTS cx_prefs (
             user_id INT PRIMARY KEY,
-            data MEDIUMTEXT NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            data $text NOT NULL
+        )$end",
         "CREATE TABLE IF NOT EXISTS cx_files (
             owner_id INT NOT NULL,
             id VARCHAR(40) NOT NULL,
@@ -100,11 +136,77 @@ function cx_schema(): array {
             taille INT NOT NULL,
             path VARCHAR(80) NOT NULL,
             PRIMARY KEY (owner_id, id)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        )$end",
+        "CREATE TABLE IF NOT EXISTS cx_shares (
+            owner_id INT NOT NULL,
+            cercle_id VARCHAR(40) NOT NULL,
+            user_id INT NOT NULL,
+            droit VARCHAR(10) NOT NULL DEFAULT 'lire',
+            PRIMARY KEY (owner_id, cercle_id, user_id)
+        )$end",
         "CREATE TABLE IF NOT EXISTS cx_attempts (
             ip VARCHAR(45) NOT NULL,
-            at DATETIME NOT NULL,
-            INDEX (ip, at)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            tried $ts NOT NULL
+        )$end",
     ];
+    // Index à part (PostgreSQL n'accepte pas INDEX dans CREATE TABLE ; MariaDB accepte IF NOT EXISTS ici).
+    $sql[] = 'CREATE INDEX IF NOT EXISTS cx_shares_user ON cx_shares (user_id)';
+    $sql[] = 'CREATE INDEX IF NOT EXISTS cx_attempts_ip ON cx_attempts (ip, tried)';
+    if (!$pg) array_splice($sql, -2); // MySQL 5.7/8 ne connaît pas CREATE INDEX IF NOT EXISTS : on s'en passe.
+    return $sql;
+}
+
+/**
+ * Ce que les autres utilisateurs partagent avec $me.
+ * Renvoie [ ownerId => [ 'email' => ..., 'cercles' => [id => bool écriture], 'items' => [coll => [id => [obj, bool écriture]]] ] ].
+ * Un cercle partagé donne accès : au cercle, à ses personnes, aux évènements de ce cercle, aux liens entre ces personnes.
+ */
+function cx_shared_view(int $me): array {
+    $db = cx_db();
+    $st = $db->prepare('SELECT s.owner_id, s.cercle_id, s.droit, u.email FROM cx_shares s JOIN cx_users u ON u.id = s.owner_id WHERE s.user_id = ?');
+    $st->execute([$me]);
+    $view = [];
+    foreach ($st as $r) {
+        $o = (int)$r['owner_id'];
+        $view[$o] ??= ['email' => $r['email'], 'cercles' => [], 'items' => []];
+        $view[$o]['cercles'][$r['cercle_id']] = $r['droit'] === 'modifier';
+    }
+    $it = $db->prepare('SELECT coll, id, data FROM cx_items WHERE owner_id = ?');
+    foreach ($view as $o => &$v) {
+        $it->execute([$o]);
+        $all = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => []];
+        foreach ($it as $r) if (isset($all[$r['coll']])) $all[$r['coll']][$r['id']] = json_decode($r['data'], true);
+        $C = $v['cercles'];
+        $items = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => []];
+        foreach ($all['cercles'] as $id => $c) if (isset($C[$id])) $items['cercles'][$id] = [$c, $C[$id]];
+        foreach ($all['personnes'] as $id => $p) {
+            $in = array_values(array_intersect(array_map('strval', (array)($p['cercles'] ?? [])), array_keys($C)));
+            if ($in) $items['personnes'][$id] = [$p, (bool)array_filter($in, fn($c) => $C[$c])];
+        }
+        foreach ($all['evenements'] as $id => $e) {
+            $c = (string)($e['cercle'] ?? '');
+            if ($c !== '' && isset($C[$c])) $items['evenements'][$id] = [$e, $C[$c]];
+        }
+        $P = $items['personnes'];
+        foreach ($all['liens'] as $id => $l) {
+            $a = (string)($l['a'] ?? ''); $b = (string)($l['b'] ?? '');
+            if (isset($P[$a], $P[$b])) $items['liens'][$id] = [$l, $P[$a][1] && $P[$b][1]];
+        }
+        $v['items'] = $items;
+    }
+    return $view;
+}
+/** Un objet nouveau ou modifié qu'un invité veut enregistrer chez le propriétaire reste-t-il dans ce qu'il peut modifier ? */
+function cx_shared_can_write(array $v, string $coll, array $o): bool {
+    $C = $v['cercles'];
+    switch ($coll) {
+        case 'cercles': return !empty($C[$o['id']]) && isset($v['items']['cercles'][$o['id']]);
+        case 'personnes': foreach ((array)($o['cercles'] ?? []) as $c) if (!empty($C[(string)$c])) return true; return false;
+        case 'evenements': return !empty($C[(string)($o['cercle'] ?? '')]);
+        case 'liens':
+            $P = $v['items']['personnes'];
+            $a = (string)($o['a'] ?? ''); $b = (string)($o['b'] ?? '');
+            return isset($P[$a], $P[$b]) && $P[$a][1] && $P[$b][1];
+    }
+    return false;
 }

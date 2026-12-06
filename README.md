@@ -14,7 +14,9 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 - **Parentés à vérifier** : chaque parenté déduite peut être confirmée (elle devient une relation enregistrée), ajustée (type et libellé modifiables avant d'enregistrer) ou rejetée si elle est fausse. Une liste de revue permet de tout passer en revue, et un bouton « Tout confirmer » est disponible.
 - **Liens directs typés** : conjoints, parent / enfant, frère / sœur, grand-parent, autre famille, amis, collègues, manager, autre. Les liens orientés se lisent dans les deux sens (« parent de » ou « enfant de »), avec une précision libre en option.
 - **Import de contacts** : CSV (Google Contacts, Outlook, tableur, en français ou en anglais) et vCard `.vcf` (iPhone, Android, Mac, y compris vCard 2.1 en quoted-printable). Un aperçu s'affiche avant l'import. Les doublons sont détectés et leurs fiches complétées sans rien écraser. Les groupes du fichier sont rattachés aux cercles du même nom.
-- **Comptes** : sur un hébergement PHP + MySQL, l'accès demande une connexion et les données de chaque compte sont enregistrées sur le serveur (pièces jointes comprises). Chaque compte peut se relier à sa fiche personnelle et changer son mot de passe. À la première connexion, les données déjà saisies dans le navigateur peuvent être reprises dans le compte.
+- **Comptes** : sur un hébergement PHP avec PostgreSQL ou MySQL, l'accès demande une connexion et les données de chaque compte sont enregistrées sur le serveur (pièces jointes comprises). Chaque compte peut se relier à sa fiche personnelle et changer son mot de passe. À la première connexion, les données déjà saisies dans le navigateur peuvent être reprises dans le compte.
+- **Partage des cercles** : chaque cercle peut être partagé avec d'autres utilisateurs, en lecture ou en modification. Ils voient ses membres, ses évènements (pièces jointes comprises) et les liens entre ses membres. Ce qu'ils ajoutent dans un cercle partagé en modification est enregistré chez son propriétaire.
+- **Administration** : l'administrateur crée un compte depuis la fiche d'une personne (« Créer un compte »), choisit les cercles à lui partager et obtient un lien d'invitation valable 7 jours. La liste des utilisateurs permet de renvoyer un lien (ou de réinitialiser un mot de passe), de nommer un autre administrateur ou de supprimer un compte.
 - **Mode navigateur** : sans API PHP (développement, hébergement statique), tout reste dans le navigateur (`localStorage`, pièces jointes dans IndexedDB). La sauvegarde complète en JSON inclut les pièces jointes. Les anciens exports de l'artefact sont migrés automatiquement.
 
 - **Sélection multiple** : des cases à cocher dans le tableau Personnes (la case d'en-tête coche les lignes filtrées). Actions en lot : ajouter à un cercle ou en retirer, ajouter à un évènement ou en retirer, créer un évènement avec la sélection, définir le genre, supprimer.
@@ -39,8 +41,8 @@ npm run build    # version de production dans dist/
 
 ### Installation des comptes (une seule fois)
 
-1. Dans le panneau LWS, créez une base MySQL et notez le serveur, le nom de la base, l'utilisateur et son mot de passe.
-2. Ouvrez `https://votre-site/api/install.php`, saisissez ces informations puis l'e-mail et le mot de passe du compte administrateur.
+1. Dans le panneau LWS, créez une base PostgreSQL (ou MySQL) et notez le serveur, le port s'il n'est pas habituel, le nom de la base, l'utilisateur et son mot de passe.
+2. Ouvrez `https://votre-site/api/install.php`, choisissez le type de base, saisissez ces informations puis l'e-mail et le mot de passe du compte administrateur.
 3. La page écrit `api/config.php` sur le serveur (jamais dans le dépôt), crée les tables (préfixe `cx_`) et le dossier protégé `api/data/` des pièces jointes. Elle se désactive ensuite d'elle-même.
 
 Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.

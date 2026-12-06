@@ -2,7 +2,7 @@ import * as d3 from 'd3';
 import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, ageOf } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
-import { S, COLLS, api, startSync, schedule, flush, pending, onSync, sync, loginScreen, remoteFiles } from './server.js';
+import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
@@ -22,7 +22,10 @@ let D;
 if (S.remote) {
   // Mode serveur : les données du compte. Rien n'est écrit dans le navigateur.
   const base = norm(S.data); base.exemple = false;
-  D = S.data.vide ? emptyData() : structuredClone(base);
+  // norm() ne garde que les champs connus : on remet les marques de partage (_o propriétaire, _w modifiable).
+  for (const c of COLLS) (S.data[c] || []).forEach((o, i) => { if (o._o) Object.assign(base[c][i], { _o: o._o, _w: !!o._w }); });
+  // Compte neuf : cercles de départ, sauf s'il reçoit déjà des cercles partagés.
+  D = S.data.vide && !base.cercles.length ? emptyData() : structuredClone(base);
   setRemote(remoteFiles);
   startSync(() => D, base, async () => {
     const u = await loginScreen('Votre session a expiré. Reconnectez-vous pour enregistrer vos modifications.');
@@ -201,10 +204,10 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p.surnom || p.prenoms.includes(' ') ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms.includes(' ') ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
-      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${famBox(p)}
       ${rel.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${rel.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>` : ''}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
@@ -418,7 +421,10 @@ function renderCircles() {
     { label: 'Cercle', get: c => c.nom, html: c => `<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span>` },
     { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => p.cercles.includes(c.id)).length },
     { label: 'Évènements', num: true, cls: 'n', get: c => D.evenements.filter(e => e.cercle === c.id).length },
-  ], D.cercles, { key: 'cercles', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button> <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
+    ...(S.remote ? [{ label: 'Partage', get: c => shareText(c), html: c => shareHTML(c) }] : []),
+  ], D.cercles, { key: 'cercles', empty: 'Aucun cercle.', actions: c => c._o
+    ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
+    : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
 }
 const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets }, null, 1);
 function renderStats() {
@@ -531,7 +537,8 @@ function formEvent(e, date, preset) {
   async f => {
     const t = f.titre.value.trim(); if (!t) { $('#err').textContent = 'Le titre est obligatoire.'; return false; }
     try {
-      for (const [id, blob] of added) await putFile(id, blob);
+      const owner = e._o || D.cercles.find(c => c.id === f.cercle.value && c._o && c._w)?._o;
+      for (const [id, blob] of added) await putFile(id, blob, owner);
       if (removed.size) await deleteFiles([...removed]);
     } catch { $('#err').textContent = 'Les fichiers n\'ont pas pu être enregistrés : l\'espace du navigateur est peut-être plein.'; return false; }
     for (const id of removed) forgetURL(id);
@@ -740,7 +747,11 @@ $('#dl').addEventListener('click', async () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
 });
-function reset(d, keepFiles = false) { if (!keepFiles) clearFiles().catch(() => {}); D = d; F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); sel = null; commit(); }
+function reset(d, keepFiles = false) {
+  if (!keepFiles) clearFiles().catch(() => {});
+  // Les données partagées par d'autres ne font pas partie de « vos » données : elles restent.
+  if (S.remote) for (const c of COLLS) { const sh = D[c].filter(x => x._o), ids = new Set(sh.map(x => x.id)); d[c] = [...d[c].filter(x => !ids.has(x.id)), ...sh]; }
+  D = d; F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); sel = null; commit(); }
 async function importText(t, m) {
   let o, d;
   try { o = JSON.parse(t); d = norm(o); } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; return; }
@@ -756,6 +767,129 @@ $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')))
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
 $('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset(emptyData())));
+
+/* ---------- partage des cercles (mode serveur) ---------- */
+const SH = { recus: S.data?.recus || [], donnes: S.data?.donnes || [] };
+const ownerEmail = o => SH.recus.find(r => r.owner === o)?.email || 'un autre utilisateur';
+const sharedBy = x => `Partagé par ${ownerEmail(x._o)} · ${x._w ? 'modifiable' : 'lecture seule'}`;
+const shareText = c => (c._o ? sharedBy(c) : SH.donnes.filter(d => d.cercle === c.id).map(d => d.email).join(', '));
+function shareHTML(c) {
+  if (c._o) return `<span class="note">${esc(sharedBy(c))}</span>`;
+  const l = SH.donnes.filter(d => d.cercle === c.id);
+  return l.length ? `<span class="note">${l.map(d => `${esc(d.email)} (${d.droit === 'modifier' ? 'modification' : 'lecture'})`).join(', ')}</span>` : '<span class="note">—</span>';
+}
+async function openShare(cid) {
+  const c = D.cercles.find(x => x.id === cid); if (!c || c._o) return;
+  await flush();
+  let users = [];
+  try { users = (await api('users')).users; } catch (e) { alertBox(e.message); return; }
+  const draw = () => {
+    const l = SH.donnes.filter(d => d.cercle === cid), has = new Set(l.map(d => d.user));
+    const free = users.filter(u => !has.has(u.id));
+    return `<h3>Partager « ${esc(c.nom)} »</h3>
+      <p class="note">Les utilisateurs avec qui vous partagez ce cercle voient ses membres, ses évènements (avec leurs images et documents) et les liens entre ses membres. Avec le droit de modification, elles peuvent aussi les modifier et en ajouter.</p>
+      <ul class="list" id="shl">${l.map(d => `<li><b>${esc(d.email)}</b><span style="display:flex;gap:8px;align-items:center"><select data-shd="${d.user}" aria-label="Droit de ${esc(d.email)}"><option value="lire" ${d.droit === 'lire' ? 'selected' : ''}>lecture</option><option value="modifier" ${d.droit === 'modifier' ? 'selected' : ''}>modification</option></select><button type="button" class="sm ghost danger" data-shx="${d.user}">Retirer</button></span></li>`).join('') || '<li class="note">Ce cercle n\'est partagé avec personne.</li>'}</ul>
+      ${free.length ? `<fieldset><legend>Ajouter</legend><div class="two"><label class="f">Utilisateur<select id="shu">${free.map(u => `<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select></label><label class="f">Droit<select id="shr"><option value="lire">lecture</option><option value="modifier">modification</option></select></label></div><button type="button" class="pri sm" id="sha">Partager</button></fieldset>`
+        : `<p class="note">${users.length ? 'Tous les utilisateurs ont déjà accès à ce cercle.' : 'Il n\'y a pas encore d\'autre utilisateur.' + (S.user.role === 'admin' ? ' Créez-en depuis la fiche d\'une personne (bouton « Créer un compte »).' : '')}</p>`}
+      <p class="msg" id="err"></p>`;
+  };
+  const refresh = () => { const box = fm.querySelector('.acts'); fm.innerHTML = draw(); fm.append(box); bind(); renderCircles(); };
+  const send = async (user, droit) => {
+    try { await api('share', { cercle: cid, user, droit }); } catch (e) { fm.querySelector('#err').textContent = e.message; return; }
+    SH.donnes = SH.donnes.filter(d => !(d.cercle === cid && d.user === user));
+    if (droit) SH.donnes.push({ cercle: cid, user, email: users.find(u => u.id === user)?.email || '', droit });
+    refresh();
+  };
+  const bind = () => {
+    fm.querySelector('#sha')?.addEventListener('click', () => send(+fm.querySelector('#shu').value, fm.querySelector('#shr').value));
+    for (const x of fm.querySelectorAll('[data-shd]')) x.addEventListener('change', () => send(+x.dataset.shd, x.value));
+    for (const x of fm.querySelectorAll('[data-shx]')) x.addEventListener('click', () => send(+x.dataset.shx, null));
+  };
+  modal(draw(), null); bind();
+}
+if (S.remote) {
+  onRevert(refus => {
+    all(); if (sel) panel();
+    alertBox(`${plural(refus.length, 'modification n\'a pas été enregistrée', 'modifications n\'ont pas été enregistrées')} : ces éléments sont partagés en lecture seule, ou ne sont plus partagés avec vous. Ils sont revenus à leur dernière version enregistrée.`);
+  });
+  document.addEventListener('click', e => { const b = e.target.closest('[data-act=share]'); if (b) openShare(b.dataset.id); });
+}
+
+/* ---------- administration (mode serveur, administrateur) ---------- */
+const ADM = { users: [] };
+const isAdmin = () => S.remote && S.user?.role === 'admin';
+const userOf = pid => ADM.users.find(u => u.personne_id === pid);
+function acctBtn(p) {
+  if (!isAdmin()) return '';
+  const u = userOf(p.id);
+  if (u) return `<span class="note" style="align-self:center">Compte : ${esc(u.email)}${u.invite ? ' (invitation en attente)' : ''}</span>`;
+  return `<button class="sm" data-act="invite" data-id="${esc(p.id)}">Créer un compte</button>`;
+}
+async function loadUsers() { if (!isAdmin()) return; try { ADM.users = (await api('admin_users')).users; } catch { /* ignoré */ } }
+const inviteLink = t => `${location.origin}${location.pathname}#invitation=${t}`;
+function showLink(email, token, nouveau) {
+  const link = inviteLink(token);
+  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre accès à Cercles')}&body=${encodeURIComponent(`Bonjour,\n\nVoici votre lien pour ${nouveau ? 'activer votre compte' : 'choisir un nouveau mot de passe'} sur Cercles (valable 7 jours) :\n${link}\n`)}`;
+  modal(`<h3>${nouveau ? 'Compte créé' : 'Nouveau lien'}</h3>
+    <p>Envoyez ce lien à <b>${esc(email)}</b>. Il permet de choisir ${nouveau ? 'son' : 'un nouveau'} mot de passe et reste valable 7 jours.</p>
+    <input id="ilink" readonly value="${esc(link)}" aria-label="Lien d'invitation" style="width:100%">
+    <div class="btns" style="margin-top:10px"><button type="button" class="pri" id="icopy">Copier le lien</button><a class="btn" href="${esc(mail)}">Préparer un e-mail</a></div>
+    <p class="note" id="imsg" style="margin-top:8px"></p>`, null);
+  fm.querySelector('#icopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); fm.querySelector('#imsg').textContent = 'Lien copié.'; } catch { fm.querySelector('#ilink').select(); fm.querySelector('#imsg').textContent = 'Copie bloquée : le lien est sélectionné, utilisez Ctrl+C.'; } });
+}
+async function openInvite(pid) {
+  const p = D.personnes.find(x => x.id === pid); if (!p) return;
+  await flush();
+  const mine = D.cercles.filter(c => !c._o);
+  modal(`<h3>Créer un compte pour ${esc(p.nom)}</h3>
+    <label class="f">E-mail (identifiant de connexion)<input name="email" type="email" value="${esc(p.email)}" required></label>
+    <fieldset><legend>Partager avec ce compte</legend>
+      ${mine.map(c => `<div class="two" style="align-items:center"><label class="ck"><input type="checkbox" name="ic" value="${esc(c.id)}" ${p.cercles.includes(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label><select name="id-${esc(c.id)}" aria-label="Droit sur ${esc(c.nom)}"><option value="lire">lecture</option><option value="modifier">modification</option></select></div>`).join('') || '<p class="note">Vous n\'avez pas encore de cercle.</p>'}
+    </fieldset>
+    <p class="note">Le compte est relié à cette fiche. Vous obtiendrez un lien d'invitation à lui envoyer.</p>
+    <p class="msg" id="err"></p>`,
+  async f => {
+    const email = f.email.value.trim();
+    const partages = checked('ic').map(cid => ({ cercle: cid, droit: fm.querySelector(`[name="id-${CSS.escape(cid)}"]`).value }));
+    try {
+      const r = await api('invite', { personne_id: p.id, email, partages });
+      await loadUsers();
+      SH.donnes.push(...partages.map(x => ({ ...x, user: r.id, email: email.toLowerCase() })));
+      setTimeout(() => { showLink(email, r.token, true); panel(); renderCircles(); });
+    } catch (e) { fm.querySelector('#err').textContent = e.message; return false; }
+  }, 'Créer le compte');
+}
+async function openUsers() {
+  await loadUsers();
+  const P = new Map(D.personnes.map(p => [p.id, p]));
+  const fdt = s => (s ? new Date(s.replace(' ', 'T')).toLocaleDateString('fr-FR') : '');
+  modal(`<h3>Utilisateurs</h3>
+    <p class="note">Pour créer un compte, ouvrez la fiche d'une personne et cliquez sur « Créer un compte ».</p>
+    <div id="admt"></div><p class="msg" id="err"></p>`, null, '', true);
+  dataTable(fm.querySelector('#admt'), [
+    { label: 'E-mail', get: u => u.email },
+    { label: 'Fiche', get: u => P.get(u.personne_id)?.nom || '' },
+    { label: 'Rôle', get: u => (u.role === 'admin' ? 'administrateur' : 'utilisateur') },
+    { label: 'État', get: u => (u.invite ? `invitation jusqu'au ${fdt(u.expires)}` : 'actif') },
+  ], ADM.users, { key: 'admin', empty: 'Aucun utilisateur.', actions: u => u.id === S.user.id ? '<span class="note">vous</span>' : `<button type="button" class="sm" data-adm="lien" data-uid="${u.id}">${u.invite ? 'Nouveau lien' : 'Réinitialiser le mot de passe'}</button> <button type="button" class="sm" data-adm="role" data-uid="${u.id}">${u.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button> <button type="button" class="sm ghost danger" data-adm="supprimer" data-uid="${u.id}">Supprimer</button>` });
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-adm]'); if (!b) return;
+  const u = ADM.users.find(x => x.id === +b.dataset.uid); if (!u) return;
+  const err = () => fm.querySelector('#err');
+  try {
+    if (b.dataset.adm === 'lien') { const r = await api('admin_user', { id: u.id, action: 'lien' }); await loadUsers(); showLink(u.email, r.token, false); }
+    else if (b.dataset.adm === 'role') { await api('admin_user', { id: u.id, action: 'role', role: u.role === 'admin' ? 'user' : 'admin' }); openUsers(); }
+    else if (b.dataset.adm === 'supprimer') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer la suppression'; err().textContent = `Le compte ${u.email}, ses données et ses partages seront supprimés définitivement.`; return; }
+      await api('admin_user', { id: u.id, action: 'supprimer' }); SH.donnes = SH.donnes.filter(d => d.user !== u.id); openUsers(); renderCircles();
+    }
+  } catch (x) { err() && (err().textContent = x.message); }
+});
+if (isAdmin()) {
+  document.addEventListener('click', e => { const b = e.target.closest('[data-act=invite]'); if (b) openInvite(b.dataset.id); else if (e.target.closest('[data-act=users]')) openUsers(); });
+  loadUsers().then(() => { if (sel) panel(); });
+}
 
 /* ---------- compte (mode serveur) ---------- */
 const moiId = () => (S.user?.personne_id && D.personnes.some(p => p.id === S.user.personne_id) ? S.user.personne_id : '');
@@ -805,7 +939,7 @@ function openAcct() {
   const cur = moiId();
   let hasLocal = false; try { hasLocal = !!localStorage.getItem(KEY); } catch { /* ignoré */ }
   modal(`<h3>Mon compte</h3>
-    <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b>' : ''}</p>
+    <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b> <button type="button" class="sm" data-act="users">Gérer les utilisateurs</button>' : ''}</p>
     <label>Ma fiche <select name="moi"><option value="">— non reliée —</option>${ps.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
     <p class="note">La personne qui vous représente dans vos cercles.</p>
     <fieldset><legend>Changer le mot de passe</legend>

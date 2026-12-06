@@ -37,10 +37,10 @@ export const clearLocal = () => tx('readwrite', s => s.clear());
 
 // En mode serveur, les fichiers passent par l'API (voir setRemote).
 let R = null;
-/** r = { put(id, blob), get(id) → Blob|null, del(ids), clear() } */
+/** r = { put(id, blob, owner), get(id) → Blob|null, del(ids), clear() } */
 export function setRemote(r) { R = r; }
 
-export const putFile = (id, blob) => (R ? R.put(id, blob) : localPut(id, blob));
+export const putFile = (id, blob, owner) => (R ? R.put(id, blob, owner) : localPut(id, blob));
 export const getFile = id => (R ? R.get(id) : localGet(id));
 export const deleteFiles = ids => (R ? R.del(ids) : localDelete(ids));
 export const clearFiles = () => (R ? R.clear() : clearLocal());

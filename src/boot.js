@@ -1,10 +1,12 @@
 // Démarrage : mode serveur (connexion obligatoire) si l'API PHP répond, sinon mode navigateur.
-import { S, detect, api, loginScreen, notInstalledScreen } from './server.js';
+import { S, detect, api, loginScreen, invitationScreen, notInstalledScreen } from './server.js';
 
 async function start() {
   if (await detect()) {
     if (!S.installed) { notInstalledScreen(); return; }
-    if (!S.user) await loginScreen();
+    const inv = location.hash.match(/^#invitation=([a-f0-9]{48})$/);
+    if (inv) { history.replaceState(null, '', location.pathname + location.search); await invitationScreen(inv[1]); }
+    else if (!S.user) await loginScreen();
     S.data = await api('data');
   }
   document.documentElement.classList.toggle('remote', S.remote);

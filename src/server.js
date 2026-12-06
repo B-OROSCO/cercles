@@ -57,12 +57,46 @@ export function diff(snap, D) {
       const j = JSON.stringify(o);
       if (old.get(o.id) !== j) { (out.upsert[c] ??= []).push(o); n++; }
     }
-    for (const id of old.keys()) if (!seen.has(id)) { (out.delete[c] ??= []).push(id); n++; }
+    for (const [id, j] of old) if (!seen.has(id)) {
+      // Objet partagé par un autre utilisateur : on précise son propriétaire.
+      const o = j.includes('"_o":') ? JSON.parse(j)._o : null;
+      (out.delete[c] ??= []).push(o ? { id, o } : id); n++;
+    }
   }
   const p = prefsOf(D);
   if (p !== snap.prefs) { out.prefs = JSON.parse(p); n++; }
   return n ? out : null;
 }
+/**
+ * Un objet créé dans un cercle partagé en modification appartient au propriétaire de ce cercle :
+ * il est marqué _o pour être enregistré chez lui (et rester visible des deux côtés).
+ */
+export function assignOwners(D, snap) {
+  const shared = new Map(D.cercles.filter(c => c._o && c._w).map(c => [c.id, c._o]));
+  if (!shared.size) return;
+  const isNew = (c, o) => !o._o && !snap[c].has(o.id);
+  const mark = (o, owner) => { o._o = owner; o._w = true; };
+  for (const p of D.personnes) if (isNew('personnes', p) && p.cercles.length) {
+    const owners = new Set(p.cercles.map(c => shared.get(c)));
+    if (owners.size === 1 && !owners.has(undefined)) mark(p, [...owners][0]);
+  }
+  for (const e of D.evenements) if (isNew('evenements', e) && shared.has(e.cercle)) mark(e, shared.get(e.cercle));
+  const P = new Map(D.personnes.map(p => [p.id, p]));
+  for (const l of D.liens) if (isNew('liens', l)) {
+    const a = P.get(l.a), b = P.get(l.b);
+    if (a?._o && a._w && a._o === b?._o && b._w) mark(l, a._o);
+  }
+}
+/** Après un refus du serveur : l'objet revient à la version connue du serveur (ou disparaît s'il était nouveau). */
+export function revert(snap, D, refus) {
+  for (const { coll, id } of refus) {
+    const old = snap[coll]?.get(id), arr = D[coll]; if (!arr) continue;
+    const i = arr.findIndex(o => o.id === id);
+    if (old) { const o = JSON.parse(old); if (i >= 0) arr[i] = o; else arr.push(o); }
+    else if (i >= 0) arr.splice(i, 1);
+  }
+}
+
 /** Découpe un envoi en paquets d'environ `max` octets (photos encodées dans les fiches). */
 export function chunks(d, max = 1_500_000) {
   const out = []; let cur = { upsert: {}, delete: d.delete }, size = 0;
@@ -79,7 +113,7 @@ export function chunks(d, max = 1_500_000) {
 export function applySent(snap, part) {
   for (const c of COLLS) {
     for (const o of part.upsert[c] || []) snap[c].set(o.id, JSON.stringify(o));
-    for (const id of part.delete[c] || []) snap[c].delete(id);
+    for (const d of part.delete[c] || []) snap[c].delete(typeof d === 'string' ? d : d.id);
   }
   if (part.prefs) snap.prefs = JSON.stringify(part.prefs);
 }
@@ -89,6 +123,8 @@ let snap = null, getD = null, timer = 0, busy = false, again = false, delay = 0;
 const listeners = new Set();
 export const sync = { state: 'ok', msg: '' };
 export const onSync = fn => listeners.add(fn);
+const revertListeners = new Set();
+export const onRevert = fn => revertListeners.add(fn);
 const set = (state, msg = '') => { Object.assign(sync, { state, msg }); for (const f of listeners) f(sync); };
 let onAuth = null;
 
@@ -104,12 +140,24 @@ export function schedule(ms = 400) {
 export async function flush() {
   if (!snap) return;
   if (busy) { again = true; return; }
+  assignOwners(getD(), snap);
   const d = diff(snap, getD());
   if (!d) { if (sync.state !== 'ok') set('ok'); return; }
   busy = true; set('saving');
   try {
-    for (const part of chunks(d)) { await api('sync', part); applySent(snap, part); }
+    const refus = [];
+    for (const part of chunks(d)) {
+      const r = await api('sync', part);
+      if (r.refus?.length) { revert(snap, getD(), r.refus); refus.push(...r.refus); }
+      const no = new Set((r.refus || []).map(x => x.coll + '/' + x.id));
+      for (const c of COLLS) {
+        if (part.upsert[c]) part.upsert[c] = part.upsert[c].filter(o => !no.has(c + '/' + o.id));
+        if (part.delete[c]) part.delete[c] = part.delete[c].filter(x => !no.has(c + '/' + (x.id ?? x)));
+      }
+      applySent(snap, part);
+    }
     delay = 0; set('ok');
+    if (refus.length) for (const f of revertListeners) f(refus);
   } catch (e) {
     if (e.status === 401) { set('auth', 'Session expirée : reconnectez-vous pour enregistrer.'); busy = false; onAuth?.(); return; }
     delay = Math.min(60000, (delay || 2500) * 2);
@@ -153,11 +201,43 @@ export function loginScreen(message = '') {
 
 /** Pièces jointes stockées sur le serveur (branchées sur files.js). */
 export const remoteFiles = {
-  put: (id, blob) => { const f = new FormData(); f.append('id', id); f.append('nom', blob.name || 'fichier'); f.append('type', blob.type || ''); f.append('fichier', blob, blob.name || 'fichier'); return api('upload', f, { form: true }); },
+  put: (id, blob, owner) => { const f = new FormData(); f.append('id', id); if (owner) f.append('o', owner); f.append('nom', blob.name || 'fichier'); f.append('type', blob.type || ''); f.append('fichier', blob, blob.name || 'fichier'); return api('upload', f, { form: true }); },
   get: async id => { try { return await (await api('file&id=' + encodeURIComponent(id), undefined, { raw: true })).blob(); } catch (e) { if (e.status === 404) return null; throw e; } },
   del: ids => (ids.length ? api('delfiles', { ids }) : Promise.resolve()),
   clear: () => api('clearfiles', {}),
 };
+
+/** Lien d'invitation : l'invité choisit son mot de passe, puis il est connecté. */
+export async function invitationScreen(token) {
+  let el = document.getElementById('login');
+  if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.append(el); }
+  el.hidden = false;
+  let info;
+  try { info = await api('invitation&t=' + encodeURIComponent(token)); }
+  catch (e) { return loginScreen(e.status === 404 ? e.message : 'Connectez-vous pour accéder à vos cercles.'); }
+  return new Promise(resolve => {
+    el.innerHTML = `<form class="lbox" novalidate>
+      <h1>Bienvenue</h1>
+      <p class="note">Votre compte Cercles est prêt : <b>${esc(info.email)}</b>. Choisissez votre mot de passe pour l'activer.</p>
+      <input type="email" name="email" value="${esc(info.email)}" autocomplete="username" hidden>
+      <label>Mot de passe (10 caractères minimum)<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Mot de passe, à nouveau<input name="p2" type="password" autocomplete="new-password" required></label>
+      <p class="msg" role="alert"></p>
+      <button class="pri">Activer mon compte</button>
+    </form>`;
+    const f = el.querySelector('form'), m = el.querySelector('.msg');
+    f.p1.focus();
+    f.addEventListener('submit', async e => {
+      e.preventDefault(); m.textContent = '';
+      if (f.p1.value.length < 10) { m.textContent = 'Le mot de passe doit faire au moins 10 caractères.'; return; }
+      if (f.p1.value !== f.p2.value) { m.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      const b = f.querySelector('button'); b.disabled = true;
+      try { const r = await api('accept', { token, password: f.p1.value }); S.user = r.user; el.hidden = true; el.innerHTML = ''; resolve(r.user); }
+      catch (err) { m.textContent = err.message; }
+      b.disabled = false;
+    });
+  });
+}
 
 export function notInstalledScreen() {
   const el = document.createElement('div'); el.id = 'login';
