@@ -29,3 +29,11 @@ describe('filtre par liste', () => {
     expect(applyTable(cols, rows, { f: {} })).toHaveLength(3);
   });
 });
+
+describe('colonnes Conjoint et Parents', () => {
+  it('sont lues pour créer les liens après l\'import', () => {
+    const [c] = parseCSV('Prénom;Nom;Conjoint;Parents\nDenis;Varoquier;Brigitte Varoquier;Pascal Varoquier et Marie-Thérèse Varoquier\n');
+    expect(c.conjoint).toBe('Brigitte Varoquier');
+    expect(c.parents).toEqual(['Pascal Varoquier', 'Marie-Thérèse Varoquier']);
+  });
+});

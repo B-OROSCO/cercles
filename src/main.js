@@ -739,10 +739,12 @@ $('#cfile').addEventListener('change', async e => {
 });
 
 function importPreview(list, filename) {
-  const byKey = new Map(D.personnes.map(p => [nameKey(p.nom), p]));
-  const seen = new Set();
+  // Même nom = même personne, sauf si les dates de naissance connues diffèrent (deux « Brigitte Varoquier »).
+  const sameBirth = (x, y) => !x || !y || normBirth(x) === normBirth(y);
+  const seen = [];
   const rows = list.map((c, i) => {
-    const k = nameKey(c.nom), dup = byKey.get(k), again = seen.has(k); seen.add(k);
+    const k = nameKey(c.nom), dup = D.personnes.find(p => nameKey(p.nom) === k && sameBirth(p.naissance, c.naissance));
+    const again = seen.some(x => x.k === k && sameBirth(x.n, c.naissance)); seen.push({ k, n: c.naissance });
     return { i, c, dup, act: dup ? 'merge' : again ? 'skip' : 'new' };
   });
   const cats = [...new Set(list.flatMap(c => c.categories))];
@@ -767,7 +769,8 @@ function importPreview(list, filename) {
     if (!pick.size) { $('#err').textContent = 'Cochez au moins un contact.'; return false; }
     fm.querySelector('.pri').disabled = true; fm.querySelector('.pri').textContent = 'Import en cours…';
     if (f.mkc?.checked) for (const name of unknown) { const c = { id: uid(), nom: name, couleur: PALETTE[D.cercles.length % PALETTE.length] }; D.cercles.push(c); F.cer.add(c.id); Cname.set(nameKey(name), c); }
-    let nNew = 0, nMerge = 0;
+    let nNew = 0, nMerge = 0, nLinks = 0;
+    const made = new Map(); // ligne du fichier → personne créée ou complétée
     for (const r of rows) {
       if (!pick.has(r.i)) continue;
       const c = r.c, act = r.dup ? f['act' + r.i].value : 'new';
@@ -781,15 +784,30 @@ function importPreview(list, filename) {
         if (!p.photo && photo) p.photo = photo;
         if (c.note && !p.note.includes(c.note)) p.note = [p.note, c.note].filter(Boolean).join('\n');
         p.cercles = [...new Set([...p.cercles, ...cer])];
-        nMerge++;
+        made.set(r.i, p); nMerge++;
       } else {
-        D.personnes.push(normPerson({ ...c, id: uid(), photo, cercles: [...new Set(cer)] }));
-        nNew++;
+        const p = normPerson({ ...c, id: uid(), photo, cercles: [...new Set(cer)] });
+        D.personnes.push(p); made.set(r.i, p); nNew++;
       }
+    }
+    // Couples et parents indiqués dans le fichier : on cherche d'abord parmi les contacts importés, puis dans vos fiches.
+    const find = name => {
+      const k = nameKey(name);
+      const keys = p => [p.nom, `${p.prenoms} ${p.nomFamille}`, p.nomNaissance && `${p.prenoms.split(' ')[0]} ${p.nomNaissance}`].filter(Boolean).map(nameKey);
+      const hits = [...new Set([...made.values()].filter(p => keys(p).includes(k)))];
+      if (hits.length === 1) return hits[0];
+      const old = D.personnes.filter(p => keys(p).includes(k));
+      return !hits.length && old.length === 1 ? old[0] : null;
+    };
+    const linked = (a, b, type) => D.liens.some(l => l.type === type && ((l.a === a && l.b === b) || (type === 'conjoint' && l.a === b && l.b === a)));
+    for (const r of rows) {
+      const p = made.get(r.i); if (!p) continue;
+      if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p && !linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } }
+      for (const n of r.c.parents || []) { const o = find(n); if (o && o !== p && !linked(o.id, p.id, 'parent')) { D.liens.push({ id: uid(), a: o.id, b: p.id, type: 'parent', libelle: '' }); nLinks++; } }
     }
     D.exemple = false;
     commit();
-    setTimeout(() => alertBoxOk(`${plural(nNew, 'personne ajoutée', 'personnes ajoutées')}${nMerge ? `, ${plural(nMerge, 'fiche complétée', 'fiches complétées')}` : ''}.`));
+    setTimeout(() => alertBoxOk(`${plural(nNew, 'personne ajoutée', 'personnes ajoutées')}${nMerge ? `, ${plural(nMerge, 'fiche complétée', 'fiches complétées')}` : ''}${nLinks ? `, ${plural(nLinks, 'lien familial créé', 'liens familiaux créés')}` : ''}.`));
   }, 'Importer', true);
   for (const b of fm.querySelectorAll('[data-all]')) b.addEventListener('click', () => { for (const x of fm.querySelectorAll('[name=row]')) x.checked = b.dataset.all === '1'; });
 }
