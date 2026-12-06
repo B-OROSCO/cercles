@@ -357,7 +357,7 @@ function renderPeople() {
     { label: 'Réseaux', hide: true, choices: true, emptyLabel: 'Aucun', get: p => (p.reseaux || []).map(x => RS.get(x.type)?.nom).filter(Boolean).join(', '), html: p => rsBadges(p) },
     { label: 'Adresse', hide: true, get: p => p.adresse, html: p => `<span class="note">${esc(p.adresse)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
-    { label: 'Croisées', num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
+    { label: 'Croisées', hide: true, num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
   ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
     actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
   renderBulk();

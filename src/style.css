@@ -349,5 +349,3 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 .rs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .rs a { font: 600 11px/1 Inter, sans-serif; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; color: var(--ink); }
 .rs a:hover { border-color: var(--acc); color: var(--acc); }
-#tp, #tc { overflow-x: auto; }
-#tp .dt-bar, #tc .dt-bar { position: sticky; left: 0; }
