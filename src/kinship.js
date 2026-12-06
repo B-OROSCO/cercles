@@ -35,12 +35,21 @@ export function buildFamily(D) {
   const genre = new Map(D.personnes.map(p => [p.id, p.genre || '']));
   const parents = new Map(), spouses = new Map(), gps = new Map();
   const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
+  // Ancêtres déclarés sans les générations intermédiaires : gps.get(enfant) = Map(ancêtre → nombre de générations).
+  const addFar = (child, anc, d) => { if (!gps.has(child)) gps.set(child, new Map()); const m = gps.get(child); if (!m.has(anc) || m.get(anc) > d) m.set(anc, d); };
   // Fratries : union-find, pour que des frères et sœurs sans parents connus partagent un parent « virtuel ».
   const up = new Map(); const find = x => { while (up.has(x) && up.get(x) !== x) x = up.get(x); return x; };
   for (const l of D.liens) {
     if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) continue;
     if (l.type === 'parent') add(parents, l.b, l.a);
-    else if (l.type === 'grandparent') add(gps, l.b, l.a);
+    else if (l.type === 'grandparent') addFar(l.b, l.a, 2);
+    else if (l.type === 'arrieregp') addFar(l.b, l.a, 3);
+    else if (l.type === 'famille' && l.libelle) {
+      // Libellés enregistrés à la main : « arrière-grand-mère », « arrière-arrière-petit-fils »…
+      const t = l.libelle.trim().toLowerCase(), up = t.match(/^((?:arrière-)*)grand-(père|mère|parent)$/), down = t.match(/^((?:arrière-)*)petit[e]?-(fils|fille|enfant)$/);
+      if (up) addFar(l.b, l.a, up[1].length / 8 + 2);
+      else if (down) addFar(l.a, l.b, down[1].length / 8 + 2);
+    }
     else if (l.type === 'conjoint') { add(spouses, l.a, l.b); add(spouses, l.b, l.a); }
     else if (l.type === 'fratrie') { const ra = find(l.a), rb = find(l.b); if (ra !== rb) up.set(ra, rb); if (!up.has(rb)) up.set(rb, rb); }
   }
@@ -51,22 +60,21 @@ export function buildFamily(D) {
   for (const [root, members] of groups) {
     const ps = new Set([...members].flatMap(m => [...(realParents.get(m) || [])]));
     if (!ps.size) ps.add('~' + root);
-    const gs = new Set([...members].flatMap(m => [...(gps.get(m) || [])]));
-    for (const m of members) { for (const p of ps) add(parents, m, p); for (const x of gs) add(gps, m, x); }
+    const gs = [...members].flatMap(m => [...(gps.get(m) || [])]);
+    for (const m of members) { for (const p of ps) add(parents, m, p); for (const [x, d] of gs) addFar(m, x, d); }
   }
   return { ids, genre, parents, realParents, spouses, gps };
 }
 
-/** Ancêtres de x avec leur distance en générations (1 = parent). */
+/** Ancêtres de x avec leur distance en générations (1 = parent), la plus courte connue. */
 function ancestors(K, x) {
-  const out = new Map([[x, 0]]); let front = [x];
-  for (let d = 1; front.length && d < 8; d++) {
-    const next = [];
-    for (const y of front) {
-      for (const p of K.parents.get(y) || []) if (!out.has(p)) { out.set(p, d); next.push(p); }
-      for (const p of K.gps.get(y) || []) if (!out.has(p)) { out.set(p, d + 1); next.push(p); }
-    }
-    front = next;
+  const out = new Map([[x, 0]]); const todo = [x];
+  while (todo.length) {
+    const y = todo.shift(), d = out.get(y);
+    if (d >= 12) continue;
+    const step = (p, n) => { if (!out.has(p) || out.get(p) > d + n) { out.set(p, d + n); todo.push(p); } };
+    for (const p of K.parents.get(y) || []) step(p, 1);
+    for (const [p, n] of K.gps.get(y) || []) step(p, n);
   }
   return out;
 }

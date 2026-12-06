@@ -6,6 +6,7 @@ import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, s
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
+import { kpis } from './kpi.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS } from './calendar.js';
 
@@ -343,7 +344,7 @@ function renderPeople() {
     { label: 'Personne', get: l => nm(l.a) },
     { label: 'Relation', get: l => roleOf(l, l.a), text: l => `${roleOf(l, l.a)} ${LT.get(l.type)?.nom || ''} ${l.libelle}`, html: l => `<span class="note">est</span> ${esc(roleOf(l, l.a))}${l.libelle ? `<div class="note">${esc(l.libelle)}</div>` : ''}` },
     { label: 'Personne', get: l => nm(l.b) },
-    { label: 'Famille', get: l => (['conjoint', 'parent', 'fratrie', 'grandparent', 'famille'].includes(l.type) ? 'oui' : 'non') },
+    { label: 'Famille', get: l => (['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille'].includes(l.type) ? 'oui' : 'non') },
   ], D.liens, { key: 'liens', empty: 'Aucun lien direct.', actions: l => `<button class="sm" data-act="el" data-id="${esc(l.id)}">Modifier</button> <button class="sm ghost" data-act="dl" data-id="${esc(l.id)}">Supprimer</button>` });
 }
 /* ---------- évènements : liste et calendriers ---------- */
@@ -446,8 +447,42 @@ function renderStats() {
   $('#sample').hidden = !D.exemple;
   $('#out').value = exportJSON();
 }
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
+function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }
 function commit() { save(); all(); }
+
+/* ---------- indicateurs ---------- */
+const nf = (n, d = 0) => (n == null ? '—' : n.toLocaleString('fr-FR', { maximumFractionDigits: d }));
+/** Barres horizontales : une seule série, la valeur écrite au bout de chaque barre. */
+function bars(title, rows, { unit = '', empty = 'Rien à afficher.', act = '' } = {}) {
+  const max = Math.max(1, ...rows.map(r => r.n));
+  return `<div class="box kbox"><h3>${title}</h3>${rows.length ? `<table class="kbars"><tbody>${rows.map(r => `<tr title="${esc(r.label)} : ${nf(r.n)}${unit}">
+    <th scope="row" style="padding-left:${(r.depth || 0) * 14}px">${r.couleur ? `<i class="dot" style="background:${col(r.couleur)}"></i>` : ''}${r.icon ? `<span aria-hidden="true">${r.icon}</span> ` : ''}${act && r.id ? `<button class="link" data-act="${act}" data-id="${esc(r.id)}">${esc(r.label)}</button>` : esc(r.label)}</th>
+    <td>${r.n ? `<span class="kbar" style="width:${(r.n / max) * 100}%"></span>` : ''}</td><td class="n">${nf(r.n)}</td></tr>`).join('')}</tbody></table>` : `<p class="note">${empty}</p>`}</div>`;
+}
+const tile = (v, label, sub = '') => `<div class="ktile"><b>${v}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+function renderKpi() {
+  const K = kpis(D), t = K.tuiles;
+  $('#kpi').innerHTML = `<div class="ktiles">
+    ${tile(nf(t.personnes), 'personnes', `${nf(t.femmes)} femmes · ${nf(t.hommes)} hommes${t.deces ? ` · ${plural(t.deces, 'personne décédée', 'personnes décédées')}` : ''}`)}
+    ${tile(nf(t.ageMoyen), 'ans d\'âge moyen', t.ageMedian != null ? `âge médian ${nf(t.ageMedian, 1)} ans (personnes en vie)` : 'aucune année de naissance connue')}
+    ${tile(nf(t.cercles), 'cercles', t.sousCercles ? `dont ${nf(t.sousCercles)} sous-cercles` : '')}
+    ${tile(nf(t.evenements), 'évènements', `${nf(t.cetteAnnee)} cette année · ${nf(t.aVenir)} dans les 30 jours`)}
+    ${tile(nf(t.partMoy, 1), 'participants par évènement', 'en moyenne')}
+    ${tile(nf(t.liens), 'liens directs', `dont ${nf(t.liensFamille)} familiaux`)}
+    ${tile(nf(t.pairesEv), 'paires de personnes', 'qui se sont croisées à un évènement')}
+    ${tile(nf(t.aVerifier), 'parentés déduites', t.aVerifier ? '<button class="link" data-act="review">à vérifier</button>' : 'toutes vérifiées')}
+    ${tile(nf(t.isoles), 'personnes isolées', 'sans évènement ni lien')}
+  </div>
+  <div class="kgrid">
+    ${bars('Personnes par cercle', K.parCercle, { empty: 'Aucun cercle.' })}
+    ${bars('Les plus connectées', K.connectes.map(x => ({ ...x, label: `${x.label}` })), { act: 'show', empty: 'Aucun évènement ni lien pour l\'instant.' })}
+    ${bars('Évènements par année', K.parAnnee, { empty: 'Aucun évènement daté.' })}
+    ${bars('Évènements par type', K.parType, { empty: 'Aucun évènement.' })}
+    ${bars('Âges (personnes en vie)', K.ages)}
+    ${bars('Fiches à compléter', K.aCompleter)}
+  </div>
+  <p class="note">Les sous-cercles comptent dans leur sur-cercle. « Les plus connectées » additionne évènements partagés et liens directs.</p>`;
+}
 
 /* ---------- fenêtres ---------- */
 const ov = $('#ov'), fm = $('#fm'); let onOk = null;
@@ -1044,8 +1079,8 @@ if (S.remote) {
 
 /* ---------- navigation ---------- */
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
-const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); }
+const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'indicateurs', 'cercles', 'donnees']; let view = '';
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); }
 addEventListener('hashchange', route);
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

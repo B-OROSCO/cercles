@@ -15,6 +15,7 @@ export const LINK_TYPES = [
   { id: 'parent', nom: 'Parent / enfant', sym: false, ab: 'parent de', ba: 'enfant de' },
   { id: 'fratrie', nom: 'Frère / sœur', sym: true, ab: 'frère ou sœur de' },
   { id: 'grandparent', nom: 'Grand-parent / petit-enfant', sym: false, ab: 'grand-parent de', ba: 'petit-enfant de' },
+  { id: 'arrieregp', nom: 'Arrière-grand-parent / arrière-petit-enfant', sym: false, ab: 'arrière-grand-parent de', ba: 'arrière-petit-enfant de' },
   { id: 'famille', nom: 'Autre famille', sym: true, ab: 'de la famille de' },
   { id: 'ami', nom: 'Amis', sym: true, ab: 'ami·e de' },
   { id: 'collegue', nom: 'Collègues', sym: true, ab: 'collègue de' },
@@ -27,6 +28,7 @@ export const LT = new Map(LINK_TYPES.map(t => [t.id, t]));
 export function guessType(libelle) {
   const s = String(libelle || '').toLowerCase();
   if (/conjoint|époux|épouse|epoux|epouse|mari|femme|couple|compagn|pacs/.test(s)) return 'conjoint';
+  if (/arri[eè]re/.test(s)) return 'arrieregp';
   if (/grand/.test(s)) return 'grandparent';
   if (/m[èe]re|p[èe]re|parent|fils|fille|enfant/.test(s)) return 'parent';
   if (/fr[èe]re|s(œ|oe)ur/.test(s)) return 'fratrie';

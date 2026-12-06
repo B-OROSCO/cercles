@@ -2,7 +2,7 @@
 import { buildFamily, relatives } from './kinship.js';
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'famille']);
+const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
 const has = (label, ...words) => words.some(w => label === w);
 
 /**
@@ -42,6 +42,8 @@ export function confirmLink(a, b, label) {
   if (has(label, 'fils', 'fille', 'enfant')) return { a, b, type: 'parent', libelle: '' };
   if (has(label, 'grand-père', 'grand-mère', 'grand-parent')) return { a: b, b: a, type: 'grandparent', libelle: '' };
   if (has(label, 'petit-fils', 'petite-fille', 'petit-enfant')) return { a, b, type: 'grandparent', libelle: '' };
+  if (has(label, 'arrière-grand-père', 'arrière-grand-mère', 'arrière-grand-parent')) return { a: b, b: a, type: 'arrieregp', libelle: '' };
+  if (has(label, 'arrière-petit-fils', 'arrière-petite-fille', 'arrière-petit-enfant')) return { a, b, type: 'arrieregp', libelle: '' };
   if (has(label, 'frère', 'sœur', 'frère ou sœur')) return { a, b, type: 'fratrie', libelle: '' };
   if (/^demi-/.test(label)) return { a, b, type: 'fratrie', libelle: label.split(' ou ')[0] };
   // Le reste (oncle, cousine, beau-frère…) : « b est <label> de a ».

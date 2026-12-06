@@ -4,8 +4,8 @@ import { LINK_TYPES, LT, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
 
-export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#ef8a3a', grandparent: '#b5487a', famille: '#c4891a', ami: '#1c9a85', collegue: '#3a6bd4', manager: '#6a4fc9', autre: '#8a90a0' };
-const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'famille']);
+export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#ef8a3a', grandparent: '#b5487a', arrieregp: '#8e3f87', famille: '#c4891a', ami: '#1c9a85', collegue: '#3a6bd4', manager: '#6a4fc9', autre: '#8a90a0' };
+const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
 
 /**
  * ctx : { getD, esc, avatar(p, size), pColor(p), initials(nom), onShow(id), onChange() (enregistre et redessine) }

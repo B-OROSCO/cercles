@@ -279,3 +279,23 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 #fm div.f button{min-height:44px}
 .drow select,.drow input{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 8px;font:15px Inter,sans-serif;width:100%;min-width:0}
 .dt-f select{width:100%;min-width:6em;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 6px;font-size:13px}
+
+/* ---------- indicateurs ---------- */
+.ktiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,42vw),1fr));gap:12px;margin-bottom:20px}
+.ktile{background:var(--panel);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.ktile b{font:600 30px/1.1 Sora,sans-serif;font-variant-numeric:tabular-nums}
+.ktile span{font-size:14px;font-weight:500}
+.ktile small{font-size:12.5px;color:var(--mute)}
+.kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin-bottom:12px}
+.kbox{margin:0}
+.kbars{width:100%;border-collapse:collapse}
+.kbars th{font-weight:400;text-align:left;font-size:14px;padding:5px 10px 5px 0;white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis}
+.kbars td{padding:5px 0}
+.kbars td:nth-child(2){width:60%}
+.kbars td.n{text-align:right;padding-left:10px;font-size:14px;font-variant-numeric:tabular-nums;color:var(--mute)}
+.kbar{display:block;height:12px;min-width:2px;border-radius:0 4px 4px 0;background:light-dark(#3a6bd4,#7da0f0)}
+.kbars tr:hover .kbar{background:light-dark(#2a55b4,#a5bff7)}
+.kbars tr:hover th,.kbars tr:hover td.n{color:var(--ink)}
+@media (max-width:420px){.kgrid{grid-template-columns:1fr}}
+.kbars th .dot{margin-right:6px}
+.kbars .link{font-weight:400;font-size:14px}
