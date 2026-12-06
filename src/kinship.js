@@ -33,7 +33,7 @@ const arriere = (n, base) => 'arrière-'.repeat(n) + base;
 export function impliedParents(D) {
   const ids = new Set(D.personnes.map(p => p.id)), rej = new Set(D.rejets || []);
   const pk = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const parents = new Map(), spouses = new Map();
+  const parents = new Map(), spouses = new Map(), direct = new Set(D.liens.map(l => pk(l.a, l.b)));
   const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
   for (const l of D.liens) {
     if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) continue;
@@ -44,7 +44,7 @@ export function impliedParents(D) {
   for (const [c, ps] of parents) {
     if (ps.size !== 1) continue;
     const [p] = ps;
-    const sp = [...(spouses.get(p) || [])].filter(s => s !== c && !rej.has(pk(s, c)));
+    const sp = [...(spouses.get(p) || [])].filter(s => s !== c && !rej.has(pk(s, c)) && !direct.has(pk(s, c))); // déjà une relation directe (beau-parent…) : pas de déduction
     if (sp.length === 1) out.push([sp[0], c]); // plusieurs conjoints connus : on ne devine pas
   }
   return out;

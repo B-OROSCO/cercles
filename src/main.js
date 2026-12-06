@@ -902,6 +902,8 @@ function importPreview(list, filename) {
     for (const r of rows) {
       const p = made.get(r.i); if (!p) continue;
       if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p) { if (!linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } for (const d of p.dates || []) if ((d.type === 'mariage' || d.type === 'pacs') && !d.avec) d.avec = o.id; linkMarriages(p); } }
+      // Beau-parent : « Autre famille » avec le libellé beau-père / belle-mère (empêche d'en faire un parent par défaut).
+      for (const n of r.c.beaux || []) { const o = find(n); if (o && o !== p && !D.liens.some(l => (l.a === p.id && l.b === o.id) || (l.a === o.id && l.b === p.id))) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'famille', libelle: o.genre === 'h' ? 'beau-père' : o.genre === 'f' ? 'belle-mère' : 'beau-parent' }); nLinks++; } }
       for (const n of r.c.parents || []) { const o = find(n); if (o && o !== p && !linked(o.id, p.id, 'parent')) { D.liens.push({ id: uid(), a: o.id, b: p.id, type: 'parent', libelle: '' }); nLinks++; } }
     }
     D.exemple = false;

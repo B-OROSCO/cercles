@@ -3,7 +3,7 @@
 import { normBirth, normGenre } from './model.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ conjoint: '', parents: [], nomNaissance: '', dates: [], deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ conjoint: '', parents: [], beaux: [], nomNaissance: '', dates: [], deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -42,6 +42,7 @@ const COLS = {
   nick: /^(nickname|surnom|pseudo|diminutif)$/,
   maiden: /^(maiden name|birth name|nom de jeune fille|nom de naissance)$/,
   conjoint: /^(conjoint|conjointe|epoux|epouse|spouse|partner|partenaire)$/,
+  beaux: /^(beaux parents|beau parent|beaux parent|beau pere|belle mere|beau pere et belle mere|step ?parents?|stepfather|stepmother)$/,
   parents: /^(parents?|pere et mere|parent 1|parent 2|pere|mere|father|mother)$/,
   middle: /^(middle name|additional name|deuxieme prenom|autre prenom)$/,
   last: /^(last name|family name|surname|nom de famille|lastname|nom)$/,
@@ -65,7 +66,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
-    for (const f of ['death', 'mariage', 'maiden', 'conjoint', 'parents', 'genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
+    for (const f of ['death', 'mariage', 'maiden', 'conjoint', 'beaux', 'parents', 'genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
       if (COLS[f].test(k) && !(f === 'adresse' && COLS.email.test(k))) { (m[f] ??= []).push(i); return; }
     }
   });
@@ -98,6 +99,7 @@ export function parseCSV(text) {
     // Liens à créer après l'import : noms complets d'autres personnes (du fichier ou déjà présentes).
     c.conjoint = pick(r, 'conjoint');
     c.parents = (m.parents || []).flatMap(i => (r[i] || '').split(/\s*(?:;|\+|\bet\b|&)\s*/)).map(x => x.trim()).filter(Boolean);
+    c.beaux = (m.beaux || []).flatMap(i => (r[i] || '').split(/\s*(?:;|\+|\bet\b|&)\s*/)).map(x => x.trim()).filter(Boolean);
     { const m2 = normBirth(pick(r, 'mariage')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; }
     c.adresse = [pick(r, 'adresse', ', '), pick(r, 'city')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
     c.note = pick(r, 'note', '\n');
