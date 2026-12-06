@@ -275,7 +275,7 @@ const GENRE = { h: 'Homme', f: 'Femme' };
 const SELP = new Set();
 const BULK = [
   ['cer+', 'Ajouter au cercle'], ['cer-', 'Retirer du cercle'], ['ev+', 'Ajouter à l\'évènement'], ['ev-', 'Retirer de l\'évènement'],
-  ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['del', 'Supprimer'],
+  ['cernew', 'Créer un cercle avec elles'], ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['del', 'Supprimer'],
 ];
 let bulkAct = 'cer+', bulkMsg = '';
 function renderBulk() {
@@ -284,10 +284,10 @@ function renderBulk() {
   el.hidden = !n && !bulkMsg;
   if (!n) { el.innerHTML = bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''; bulkMsg = ''; return; }
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
-  const targets = bulkAct.startsWith('cer') ? (T => T.order.map(c => [c.id, indent(T, c) + c.nom]))(CT()) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
+  const targets = bulkAct === 'cer+' || bulkAct === 'cer-' ? (T => T.order.map(c => [c.id, indent(T, c) + c.nom]))(CT()) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
   el.innerHTML = `<b>${plural(n, 'personne sélectionnée', 'personnes sélectionnées')}</b>
     <select id="bact" aria-label="Action">${BULK.map(([v, l]) => `<option value="${v}" ${v === bulkAct ? 'selected' : ''}>${l}</option>`).join('')}</select>
-    ${targets.length ? `<select id="btarget" aria-label="Cible">${targets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>` : bulkAct.startsWith('cer') || (bulkAct.startsWith('ev') && bulkAct !== 'evnew') ? '<span class="note">rien à choisir</span>' : ''}
+    ${targets.length ? `<select id="btarget" aria-label="Cible">${targets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>` : bulkAct === 'cer+' || bulkAct === 'cer-' || (bulkAct.startsWith('ev') && bulkAct !== 'evnew') ? '<span class="note">rien à choisir</span>' : ''}
     <button class="sm ${bulkAct === 'del' ? 'danger' : 'pri'}" id="bgo">Appliquer</button><button class="sm ghost" id="bnone">Tout désélectionner</button>
     ${bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''}`;
   bulkMsg = '';
@@ -302,6 +302,7 @@ function applyBulk() {
     SELP.clear(); bulkMsg = `${who} supprimée${n > 1 ? 's' : ''}.`; commit();
   });
   if (bulkAct === 'evnew') return formEvent(null, null, ids);
+  if (bulkAct === 'cernew') return formCircle(null, ids);
   if (t === undefined) return;
   const P = pById(), C = cById(), E = D.evenements.find(e => e.id === t);
   let k = 0;
@@ -692,7 +693,8 @@ function formEvent(e, date, preset) {
   renderFiles();
 }
 const PALETTE = ['#7b5cd6', '#c4891a', '#2f8fbf', '#b5487a', '#5c8a2e', '#d0632a', '#4b7f8c'];
-function formCircle(c) {
+/** `members` : personnes à placer dans le nouveau cercle (sélection du tableau). */
+function formCircle(c, members) {
   const isNew = !c; c = c || { id: uid(), nom: '', couleur: PALETTE[D.cercles.length % PALETTE.length], parent: '' };
   const T = CT(), mine = D.cercles.filter(x => !x._o || x._w);
   const below = T.desc(c.id), above = new Set(T.anc(c.id));
@@ -702,6 +704,7 @@ function formCircle(c) {
   modal(`<h3>${isNew ? 'Nouveau cercle' : 'Modifier le cercle'}</h3><div class="two"><label class="f">Nom<input name="nom" required value="${esc(c.nom)}"></label><label class="f">Couleur<input type="color" name="couleur" value="${col(c.couleur)}"></label></div>
     <label class="f">Fait partie du cercle<select name="parent"><option value="">— aucun (cercle principal) —</option>${parents.map(x => `<option value="${esc(x.id)}" ${x.id === T.parent(c.id) ? 'selected' : ''}>${indent(T, x)}${esc(x.nom)}</option>`).join('')}</select></label>
     ${kids.length ? `<fieldset><legend>Sous-cercles</legend><p class="note" style="margin:0 0 6px">Cochez les cercles à regrouper dans celui-ci, par exemple les branches d'une famille ou les équipes d'une entreprise. Leurs membres comptent aussi dans ce cercle.</p>${kids.map(x => `<label class="ck" style="margin-left:${T.depth(x.id) * 18}px"><input type="checkbox" name="kid" value="${esc(x.id)}" ${T.parent(x.id) === c.id ? 'checked' : ''}><i class="dot" style="background:${col(x.couleur)}"></i>${esc(x.nom)}</label>`).join('')}</fieldset>` : ''}
+    ${members?.length ? `<p class="note">${plural(members.length, 'personne sélectionnée sera ajoutée', 'personnes sélectionnées seront ajoutées')} à ce cercle.</p>` : ''}
     <p class="msg" id="err"></p>`,
   f => {
     const n = f.nom.value.trim(); if (!n) { $('#err').textContent = 'Le nom est obligatoire.'; return false; }
@@ -712,6 +715,11 @@ function formCircle(c) {
     for (const x of kids) {
       if (want.has(x.id)) x.parent = c.id;
       else if (T.parent(x.id) === c.id) x.parent = c.parent; // retiré : il remonte d'un cran
+    }
+    if (members?.length) {
+      const P = pById(); let k = 0;
+      for (const id of members) { const p = P.get(id); if (p && !p.cercles.includes(c.id)) { p.cercles.push(c.id); k++; } }
+      SELP.clear(); bulkMsg = `Cercle « ${c.nom} » créé avec ${plural(k, 'personne', 'personnes')}.`;
     }
     commit();
   });
