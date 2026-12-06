@@ -3,7 +3,7 @@
 import { normBirth, normGenre } from './model.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ dates: [], deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -45,6 +45,7 @@ const COLS = {
   email: /(e ?mail|courriel|adresse electronique)/,
   tel: /(phone|telephone|tel|mobile|portable|cellulaire|gsm)/,
   death: /(deces|death|deathdate|date of death)/,
+  mariage: /^(anniversary|wedding anniversary|wedding|date de mariage|mariage)$/,
   birth: /(birthday|date of birth|naissance|anniversaire|birth date)/,
   adresse: /(address|adresse|street|rue)/,
   city: /^(home city|city|ville|address 1 city|business city)$/,
@@ -90,6 +91,7 @@ export function parseCSV(text) {
     c.tel = firstOf(r, 'tel');
     c.naissance = normBirth(pick(r, 'birth'));
     c.deces = normBirth(pick(r, 'death'));
+    { const m2 = normBirth(pick(r, 'mariage')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; }
     c.adresse = [pick(r, 'adresse', ', '), pick(r, 'city')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
     c.note = pick(r, 'note', '\n');
     c.categories = (m.groups || []).flatMap(i => (r[i] || '').split(/\s*(?::::|;|,)\s*/)).map(s => s.replace(/^\*\s*/, '').trim())
@@ -154,6 +156,7 @@ export function parseVCard(text) {
       case 'NICKNAME': c.surnom = splitEsc(value, ',')[0].trim(); break;
       case 'EMAIL': if (!c.email || (isPref && !pref.email)) { c.email = unesc(value).trim(); pref.email = isPref; } break;
       case 'TEL': if (!c.tel || (isPref && !pref.tel)) { c.tel = unesc(value).replace(/^tel:/i, '').trim(); pref.tel = isPref; } break;
+      case 'ANNIVERSARY': case 'X-ANNIVERSARY': { const m2 = normBirth(value.replace(/T.*$/, '')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; break; }
       case 'DEATHDATE': c.deces = normBirth(value.replace(/T.*$/, '')); break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;
       case 'ADR': if (!c.adresse || isPref) { const [, ext, rue, ville, region, cp, pays] = splitEsc(value, ';'); c.adresse = [ext, rue, [cp, ville].filter(s => s && s.trim()).join(' '), region, pays].map(s => (s || '').replace(/\s*\n\s*/g, ', ').trim()).filter(Boolean).join(', '); } break;

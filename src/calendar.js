@@ -42,6 +42,29 @@ export function birthdaysIn(personnes, y) {
   return out;
 }
 
+/**
+ * Anniversaires de mariage et de PACS de l'année `y` : [{ date, id, d, ans, avec }].
+ * Un couple n'apparaît qu'une fois ; rien après un divorce ou un décès.
+ */
+export function unionsIn(personnes, y) {
+  const P = new Map(personnes.map(p => [p.id, p])), out = [], seen = new Set();
+  for (const p of personnes) for (const d of p.dates || []) {
+    if (d.type !== 'mariage' && d.type !== 'pacs') continue;
+    const o = d.avec && P.get(d.avec);
+    if (p.deces || o?.deces) continue;
+    if ((p.dates || []).some(x => x.type === 'divorce' && (!d.avec || x.avec === d.avec))) continue;
+    const key = d.type + ':' + [p.id, d.avec || p.id].sort().join('|');
+    if (seen.has(key)) continue; seen.add(key);
+    const known = !d.date.startsWith('--');
+    let [mm, dd] = (known ? d.date.slice(5) : d.date.slice(2)).split('-').map(Number);
+    if (mm === 2 && dd === 29 && !leap(y)) dd = 28;
+    const dy = known ? +d.date.slice(0, 4) : null;
+    if (dy && dy >= y) continue;
+    out.push({ date: iso(y, mm - 1, dd), id: p.id, d, ans: dy ? y - dy : null, avec: o ? o.id : '' });
+  }
+  return out;
+}
+
 /** Regroupe une liste d'objets { date } par jour. */
 export function byDay(items) {
   const m = new Map();

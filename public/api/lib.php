@@ -238,7 +238,16 @@ function cx_shared_view(int $me): array {
         $it->execute([$o]);
         $all = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => []];
         foreach ($it as $r) if (isset($all[$r['coll']])) $all[$r['coll']][$r['id']] = json_decode($r['data'], true);
+        // Un cercle partagé l'est avec tous ses sous-cercles (même droit, le plus fort l'emporte).
+        $kids = [];
+        foreach ($all['cercles'] as $id => $c) { $p = (string)($c['parent'] ?? ''); if ($p !== '' && $p !== (string)$id) $kids[$p][] = (string)$id; }
         $C = $v['cercles'];
+        $todo = array_keys($C);
+        while ($todo) {
+            $id = (string)array_pop($todo);
+            foreach ($kids[$id] ?? [] as $k) if (!isset($C[$k]) || (!$C[$k] && $C[$id])) { $C[$k] = $C[$id]; $todo[] = $k; }
+        }
+        $v['cercles'] = $C;
         $items = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => []];
         foreach ($all['cercles'] as $id => $c) if (isset($C[$id])) $items['cercles'][$id] = [$c, $C[$id]];
         foreach ($all['personnes'] as $id => $p) {

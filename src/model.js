@@ -170,14 +170,56 @@ export function normPerson(p) {
     email: S(p.email).trim(), tel: S(p.tel).trim(),
     naissance: normBirth(p.naissance), deces: normBirth(p.deces), adresse: S(p.adresse).trim(),
     genre: normGenre(p.genre),
+    dates: normDates(p.dates),
   };
 }
+
+/* ---------- autres dates d'une personne (le décès reste à part, dans « deces ») ---------- */
+export const DATE_TYPES = [
+  { id: 'mariage', nom: 'Mariage', icon: '💍', couple: true, fete: true },
+  { id: 'pacs', nom: 'PACS', icon: '🤝', couple: true, fete: true },
+  { id: 'fiancailles', nom: 'Fiançailles', icon: '💐', couple: true },
+  { id: 'divorce', nom: 'Divorce', icon: '📄', couple: true },
+  { id: 'bapteme', nom: 'Baptême', icon: '🕊️' },
+  { id: 'diplome', nom: 'Diplôme', icon: '🎓' },
+  { id: 'emmenagement', nom: 'Emménagement', icon: '🏠' },
+  { id: 'retraite', nom: 'Retraite', icon: '🌅' },
+  { id: 'autre', nom: 'Autre date', icon: '📌' },
+];
+export const DT = new Map(DATE_TYPES.map(t => [t.id, t]));
+export function normDates(a) {
+  return (Array.isArray(a) ? a : []).filter(d => d && DT.has(d.type) && normBirth(d.date))
+    .map(d => ({ id: S(d.id || uid()), type: d.type, date: normBirth(d.date), avec: DT.get(d.type).couple ? S(d.avec) : '', libelle: clean(d.libelle) }))
+    .sort((x, y) => (x.date.startsWith('--') ? '9' : x.date).localeCompare(y.date.startsWith('--') ? '9' : y.date));
+}
+/** Libellé d'une date : « Mariage », ou le libellé libre pour « Autre date ». */
+export const dateLabel = d => (d.type === 'autre' && d.libelle ? d.libelle : DT.get(d.type)?.nom || 'Date');
+
+/* ---------- cercles imbriqués : un cercle peut avoir un sur-cercle (parent) ---------- */
+/** Arbre des cercles : enfants, descendants, profondeur et ordre d'affichage (parents puis enfants). */
+export function circleTree(cercles) {
+  const by = new Map(cercles.map(c => [c.id, c]));
+  const parentOf = id => { const p = by.get(id)?.parent; return p && by.has(p) && p !== id ? p : ''; };
+  // Un parent qui créerait une boucle est ignoré.
+  const ok = new Map();
+  for (const c of cercles) { const seen = new Set([c.id]); let p = parentOf(c.id); while (p && !seen.has(p)) { seen.add(p); p = parentOf(p); } ok.set(c.id, p ? '' : parentOf(c.id)); }
+  const kids = new Map(cercles.map(c => [c.id, []]));
+  for (const c of cercles) { const p = ok.get(c.id); if (p) kids.get(p).push(c.id); }
+  const desc = id => { const out = new Set([id]); const st = [id]; while (st.length) for (const k of kids.get(st.pop()) || []) if (!out.has(k)) { out.add(k); st.push(k); } return out; };
+  const depth = new Map(), order = [];
+  const walk = (id, d) => { depth.set(id, d); order.push(by.get(id)); for (const k of kids.get(id)) walk(k, d + 1); };
+  for (const c of cercles) if (!ok.get(c.id)) walk(c.id, 0);
+  const anc = id => { const out = []; let p = ok.get(id); while (p) { out.push(p); p = ok.get(p); } return out; };
+  return { parent: id => ok.get(id) || '', kids: id => kids.get(id) || [], desc, anc, depth: id => depth.get(id) || 0, order };
+}
+/** La personne est-elle dans ce cercle, directement ou par un de ses sous-cercles ? */
+export const inCircle = (T, p, cid) => { const d = T.desc(cid); return p.cercles.some(c => d.has(c)); };
 
 export function norm(o) {
   if (!o || typeof o !== 'object') throw new Error('format');
   const A = x => (Array.isArray(x) ? x : []);
   return {
-    cercles: A(o.cercles).map(c => ({ id: S(c.id || uid()), nom: S(c.nom || 'Cercle'), couleur: col(c.couleur) })),
+    cercles: A(o.cercles).map(c => ({ id: S(c.id || uid()), nom: S(c.nom || 'Cercle'), couleur: col(c.couleur), parent: S(c.parent) })),
     personnes: A(o.personnes).map(normPerson),
     evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), type: ET.has(e.type) ? e.type : guessEventType(e.titre), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String), fichiers: A(e.fichiers).filter(f => f && f.id).map(f => ({ id: S(f.id), nom: S(f.nom || 'fichier'), type: S(f.type), taille: +f.taille || 0 })) })),
     liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),

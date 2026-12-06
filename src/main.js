@@ -1,5 +1,5 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, ageOf } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, ageOf } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
@@ -7,7 +7,7 @@ import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
-import { monthWeeks, birthdaysIn, byDay, JOURS } from './calendar.js';
+import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -45,6 +45,10 @@ const save = () => {
 const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false, type: '' };
 const pById = () => new Map(D.personnes.map(p => [p.id, p]));
 const cById = () => new Map(D.cercles.map(c => [c.id, c]));
+// Cercles imbriqués : ordre parents → enfants, avec retrait selon la profondeur.
+const CT = () => circleTree(D.cercles);
+const indent = (T, c) => '\u2003'.repeat(T.depth(c.id));
+const circleOptions = (selected = '', T = CT()) => T.order.map(c => `<option value="${esc(c.id)}" ${c.id === selected ? 'selected' : ''}>${indent(T, c)}${esc(c.nom)}</option>`).join('');
 const pColor = (p, C = cById()) => { const c = p.cercles.find(x => C.has(x)); return c ? col(C.get(c).couleur) : '#8a90a0'; };
 const initials = nom => nom.split(/[\s-]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const avatar = (p, size = 40, C) => `<span class="ava" style="--s:${size}px;--c:${pColor(p, C)}" aria-hidden="true">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(initials(p.nom))}</span>`;
@@ -188,6 +192,8 @@ function factsHTML(p) {
   const rows = [];
   const b = birthText(p.naissance, p.deces); if (b) rows.push(['Naissance', esc(b)]);
   if (p.deces) { const a = ageOf(p); rows.push(['Décès', esc(`${dayText(p.deces)}${a != null ? ` (à ${a} ans)` : ''}`)]); }
+  const Pm = pById();
+  for (const d of p.dates || []) { const o = d.avec && Pm.get(d.avec); rows.push([esc(dateLabel(d)), `${esc(dayText(d.date))}${o ? ` · avec <button class="link" data-act="show" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : ''}`]); }
   if (p.email) rows.push(['E-mail', `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`]);
   if (p.tel) rows.push(['Téléphone', `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}">${esc(p.tel)}</a>`]);
   if (p.adresse) rows.push(['Adresse', esc(p.adresse)]);
@@ -237,7 +243,7 @@ function panel() {
 function filters() {
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
   $('#filters').innerHTML = `<div class="btns" style="margin:0 0 14px"><button class="sm" data-act="freset">Réinitialiser les filtres</button></div>
-  <div class="box"><h3>Cercles</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button></div>${D.cercles.map(c => `<label class="ck"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join('')}
+  <div class="box"><h3>Cercles</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button></div>${(T => T.order.map(c => `<label class="ck" style="margin-left:${T.depth(c.id) * 18}px"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join(''))(CT())}
     <label class="ck"><input type="checkbox" data-f="cer" value="_" ${F.cer.has('_') ? 'checked' : ''}><i class="dot" style="background:#8a90a0"></i>Sans cercle</label></div>
   <div class="box"><h3>Affichage</h3>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="p" ${F.mode === 'p' ? 'checked' : ''}>Personnes reliées entre elles</label>
@@ -252,7 +258,8 @@ function filters() {
 }
 $('#filters').addEventListener('input', e => {
   const t = e.target, f = t.dataset.f; if (!f) return;
-  if (f === 'cer') t.checked ? F.cer.add(t.value) : F.cer.delete(t.value);
+  // Cocher ou décocher un sur-cercle fait de même pour tous ses sous-cercles.
+  if (f === 'cer') { const ids = t.value === '_' ? ['_'] : [...CT().desc(t.value)]; for (const id of ids) t.checked ? F.cer.add(id) : F.cer.delete(id); if (ids.length > 1) { filters(); drawGraph(); return; } }
   else if (f === 'ev') { if (!F.ev) F.ev = new Set(D.evenements.map(x => x.id)); t.checked ? F.ev.add(t.value) : F.ev.delete(t.value); }
   else if (f === 'mode') F.mode = t.value;
   else if (f === 'minW') { F.minW = +t.value; $('#mwv').textContent = t.value; }
@@ -276,7 +283,7 @@ function renderBulk() {
   el.hidden = !n && !bulkMsg;
   if (!n) { el.innerHTML = bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''; bulkMsg = ''; return; }
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
-  const targets = bulkAct.startsWith('cer') ? D.cercles.map(c => [c.id, c.nom]) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
+  const targets = bulkAct.startsWith('cer') ? (T => T.order.map(c => [c.id, indent(T, c) + c.nom]))(CT()) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
   el.innerHTML = `<b>${plural(n, 'personne sélectionnée', 'personnes sélectionnées')}</b>
     <select id="bact" aria-label="Action">${BULK.map(([v, l]) => `<option value="${v}" ${v === bulkAct ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${targets.length ? `<select id="btarget" aria-label="Cible">${targets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>` : bulkAct.startsWith('cer') || (bulkAct.startsWith('ev') && bulkAct !== 'evnew') ? '<span class="note">rien à choisir</span>' : ''}
@@ -322,12 +329,12 @@ function renderPeople() {
     { label: 'Surnom', get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
-    { label: 'Décès', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') },
+    ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
     { label: 'Âge', num: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
     { label: 'Contact', get: p => [p.email, p.tel].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && esc(p.tel)].filter(Boolean).join('<br>')}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
-  ], rows, { key: 'personnes', sort: { i: 0, dir: 1 }, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
+  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
     actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
   renderBulk();
   const P = pById();
@@ -376,7 +383,8 @@ function calItems(y) {
   const evs = eventsShown().filter(e => e.date.startsWith(y + '-')).sort((a, b) => a.titre.localeCompare(b.titre, 'fr'))
     .map(e => ({ date: e.date, k: 'e', id: e.id, label: e.titre, icon: evIcon(e), color: C.has(e.cercle) ? col(C.get(e.cercle).couleur) : '#8a90a0' }));
   const bd = EV.bday && (!EV.type || EV.type === 'anniversaire') ? birthdaysIn(D.personnes, y).map(b => { const p = P.get(b.id); return { date: b.date, k: 'b', id: b.id, label: `${p.nom}${b.age != null ? ` (${b.age} ans)` : ''}`, icon: '🎈', color: pColor(p, C) }; }) : [];
-  return byDay([...evs, ...bd]);
+  const un = EV.bday && (!EV.type || EV.type === 'anniversaire' || EV.type === 'mariage') ? unionsIn(D.personnes, y).map(u => { const p = P.get(u.id), o = P.get(u.avec); return { date: u.date, k: 'b', id: u.id, label: `${o ? `${p.nom.split(' ')[0]} et ${o.nom.split(' ')[0]}` : p.nom}${u.ans != null ? ` (${u.ans} ans de ${u.d.type === 'pacs' ? 'PACS' : 'mariage'})` : ''}`, icon: DT.get(u.d.type).icon, color: pColor(p, C) }; }) : [];
+  return byDay([...evs, ...bd, ...un]);
 }
 const calItem = x => `<button class="cal-it ${x.k === 'b' ? 'bd' : ''}" style="--c:${x.color}" data-act="${x.k === 'e' ? 'oe' : 'show'}" data-id="${esc(x.id)}" title="${esc(x.label)}"><span aria-hidden="true">${x.icon}</span> ${esc(x.label)}</button>`;
 function renderCal() {
@@ -417,12 +425,16 @@ function openEvent(id) {
   hydrateFiles(fm);
 }
 function renderCircles() {
+  const T = CT(), C = cById();
+  // Les comptes incluent les sous-cercles : un sur-cercle réunit tous leurs membres.
   dataTable($('#tc'), [
-    { label: 'Cercle', get: c => c.nom, html: c => `<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span>` },
-    { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => p.cercles.includes(c.id)).length },
-    { label: 'Évènements', num: true, cls: 'n', get: c => D.evenements.filter(e => e.cercle === c.id).length },
+    { label: 'Cercle', get: c => c.nom, html: c => `<span style="display:inline-block;margin-left:${T.depth(c.id) * 24}px">${T.depth(c.id) ? '<span class="note" aria-hidden="true">└ </span>' : ''}<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></span>` },
+    { label: 'Sur-cercle', get: c => C.get(T.parent(c.id))?.nom || '', html: c => { const p = C.get(T.parent(c.id)); return p ? `<span class="note">${esc(p.nom)}</span>` : ''; } },
+    { label: 'Sous-cercles', num: true, cls: 'n', get: c => T.desc(c.id).size - 1 },
+    { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => inCircle(T, p, c.id)).length },
+    { label: 'Évènements', num: true, cls: 'n', get: c => { const d = T.desc(c.id); return D.evenements.filter(e => d.has(e.cercle)).length; } },
     ...(S.remote ? [{ label: 'Partage', get: c => shareText(c), html: c => shareHTML(c) }] : []),
-  ], D.cercles, { key: 'cercles', empty: 'Aucun cercle.', actions: c => c._o
+  ], T.order, { key: 'cercles2', empty: 'Aucun cercle.', actions: c => c._o
     ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
     : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>` });
 }
@@ -453,7 +465,7 @@ ov.addEventListener('click', e => { if (e.target === ov) closeM(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) closeM(); });
 const ask = (msg, fn) => modal(`<h3>Confirmer</h3><p>${msg}</p>`, () => { fn(); }, 'Supprimer');
 function alertBox(msg) { modal(`<h3>Attention</h3><p>${esc(msg)}</p>`, null); }
-const circleBoxes = sel => D.cercles.map(c => `<label class="ck"><input type="checkbox" name="c" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join('') || '<p class="note">Créez d\'abord un cercle.</p>';
+const circleBoxes = sel => (T => T.order.map(c => `<label class="ck" style="margin-left:${T.depth(c.id) * 18}px"><input type="checkbox" name="c" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join(''))(CT()) || '<p class="note">Créez d\'abord un cercle.</p>';
 const checked = name => [...fm.querySelectorAll(`[name=${name}]:checked`)].map(x => x.value);
 
 /* ---------- photos ---------- */
@@ -485,19 +497,46 @@ function formPerson(p) {
     <div class="two"><label class="f">Surnom<input name="surnom" value="${esc(p.surnom)}" autocomplete="off" placeholder="facultatif"></label><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
-    <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><label class="f">Date de décès<input name="deces" value="${esc(birthField(p.deces))}" placeholder="facultatif" inputmode="numeric"></label></div>
+    <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><button type="button" class="sm" id="dadd">+ Ajouter une date</button></div></div>
+    <div id="dlist" class="dlist"></div>
     <label class="f">Adresse<input name="adresse" value="${esc(p.adresse)}"></label>
     <label class="f">Note<textarea name="note" rows="2">${esc(p.note)}</textarea></label><p class="msg" id="err"></p>`,
   f => {
     const names = { prenoms: f.prenoms.value, nomFamille: f.nomFamille.value, surnom: f.surnom.value };
     if (!Object.values(names).some(v => v.trim())) { $('#err').textContent = 'Indiquez au moins un nom, un prénom ou un surnom.'; return false; }
-    const nb = f.naissance.value.trim(), b = normBirth(nb), nd = f.deces.value.trim(), dd = normBirth(nd);
-    if (nd && !dd) { $('#err').textContent = 'Date de décès non reconnue : écrivez par exemple 02/04/2020.'; return false; }
+    const nb = f.naissance.value.trim(), b = normBirth(nb);
+    const rows = [...fm.querySelectorAll('#dlist .drow')].map(r => ({ id: r.dataset.id, type: r.querySelector('[data-k=type]').value, raw: r.querySelector('[data-k=date]').value.trim(), avec: r.querySelector('[data-k=avec]')?.value || '', libelle: r.querySelector('[data-k=lib]')?.value || '' }));
+    const bad = rows.find(r => r.raw && !normBirth(r.raw));
+    if (bad) { $('#err').textContent = `Date non reconnue (${bad.type === 'deces' ? 'décès' : dateLabel(bad)}) : écrivez par exemple 02/04/2020, ou 02/04 si l'année est inconnue.`; return false; }
+    if (rows.filter(r => r.type === 'deces' && r.raw).length > 1) { $('#err').textContent = 'Une seule date de décès, s\'il vous plaît.'; return false; }
+    const dd = normBirth(rows.find(r => r.type === 'deces')?.raw || '');
+    const dates = normDates(rows.filter(r => r.type !== 'deces').map(r => ({ ...r, date: r.raw })));
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
-    Object.assign(p, normPerson({ ...names, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
+    Object.assign(p, normPerson({ ...names, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
     if (isNew) D.personnes.push(p); commit();
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
+  // Autres dates : décès, mariage, PACS… (une ligne par date)
+  const others = D.personnes.filter(x => x.id !== p.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  const conjoint = D.liens.find(l => l.type === 'conjoint' && (l.a === p.id || l.b === p.id));
+  const typeOpts = t => `<option value="deces" ${t === 'deces' ? 'selected' : ''}>✝️ Décès</option>${DATE_TYPES.map(x => `<option value="${x.id}" ${x.id === t ? 'selected' : ''}>${x.icon} ${x.nom}</option>`).join('')}`;
+  const extra = d => (DT.get(d.type)?.couple
+    ? `<select data-k="avec" aria-label="Avec"><option value="">avec…</option>${others.map(o => `<option value="${esc(o.id)}" ${o.id === d.avec ? 'selected' : ''}>${esc(o.nom)}</option>`).join('')}</select>`
+    : d.type === 'autre' ? `<input data-k="lib" value="${esc(d.libelle || '')}" placeholder="Intitulé (ex. Arrivée en France)" aria-label="Intitulé">` : '');
+  const rowHTML = d => `<div class="drow" data-id="${esc(d.id || uid())}"><select data-k="type" aria-label="Type de date">${typeOpts(d.type)}</select><input data-k="date" value="${esc(birthField(d.date))}" placeholder="JJ/MM/AAAA" inputmode="numeric" aria-label="Date"><span class="dx">${extra(d)}</span><button type="button" class="sm ghost" data-drm aria-label="Retirer cette date">✕</button></div>`;
+  const dlist = fm.querySelector('#dlist');
+  dlist.innerHTML = [...(p.deces ? [{ type: 'deces', date: p.deces }] : []), ...(p.dates || [])].map(rowHTML).join('');
+  fm.querySelector('#dadd').addEventListener('click', () => {
+    const avec = conjoint ? (conjoint.a === p.id ? conjoint.b : conjoint.a) : '';
+    dlist.insertAdjacentHTML('beforeend', rowHTML({ type: 'mariage', date: '', avec }));
+    dlist.lastElementChild.querySelector('[data-k=type]').focus();
+  });
+  dlist.addEventListener('click', ev => { const b = ev.target.closest('[data-drm]'); if (b) b.closest('.drow').remove(); });
+  dlist.addEventListener('change', ev => {
+    const t = ev.target; if (t.dataset.k !== 'type') return;
+    const r = t.closest('.drow'), avec = r.querySelector('[data-k=avec]')?.value || (conjoint ? (conjoint.a === p.id ? conjoint.b : conjoint.a) : '');
+    r.querySelector('.dx').innerHTML = extra({ type: t.value, avec });
+  });
   preview();
   for (const n of ['prenoms', 'nomFamille', 'surnom']) fm.elements[n].addEventListener('input', preview);
   fm.querySelector('#prm').addEventListener('click', () => { photo = ''; preview(); });
@@ -512,7 +551,7 @@ const cmpFr = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
 
 function formEvent(e, date, preset) {
   const isNew = !e; e = e || { id: uid(), titre: '', type: '', date: date || today(), lieu: '', cercle: '', participants: preset ? [...preset] : [], fichiers: [] };
-  const C = cById();
+  const C = cById(), T = CT();
   const chosen = new Set(e.participants);
   // Pièces jointes : on n'écrit dans IndexedDB qu'à l'enregistrement.
   const files = e.fichiers.map(f => ({ ...f })), added = new Map(), removed = new Set();
@@ -520,15 +559,15 @@ function formEvent(e, date, preset) {
   if (!e.type) e.type = guessEventType(e.titre);
   modal(`<h3>${isNew ? 'Nouvel évènement' : 'Modifier l\'évènement'}</h3><div class="two"><label class="f">Titre<input name="titre" required value="${esc(e.titre)}"></label><label class="f">Type<select name="type">${typeOptions(e.type)}</select></label></div>
     <div class="two"><label class="f">Date<input type="date" name="date" value="${esc(e.date)}"></label><label class="f">Lieu<input name="lieu" value="${esc(e.lieu)}"></label></div>
-    <label class="f">Cercle principal<select name="cercle"><option value="">Mixte / aucun</option>${D.cercles.map(c => `<option value="${esc(c.id)}" ${c.id === e.cercle ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select></label>
+    <label class="f">Cercle principal<select name="cercle"><option value="">Mixte / aucun</option>${circleOptions(e.cercle)}</select></label>
     <fieldset><legend>Participants (<span id="pc"></span>)</legend>
       <div class="pick-tools">
         <input id="ps" type="search" placeholder="Rechercher par prénom ou nom…" aria-label="Rechercher une personne" autocomplete="off">
         <label>Trier par <select id="ptri"><option value="prenom">prénom</option><option value="famille">nom</option></select></label>
-        <label>Cercle <select id="pcer"><option value="">tous</option>${D.cercles.map(c => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}<option value="_">sans cercle</option></select></label>
+        <label>Cercle <select id="pcer"><option value="">tous</option>${circleOptions()}<option value="_">sans cercle</option></select></label>
         <label>Afficher <select id="pvue"><option value="tous">tout le monde</option><option value="oui">les participants</option><option value="non">les non-participants</option></select></label>
       </div>
-      <div class="chips" style="margin:8px 0">${D.cercles.map(c => `<button type="button" class="sm" data-addc="${esc(c.id)}">+ ${esc(c.nom)}</button>`).join('')}<button type="button" class="sm" id="pvis">Cocher la liste affichée</button><button type="button" class="sm ghost" id="pnone">Tout décocher</button></div>
+      <div class="chips" style="margin:8px 0">${T.order.map(c => `<button type="button" class="sm" data-addc="${esc(c.id)}">+ ${esc(c.nom)}</button>`).join('')}<button type="button" class="sm" id="pvis">Cocher la liste affichée</button><button type="button" class="sm ghost" id="pnone">Tout décocher</button></div>
       <div class="plist" id="plist"></div></fieldset>
     <fieldset><legend>Images et documents (<span id="fc"></span>)</legend>
       <div id="flist" class="flist"></div>
@@ -556,7 +595,7 @@ function formEvent(e, date, preset) {
     const q = fold(st.q.trim());
     const key = p => { const n = splitName(p); return st.tri === 'prenom' ? n.prenom + ' ' + n.famille : n.famille + ' ' + n.prenom; };
     const rows = D.personnes.filter(p => (!q || fold(searchText(p)).includes(q))
-      && (!st.cer || (st.cer === '_' ? !p.cercles.some(c => C.has(c)) : p.cercles.includes(st.cer)))
+      && (!st.cer || (st.cer === '_' ? !p.cercles.some(c => C.has(c)) : inCircle(T, p, st.cer)))
       && (st.vue === 'tous' || (st.vue === 'oui') === chosen.has(p.id)))
       .sort((a, b) => cmpFr(key(a), key(b)));
     plist.innerHTML = rows.map(p => { const n = splitName(p); const label = (st.tri === 'famille' ? `<b>${esc(n.famille.toUpperCase())}</b> ${esc(n.prenom)}` : `${esc(n.prenom)} <b>${esc(n.famille)}</b>`) + (p.surnom ? ` <span class="note">« ${esc(p.surnom)} »</span>` : '');
@@ -572,7 +611,7 @@ function formEvent(e, date, preset) {
   fm.querySelector('#pvue').addEventListener('change', ev => { st.vue = ev.target.value; renderList(); });
   fm.querySelector('#pvis').addEventListener('click', () => { for (const x of plist.querySelectorAll('input')) chosen.add(x.value); renderList(); });
   fm.querySelector('#pnone').addEventListener('click', () => { chosen.clear(); renderList(); });
-  for (const b of fm.querySelectorAll('[data-addc]')) b.addEventListener('click', () => { for (const p of D.personnes) if (p.cercles.includes(b.dataset.addc)) chosen.add(p.id); renderList(); });
+  for (const b of fm.querySelectorAll('[data-addc]')) b.addEventListener('click', () => { for (const p of D.personnes) if (inCircle(T, p, b.dataset.addc)) chosen.add(p.id); renderList(); });
   renderList();
 
   const flist = fm.querySelector('#flist');
@@ -604,9 +643,28 @@ function formEvent(e, date, preset) {
 }
 const PALETTE = ['#7b5cd6', '#c4891a', '#2f8fbf', '#b5487a', '#5c8a2e', '#d0632a', '#4b7f8c'];
 function formCircle(c) {
-  const isNew = !c; c = c || { id: uid(), nom: '', couleur: PALETTE[D.cercles.length % PALETTE.length] };
-  modal(`<h3>${isNew ? 'Nouveau cercle' : 'Modifier le cercle'}</h3><div class="two"><label class="f">Nom<input name="nom" required value="${esc(c.nom)}"></label><label class="f">Couleur<input type="color" name="couleur" value="${col(c.couleur)}"></label></div><p class="msg" id="err"></p>`,
-  f => { const n = f.nom.value.trim(); if (!n) { $('#err').textContent = 'Le nom est obligatoire.'; return false; } c.nom = n; c.couleur = col(f.couleur.value); if (isNew) { D.cercles.push(c); F.cer.add(c.id); } commit(); });
+  const isNew = !c; c = c || { id: uid(), nom: '', couleur: PALETTE[D.cercles.length % PALETTE.length], parent: '' };
+  const T = CT(), mine = D.cercles.filter(x => !x._o || x._w);
+  const below = T.desc(c.id), above = new Set(T.anc(c.id));
+  // Sur-cercle possible : ni lui-même ni un de ses sous-cercles. Sous-cercles possibles : ni lui-même ni un de ses sur-cercles.
+  const parents = T.order.filter(x => !below.has(x.id) && (x._o || 0) === (c._o || 0));
+  const kids = T.order.filter(x => x.id !== c.id && !above.has(x.id) && mine.includes(x) && (x._o || 0) === (c._o || 0));
+  modal(`<h3>${isNew ? 'Nouveau cercle' : 'Modifier le cercle'}</h3><div class="two"><label class="f">Nom<input name="nom" required value="${esc(c.nom)}"></label><label class="f">Couleur<input type="color" name="couleur" value="${col(c.couleur)}"></label></div>
+    <label class="f">Fait partie du cercle<select name="parent"><option value="">— aucun (cercle principal) —</option>${parents.map(x => `<option value="${esc(x.id)}" ${x.id === T.parent(c.id) ? 'selected' : ''}>${indent(T, x)}${esc(x.nom)}</option>`).join('')}</select></label>
+    ${kids.length ? `<fieldset><legend>Sous-cercles</legend><p class="note" style="margin:0 0 6px">Cochez les cercles à regrouper dans celui-ci, par exemple les branches d'une famille ou les équipes d'une entreprise. Leurs membres comptent aussi dans ce cercle.</p>${kids.map(x => `<label class="ck" style="margin-left:${T.depth(x.id) * 18}px"><input type="checkbox" name="kid" value="${esc(x.id)}" ${T.parent(x.id) === c.id ? 'checked' : ''}><i class="dot" style="background:${col(x.couleur)}"></i>${esc(x.nom)}</label>`).join('')}</fieldset>` : ''}
+    <p class="msg" id="err"></p>`,
+  f => {
+    const n = f.nom.value.trim(); if (!n) { $('#err').textContent = 'Le nom est obligatoire.'; return false; }
+    const want = new Set(checked('kid'));
+    if (want.has(f.parent.value)) { $('#err').textContent = 'Un cercle ne peut pas être à la fois le sur-cercle et un sous-cercle de celui-ci.'; return false; }
+    c.nom = n; c.couleur = col(f.couleur.value); c.parent = f.parent.value;
+    if (isNew) { D.cercles.push(c); F.cer.add(c.id); }
+    for (const x of kids) {
+      if (want.has(x.id)) x.parent = c.id;
+      else if (T.parent(x.id) === c.id) x.parent = c.parent; // retiré : il remonte d'un cran
+    }
+    commit();
+  });
 }
 /** `l` : lien à modifier ; `withId` : personne pré-remplie pour un nouveau lien. */
 function formLink(l, withId, prefill) {
@@ -657,7 +715,7 @@ function importPreview(list, filename) {
   const nDup = rows.filter(r => r.dup).length;
   modal(`<h3>Importer ${plural(list.length, 'contact', 'contacts')}</h3>
     <p class="note" style="margin:-6px 0 12px">${esc(filename)}${nDup ? ` · ${plural(nDup, 'personne existe', 'personnes existent')} déjà : leurs fiches seront complétées sans rien écraser.` : ''}</p>
-    <div class="two"><label class="f">Ajouter tous les contacts au cercle<select name="cer"><option value="">Aucun</option>${D.cercles.map(c => `<option value="${esc(c.id)}">${esc(c.nom)}</option>`).join('')}</select></label>
+    <div class="two"><label class="f">Ajouter tous les contacts au cercle<select name="cer"><option value="">Aucun</option>${circleOptions()}</select></label>
     <div>${cats.length ? `<p class="note" style="margin:0 0 6px">Groupes du fichier : ${cats.map(esc).join(', ')}</p>${known.length ? `<p class="note" style="margin:0 0 6px">Rattachés automatiquement aux cercles du même nom : ${known.map(esc).join(', ')}.</p>` : ''}${unknown.length ? `<label class="ck" style="font-size:14px"><input type="checkbox" name="mkc">Créer les cercles manquants (${unknown.map(esc).join(', ')})</label>` : ''}` : ''}</div></div>
     <div class="btns" style="margin:0 0 8px"><button type="button" class="sm" data-all="1">Tout cocher</button><button type="button" class="sm" data-all="0">Tout décocher</button></div>
     <div class="preview"><table><thead><tr><th></th><th>Nom</th><th>Contact</th><th>Naissance</th><th>Groupes</th><th>Action</th></tr></thead><tbody>
@@ -683,6 +741,7 @@ function importPreview(list, filename) {
       if (act === 'merge') {
         const p = r.dup;
         for (const k of ['surnom', 'genre', 'email', 'tel', 'naissance', 'deces', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' || k === 'deces' ? normBirth(c[k]) : c[k];
+        for (const d of c.dates || []) if (!(p.dates || []).some(x => x.type === d.type)) p.dates = normDates([...(p.dates || []), d]);
         if (!p.photo && photo) p.photo = photo;
         if (c.note && !p.note.includes(c.note)) p.note = [p.note, c.note].filter(Boolean).join('\n');
         p.cercles = [...new Set([...p.cercles, ...cer])];
@@ -711,7 +770,7 @@ document.addEventListener('click', e => {
     ec: () => { const c = D.cercles.find(x => x.id === id); c && formCircle(c); }, el: () => { const l = D.liens.find(x => x.id === id); l && formLink(l); },
     dp: () => ask(`Supprimer <b>${esc(P()?.nom)}</b> ? Cette personne sera retirée de tous les évènements et liens.`, () => { D.personnes = D.personnes.filter(x => x.id !== id); D.evenements.forEach(x => { x.participants = x.participants.filter(y => y !== id); }); D.liens = D.liens.filter(x => x.a !== id && x.b !== id); commit(); }),
     de: () => ask(`Supprimer l'évènement <b>${esc(E()?.titre)}</b> ?`, () => { const ids = E()?.fichiers.map(f => f.id) || []; D.evenements = D.evenements.filter(x => x.id !== id); F.ev?.delete(id); commit(); deleteFiles(ids).catch(() => {}); ids.forEach(forgetURL); }),
-    dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.`, () => { D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
+    dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.${CT().kids(id).length ? ' Ses sous-cercles remontent d\'un niveau.' : ''}`, () => { const up = CT().parent(id); for (const x of D.cercles) if (x.parent === id) x.parent = up; D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
     dl: () => ask((() => { const l = D.liens.find(x => x.id === id), Pm = pById(); return l ? `Supprimer la relation <b>${esc(Pm.get(l.a)?.nom)} est ${esc(roleOf(l, l.a))} ${esc(Pm.get(l.b)?.nom)}</b> ?` : 'Supprimer cette relation ?'; })(), () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
@@ -787,7 +846,7 @@ async function openShare(cid) {
     const l = SH.donnes.filter(d => d.cercle === cid), has = new Set(l.map(d => d.user));
     const free = users.filter(u => !has.has(u.id));
     return `<h3>Partager « ${esc(c.nom)} »</h3>
-      <p class="note">Les utilisateurs avec qui vous partagez ce cercle voient ses membres, ses évènements (avec leurs images et documents) et les liens entre ses membres. Avec le droit de modification, elles peuvent aussi les modifier et en ajouter.</p>
+      <p class="note">Les utilisateurs avec qui vous partagez ce cercle (et ses sous-cercles) voient ses membres, ses évènements (avec leurs images et documents) et les liens entre ses membres. Avec le droit de modification, elles peuvent aussi les modifier et en ajouter.</p>
       <ul class="list" id="shl">${l.map(d => `<li><b>${esc(d.email)}</b><span style="display:flex;gap:8px;align-items:center"><select data-shd="${d.user}" aria-label="Droit de ${esc(d.email)}"><option value="lire" ${d.droit === 'lire' ? 'selected' : ''}>lecture</option><option value="modifier" ${d.droit === 'modifier' ? 'selected' : ''}>modification</option></select><button type="button" class="sm ghost danger" data-shx="${d.user}">Retirer</button></span></li>`).join('') || '<li class="note">Ce cercle n\'est partagé avec personne.</li>'}</ul>
       ${free.length ? `<fieldset><legend>Ajouter</legend><div class="two"><label class="f">Utilisateur<select id="shu">${free.map(u => `<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select></label><label class="f">Droit<select id="shr"><option value="lire">lecture</option><option value="modifier">modification</option></select></label></div><button type="button" class="pri sm" id="sha">Partager</button></fieldset>`
         : `<p class="note">${users.length ? 'Tous les utilisateurs ont déjà accès à ce cercle.' : 'Il n\'y a pas encore d\'autre utilisateur.' + (S.user.role === 'admin' ? ' Créez-en depuis la fiche d\'une personne (bouton « Créer un compte »).' : '')}</p>`}

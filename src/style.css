@@ -267,3 +267,14 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 #banner .bn p{margin:0;max-width:80ch}
 #banner .bn div{display:flex;gap:8px;flex-wrap:wrap}
 .moi{font-size:12px;font-weight:600;background:var(--acc);color:#fff;border-radius:99px;padding:2px 8px;vertical-align:middle}
+
+/* autres dates d'une personne */
+.dlist{display:grid;gap:8px;margin:-4px 0 12px}
+.dlist:empty{display:none}
+.drow{display:grid;grid-template-columns:minmax(130px,1fr) 130px minmax(140px,1.3fr) auto;gap:8px;align-items:center}
+.drow .dx:empty{display:none}
+.drow:has(.dx:empty){grid-template-columns:minmax(130px,1fr) 130px auto}
+@media (max-width:560px){.drow,.drow:has(.dx:empty){grid-template-columns:1fr 1fr}.drow [data-drm]{justify-self:end}}
+#fm div.f{font-size:14px;font-weight:500;margin-bottom:12px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+#fm div.f button{min-height:44px}
+.drow select,.drow input{min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:6px 8px;font:15px Inter,sans-serif;width:100%;min-width:0}
