@@ -557,18 +557,18 @@ const pLine = (p, Pm) => {
 const richness = p => ['naissance', 'deces', 'email', 'tel', 'adresse', 'photo', 'note', 'nomNaissance'].filter(k => p[k]).length + p.cercles.length + D.liens.filter(l => l.a === p.id || l.b === p.id).length;
 function openDup() {
   const Pm = pById(), list = duplicates(D);
-  modal(`<h3>Doublons possibles</h3>
+  modal(`<h3 class="qh">Doublons possibles<button type="button" class="sm ghost qref" data-q="ref" title="Relancer la vérification">↻ Actualiser</button></h3>
     <p class="note" style="margin:-6px 0 12px">Choisissez la fiche à garder : l'autre y est fusionnée (informations manquantes, cercles, dates, évènements et relations repris), puis supprimée. Les personnes nées à des dates différentes ne sont jamais proposées.</p>
     ${list.length ? `<ul class="list dups">${list.map((x, i) => { const A = Pm.get(x.a), B = Pm.get(x.b), keepA = richness(A) >= richness(B); return `<li><p class="note" style="margin:0 0 6px">${x.fort ? '<b>Probable</b> : ' : 'Possible : '}${esc(x.raisons.join(', '))}</p>
       <div class="dpair">${[[A, keepA], [B, !keepA]].map(([p, k]) => `<label class="dcard"><input type="radio" name="keep${i}" value="${esc(p.id)}" ${k ? 'checked' : ''}><span><b>Garder cette fiche</b><br>${pLine(p, Pm)}</span></label>`).join('')}</div>
       <div class="btns"><button type="button" class="sm pri" data-q="merge" data-i="${i}" data-a="${esc(x.a)}" data-b="${esc(x.b)}">Fusionner</button><button type="button" class="sm ghost" data-q="nd" data-k="${esc(x.key)}">Ce sont deux personnes différentes</button></div></li>`; }).join('')}</ul>`
     : '<p class="empty">Aucun doublon repéré.</p>'}
     ${(D.ignores || []).some(k => k.startsWith('doublon:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unnd">Proposer à nouveau les paires écartées</button></p>` : ''}`, null, 'Enregistrer', true);
-  fm.dataset.review = 'dup';
+  fm.dataset.review = 'dup'; qStamp();
 }
 function openCase() {
   const list = casingChanges(D);
-  modal(`<h3>Mettre en forme les noms</h3>
+  modal(`<h3 class="qh">Mettre en forme les noms<button type="button" class="sm ghost qref" data-q="ref" title="Relancer la vérification">↻ Actualiser</button></h3>
     <p class="note" style="margin:-6px 0 12px">Noms de famille et noms de naissance en majuscules, prénoms avec une majuscule au début de chaque prénom (Jean-Marie, Marie-Thérèse). Décochez les noms à laisser tels quels. Les nouvelles fiches et les imports sont mis en forme automatiquement.</p>
     ${list.length ? `<ul class="list case">${list.map(x => `<li><label class="ck"><input type="checkbox" name="cs" value="${esc(x.id)}" checked><span>${esc(x.avant)} <span aria-hidden="true">→</span> <b>${esc(x.apres)}</b></span></label></li>`).join('')}</ul>`
     : '<p class="empty">Tous les noms sont déjà en forme.</p>'}`,
@@ -577,20 +577,28 @@ function openCase() {
     for (const id of ids) { const p = Pm.get(id); if (p) { Object.assign(p, casedNames(p)); k++; } }
     commit(); modal(`<h3>Noms mis en forme</h3><p>${plural(k, 'fiche modifiée', 'fiches modifiées')}.</p>`, null); return false;
   } : null, list.length ? `Appliquer` : 'Enregistrer', true);
+  fm.dataset.review = 'case'; qStamp();
 }
 function openIncoh() {
   const Pm = pById(), list = inconsistencies(D);
   const txt = x => esc(x.texte).replace(/\{(\d)\}/g, (_, i) => { const p = Pm.get(x.ids[+i]); return p ? `<button type="button" class="link" data-act="ep" data-id="${esc(p.id)}">${esc(p.nom)}</button>` : '?'; });
   const sec = (niv, titre) => { const l = list.filter(x => x.niveau === niv); return l.length ? `<h4>${titre} (${l.length})</h4><ul class="list incoh">${l.map(x => `<li class="${niv}"><span>${txt(x)}</span><span class="ltools">${x.lien ? `<button type="button" class="sm ghost" data-act="el" data-id="${esc(x.lien)}">Corriger la relation</button>` : ''}<button type="button" class="sm ghost" data-q="ign" data-k="${esc(x.key)}" title="C'est normal : ne plus le signaler">Ignorer</button></span></li>`).join('')}</ul>` : ''; };
-  modal(`<h3>Incohérences de relations</h3>
+  modal(`<h3 class="qh">Incohérences de relations<button type="button" class="sm ghost qref" data-q="ref" title="Relancer la vérification">↻ Actualiser</button></h3>
     <p class="note" style="margin:-6px 0 12px">Âges incompatibles entre parents et enfants, générations qui se contredisent (un parent placé au même niveau que son enfant, un frère d'un côté et un oncle de l'autre), dates impossibles. Cliquez sur un nom pour corriger la fiche.</p>
     ${list.length ? sec('erreur', 'Erreurs') + sec('verif', 'À vérifier') : '<p class="empty">Aucune incohérence repérée.</p>'}
     ${(D.ignores || []).some(k => k.startsWith('incoh:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unign">Signaler à nouveau les points ignorés</button></p>` : ''}`, null, 'Enregistrer', true);
-  fm.dataset.review = 'inc';
+  fm.dataset.review = 'inc'; qStamp();
 }
+$('#qref').addEventListener('click', e => { renderQuality(); const b = e.currentTarget; b.textContent = '✓ À jour'; setTimeout(() => { b.textContent = '↻ Actualiser'; }, 1500); });
+/** Heure de la dernière vérification, affichée sous le titre de la revue. */
+function qStamp() { fm.querySelector('h3.qh')?.insertAdjacentHTML('afterend', `<p class="note qstamp">Vérifié à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}. Après une correction, vous revenez ici et la liste est recalculée.</p>`); }
+const reopenReview = r => (r === 'dup' ? openDup() : r === 'inc' ? openIncoh() : r === 'case' ? openCase() : null);
+// Fiche ou relation ouverte depuis une revue : à la fermeture (enregistrée ou non), on revient à la revue, recalculée.
+let backTo = null;
 document.addEventListener('click', e => {
   const q = e.target.closest('[data-q]'); if (!q) return;
   const { k, a, b, i } = q.dataset, again = fm.dataset.review;
+  if (q.dataset.q === 'ref') { reopenReview(again); renderQuality(); return; }
   D.ignores = D.ignores || [];
   if (q.dataset.q === 'merge') {
     const keep = fm.querySelector(`[name="keep${i}"]:checked`)?.value || a, drop = keep === a ? b : a;
@@ -600,7 +608,7 @@ document.addEventListener('click', e => {
   else if (q.dataset.q === 'ign') D.ignores = [...new Set([...D.ignores, 'incoh:' + k])];
   else if (q.dataset.q === 'unign') D.ignores = D.ignores.filter(x => !x.startsWith('incoh:'));
   commit();
-  if (again === 'dup') openDup(); else if (again === 'inc') openIncoh();
+  reopenReview(again);
 });
 function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); }
 function commit() { save(); all(); }
@@ -661,7 +669,11 @@ function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
   onOk = ok; ov.hidden = false; fm.querySelector('input:not([type=checkbox]):not([type=file]),select,textarea,.pri')?.focus();
 }
 const delBtn = (act, id, label) => `<button type="button" class="ghost danger" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
-function closeM() { ov.hidden = true; onOk = null; }
+function closeM() {
+  ov.hidden = true; onOk = null;
+  const r = backTo; backTo = null;
+  if (r && fm.dataset.review !== r) setTimeout(() => { if (ov.hidden) reopenReview(r); });
+}
 fm.addEventListener('submit', async e => { e.preventDefault(); if (onOk && (await onOk(fm.elements)) !== false) closeM(); });
 fm.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeM(); });
 ov.addEventListener('click', e => { if (e.target === ov) closeM(); });
@@ -1006,6 +1018,7 @@ function alertBoxOk(msg) { modal(`<h3>Import terminé</h3><p>${esc(msg)}</p>`, n
 /* ---------- actions ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, a = b.dataset.act;
+  if (!ov.hidden && ['dup', 'inc'].includes(fm.dataset.review) && ['ep', 'el'].includes(a)) backTo = fm.dataset.review;
   const P = () => D.personnes.find(x => x.id === id), E = () => D.evenements.find(x => x.id === id);
   ({
     np: () => formPerson(), ne: () => formEvent(), nc: () => formCircle(), nl: () => formLink(null, id),

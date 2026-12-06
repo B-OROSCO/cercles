@@ -364,3 +364,6 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 .m-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .m-bar #mn { margin-right: auto; }
 .members input[name=msel] { width: auto; height: auto; }
+h3.qh { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h3.qh .qref { font-family: Inter, sans-serif; font-weight: 500; }
+.qstamp { margin: 4px 0 10px; }
