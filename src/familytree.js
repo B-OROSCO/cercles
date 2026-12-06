@@ -22,19 +22,28 @@ export function familyDegree(E, id) {
 
 /**
  * Place la famille de `rootId` sur `up` générations au-dessus et `down` en dessous.
+ * opts.mode : 'famille' (tous les liens), 'asc' (ascendance seule), 'desc' (descendance et conjoints).
+ * opts.hidden : personnes masquées (et ce qui n'est joignable qu'à travers elles) ; opts.allies : false pour masquer les conjoints par alliance.
  * Renvoie { nodes: [{ id, gen, x }], couples: [[a, b]], filiations: [{ parents: [ids], child }], fratries: [[a, b]] }.
  * x est un rang (0, 1, 2…) centré sur 0 ; à multiplier par l'écart voulu.
  */
-export function familyLayout(D, rootId, up = 3, down = 3) {
+export function familyLayout(D, rootId, up = 3, down = 3, opts = {}) {
   const E = familyEdges(D);
-  const gen = new Map([[rootId, 0]]), q = [rootId];
+  const mode = opts.mode || 'famille', hidden = opts.hidden || new Set(), allies = opts.allies !== false;
+  const gen = new Map([[rootId, 0]]), q = [rootId], terminal = new Set();
   while (q.length) {
     const x = q.shift(), g = gen.get(x);
-    const visit = (y, gy) => { if (!gen.has(y) && gy >= -up && gy <= down) { gen.set(y, gy); q.push(y); } };
-    for (const p of E.parentsOf.get(x) || []) visit(p, g - 1);
-    for (const c of E.childrenOf.get(x) || []) visit(c, g + 1);
-    for (const s of E.spouses.get(x) || []) visit(s, g);
-    for (const s of E.sibs.get(x) || []) visit(s, g);
+    if (terminal.has(x)) continue; // conjoint ajouté pour la lisibilité : on ne remonte pas sa propre famille
+    const visit = (y, gy, stop = false) => {
+      if (gen.has(y) || hidden.has(y) || gy < -up || gy > down) return;
+      gen.set(y, gy); q.push(y); if (stop) terminal.add(y);
+    };
+    if (mode !== 'desc') for (const p of E.parentsOf.get(x) || []) visit(p, g - 1);
+    if (mode !== 'asc') for (const c of E.childrenOf.get(x) || []) visit(c, g + 1);
+    if (mode === 'famille') {
+      if (allies || x === rootId) for (const s of E.spouses.get(x) || []) visit(s, g);
+      for (const s of E.sibs.get(x) || []) visit(s, g);
+    } else if (mode === 'desc' && allies) for (const s of E.spouses.get(x) || []) visit(s, g, true);
   }
   const rows = new Map();
   for (const [id, g] of gen) { if (!rows.has(g)) rows.set(g, []); rows.get(g).push(id); }

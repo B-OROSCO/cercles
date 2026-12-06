@@ -110,6 +110,26 @@ export function birthInfo(s, now = new Date()) {
   return { age, jours, mois: mo, jour: d, annee: known ? y : null };
 }
 
+/** Âge actuel, ou âge au décès ; null si une année manque. */
+export function ageOf(p, now = new Date()) {
+  const b = normBirth(p.naissance); if (!b || b.startsWith('--')) return null;
+  const d = normBirth(p.deces);
+  if (d && d.startsWith('--')) return null;
+  const [y, m, j] = b.split('-').map(Number);
+  const end = d ? (() => { const [a, b2, c] = d.split('-').map(Number); return new Date(a, b2 - 1, c); })() : now;
+  let age = end.getFullYear() - y;
+  if (end < new Date(end.getFullYear(), m - 1, j)) age--;
+  return age;
+}
+/** Années de vie pour un arbre : « 1932 – 2020 », « né en 1990 », « † 2020 ». */
+export function lifeYears(p) {
+  const b = normBirth(p.naissance), d = normBirth(p.deces);
+  const yb = b && !b.startsWith('--') ? b.slice(0, 4) : '', yd = d && !d.startsWith('--') ? d.slice(0, 4) : d ? '?' : '';
+  if (yb && yd) return `${yb} – ${yd}`;
+  if (yd) return `† ${yd}`;
+  return yb ? `${yb}` : '';
+}
+
 /* ---------- normalisation et migration ---------- */
 const S = v => String(v ?? '');
 const photoOk = p => (/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(p || '') ? p : '');
@@ -148,7 +168,7 @@ export function normPerson(p) {
     cercles: (Array.isArray(p.cercles) ? p.cercles : []).map(String),
     note: S(p.note), photo: photoOk(p.photo),
     email: S(p.email).trim(), tel: S(p.tel).trim(),
-    naissance: normBirth(p.naissance), adresse: S(p.adresse).trim(),
+    naissance: normBirth(p.naissance), deces: normBirth(p.deces), adresse: S(p.adresse).trim(),
     genre: normGenre(p.genre),
   };
 }
@@ -161,18 +181,19 @@ export function norm(o) {
     personnes: A(o.personnes).map(normPerson),
     evenements: A(o.evenements).map(e => ({ id: S(e.id || uid()), titre: S(e.titre || 'Évènement'), type: ET.has(e.type) ? e.type : guessEventType(e.titre), date: S(e.date), lieu: S(e.lieu), cercle: S(e.cercle), participants: A(e.participants).map(String), fichiers: A(e.fichiers).filter(f => f && f.id).map(f => ({ id: S(f.id), nom: S(f.nom || 'fichier'), type: S(f.type), taille: +f.taille || 0 })) })),
     liens: A(o.liens).map(l => ({ id: S(l.id || uid()), a: S(l.a), b: S(l.b), type: LT.has(l.type) ? l.type : guessType(l.libelle), libelle: S(l.libelle) })),
+    masques: A(o.masques).map(String),
     exemple: !!o.exemple,
   };
 }
 
-const GENRES = { he: 'f', ja: 'h', cl: 'f', th: 'h', lu: 'f', sa: 'h', ju: 'f', an: 'h', na: 'f', ma: 'h', so: 'f', ka: 'h', el: 'f', ga: 'h' };
+const GENRES = { he: 'f', ja: 'h', cl: 'f', th: 'h', lu: 'f', sa: 'h', ju: 'f', an: 'h', na: 'f', ma: 'h', so: 'f', ka: 'h', el: 'f', ga: 'h', mr: 'h', od: 'f' };
 
 export function sample() {
   const C = [['fam', 'Famille', '#e0533c'], ['ami', 'Amis', '#1c9a85'], ['pro', 'Professionnel', '#3a6bd4'], ['asso', 'Association', '#c4891a']].map(([id, nom, couleur]) => ({ id, nom, couleur }));
   const P = [['he', 'Hélène Martin', ['fam'], '1961-02-11'], ['ja', 'Jacques Martin', ['fam'], '1958-08-30'], ['cl', 'Claire Martin', ['fam'], '1990-03-14'], ['th', 'Thomas Martin', ['fam'], '1993-12-02'], ['lu', 'Lucie Bernard', ['fam', 'ami'], '--06-19'],
     ['sa', 'Sami Haddad', ['ami']], ['ju', 'Julie Moreau', ['ami', 'pro']], ['an', 'Antoine Roux', ['ami', 'asso']], ['na', 'Nadia Benali', ['ami']],
-    ['ma', 'Marc Lefèvre', ['pro']], ['so', 'Sophie Garnier', ['pro']], ['ka', 'Karim Diallo', ['pro', 'asso']], ['el', 'Élodie Petit', ['pro']], ['ga', 'Gérard Fontaine', ['asso']]]
-    .map(([id, nom, cercles, naissance]) => normPerson({ id, nom, cercles, naissance, genre: GENRES[id] }));
+    ['ma', 'Marc Lefèvre', ['pro']], ['mr', 'Marcel Martin', ['fam'], '1930-06-01', '2015-11-20'], ['od', 'Odette Martin', ['fam'], '1933-09-12'], ['so', 'Sophie Garnier', ['pro']], ['ka', 'Karim Diallo', ['pro', 'asso']], ['el', 'Élodie Petit', ['pro']], ['ga', 'Gérard Fontaine', ['asso']]]
+    .map(([id, nom, cercles, naissance, deces]) => normPerson({ id, nom, cercles, naissance, deces, genre: GENRES[id] }));
   const E = [['Noël en famille', '2025-12-25', 'Chez Hélène', 'fam', ['he', 'ja', 'cl', 'th', 'lu']],
     ['Anniversaire de Claire', '2026-03-14', 'Lyon', '', ['cl', 'th', 'ju', 'sa', 'lu', 'he']],
     ['Séminaire d\'équipe', '2026-04-09', 'Annecy', 'pro', ['ma', 'so', 'ka', 'el', 'ju']],
@@ -182,9 +203,9 @@ export function sample() {
     ['Assemblée de l\'association', '2026-10-17', 'Salle des fêtes', 'asso', ['an', 'ka', 'na', 'ga']],
     ['Crémaillère de Sami', '2026-11-21', 'Villeurbanne', 'ami', ['sa', 'ju', 'an', 'na', 'cl', 'el']]]
     .map(([titre, date, lieu, cercle, participants]) => ({ id: uid(), titre, type: guessEventType(titre), date, lieu, cercle, participants, fichiers: [] }));
-  const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['th', 'lu', 'conjoint', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
+  const L = [['he', 'ja', 'conjoint', ''], ['he', 'cl', 'parent', 'mère / fille'], ['he', 'th', 'parent', 'mère / fils'], ['ja', 'cl', 'parent', ''], ['ja', 'th', 'parent', ''], ['th', 'lu', 'conjoint', ''], ['mr', 'od', 'conjoint', ''], ['mr', 'ja', 'parent', ''], ['od', 'ja', 'parent', ''], ['ma', 'ju', 'manager', ''], ['ju', 'so', 'collegue', 'même équipe']]
     .map(([a, b, type, libelle]) => ({ id: uid(), a, b, type, libelle }));
-  return { cercles: C, personnes: P, evenements: E, liens: L, exemple: true };
+  return { cercles: C, personnes: P, evenements: E, liens: L, masques: [], exemple: true };
 }
 
 /** Clé de comparaison des noms pour repérer les doublons (casse, accents, ordre des mots). */

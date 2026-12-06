@@ -3,7 +3,7 @@
 import { normBirth, normGenre } from './model.js';
 
 /** Contact importé, avant rattachement à une personne. */
-const blank = () => ({ nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
+const blank = () => ({ deces: '', nom: '', prenoms: '', nomFamille: '', surnom: '', genre: '', email: '', tel: '', naissance: '', adresse: '', note: '', photo: '', categories: [] });
 
 /* ====================== CSV ====================== */
 
@@ -44,6 +44,7 @@ const COLS = {
   last: /^(last name|family name|surname|nom de famille|lastname|nom)$/,
   email: /(e ?mail|courriel|adresse electronique)/,
   tel: /(phone|telephone|tel|mobile|portable|cellulaire|gsm)/,
+  death: /(deces|death|deathdate|date of death)/,
   birth: /(birthday|date of birth|naissance|anniversaire|birth date)/,
   adresse: /(address|adresse|street|rue)/,
   city: /^(home city|city|ville|address 1 city|business city)$/,
@@ -60,7 +61,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
-    for (const f of ['genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
+    for (const f of ['death', 'genre', 'nick', 'full', 'first', 'middle', 'last', 'note', 'birth', 'groups', 'email', 'tel', 'adresse']) {
       if (COLS[f].test(k) && !(f === 'adresse' && COLS.email.test(k))) { (m[f] ??= []).push(i); return; }
     }
   });
@@ -88,6 +89,7 @@ export function parseCSV(text) {
     c.email = (m.email || []).map(i => (r[i] || '').split(/\s*:::\s*/)[0].trim()).find(v => v.includes('@')) || '';
     c.tel = firstOf(r, 'tel');
     c.naissance = normBirth(pick(r, 'birth'));
+    c.deces = normBirth(pick(r, 'death'));
     c.adresse = [pick(r, 'adresse', ', '), pick(r, 'city')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
     c.note = pick(r, 'note', '\n');
     c.categories = (m.groups || []).flatMap(i => (r[i] || '').split(/\s*(?::::|;|,)\s*/)).map(s => s.replace(/^\*\s*/, '').trim())
@@ -152,6 +154,7 @@ export function parseVCard(text) {
       case 'NICKNAME': c.surnom = splitEsc(value, ',')[0].trim(); break;
       case 'EMAIL': if (!c.email || (isPref && !pref.email)) { c.email = unesc(value).trim(); pref.email = isPref; } break;
       case 'TEL': if (!c.tel || (isPref && !pref.tel)) { c.tel = unesc(value).replace(/^tel:/i, '').trim(); pref.tel = isPref; } break;
+      case 'DEATHDATE': c.deces = normBirth(value.replace(/T.*$/, '')); break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;
       case 'ADR': if (!c.adresse || isPref) { const [, ext, rue, ville, region, cp, pays] = splitEsc(value, ';'); c.adresse = [ext, rue, [cp, ville].filter(s => s && s.trim()).join(' '), region, pays].map(s => (s || '').replace(/\s*\n\s*/g, ', ').trim()).filter(Boolean).join(', '); } break;
       case 'GENDER': case 'X-GENDER': c.genre = normGenre(value.split(';')[0]); break;

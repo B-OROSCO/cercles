@@ -33,11 +33,11 @@ describe('CSV', () => {
 
 describe('vCard', () => {
   it('lit une vCard 3.0 avec photo, plusieurs numéros et lignes repliées', () => {
-    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'N:Martin;Claire;Marie;;', 'FN:Claire Martin', 'NICKNAME:Clacla', 'GENDER:F', 'TEL;TYPE=HOME:04 00 00 00 00', 'TEL;TYPE=CELL,PREF:06 00 00 00 0',
+    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'DEATHDATE:20200402', 'N:Martin;Claire;Marie;;', 'FN:Claire Martin', 'NICKNAME:Clacla', 'GENDER:F', 'TEL;TYPE=HOME:04 00 00 00 00', 'TEL;TYPE=CELL,PREF:06 00 00 00 0',
       ' 1', 'EMAIL;TYPE=INTERNET:claire@ex.fr', 'BDAY:1990-03-14', 'ADR;TYPE=HOME:;;5 rue Neuve;Lyon;;69002;France', 'NOTE:Sœur de Thomas\\, adore le ski',
       'CATEGORIES:Famille,Amis', 'PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ', ' SkZJRg==', 'END:VCARD'].join('\r\n');
     const [c] = parseVCard(v);
-    expect(c).toMatchObject({ nom: 'Claire Martin', prenoms: 'Claire Marie', nomFamille: 'Martin', surnom: 'Clacla', genre: 'f', tel: '06 00 00 00 01', email: 'claire@ex.fr', naissance: '1990-03-14', adresse: '5 rue Neuve, 69002 Lyon, France', note: 'Sœur de Thomas, adore le ski', categories: ['Famille', 'Amis'], photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' });
+    expect(c).toMatchObject({ nom: 'Claire Martin', prenoms: 'Claire Marie', nomFamille: 'Martin', surnom: 'Clacla', deces: '2020-04-02', genre: 'f', tel: '06 00 00 00 01', email: 'claire@ex.fr', naissance: '1990-03-14', adresse: '5 rue Neuve, 69002 Lyon, France', note: 'Sœur de Thomas, adore le ski', categories: ['Famille', 'Amis'], photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' });
   });
 
   it('lit une vCard 2.1 Android en quoted-printable, sans FN', () => {

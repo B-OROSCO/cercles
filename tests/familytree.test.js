@@ -39,4 +39,20 @@ describe('arbre familial', () => {
   it('relie une fratrie sans parents connus', () => {
     expect(familyLayout(D, 'so').fratries).toEqual([['so', 'zo']]);
   });
+  it('montre l’ascendance seule', () => {
+    const ids = familyLayout(D, 'em', 3, 3, { mode: 'asc' }).nodes.map(n => n.id).sort();
+    expect(ids).toEqual(['cl', 'em', 'he', 'ja', 'ka', 'ma', 'pi'].sort());
+  });
+  it('montre la descendance avec les conjoints', () => {
+    const ids = familyLayout(D, 'he', 3, 3, { mode: 'desc' }).nodes.map(n => n.id).sort();
+    expect(ids).toEqual(['cl', 'em', 'he', 'ja', 'ka', 'th'].sort());
+    expect(familyLayout(D, 'he', 3, 3, { mode: 'desc', allies: false }).nodes.map(n => n.id).sort()).toEqual(['cl', 'em', 'he', 'th'].sort());
+  });
+  it('masque une personne et la branche qui ne passe que par elle', () => {
+    const ids = familyLayout(D, 'cl', 3, 3, { hidden: new Set(['pa']) }).nodes.map(n => n.id);
+    expect(ids).not.toContain('pa');
+    expect(ids).not.toContain('le'); // Léo et Anne ne sont reliés à Claire que par Paul
+    expect(ids).not.toContain('an');
+    expect(ids).toContain('pi');
+  });
 });

@@ -1,6 +1,6 @@
 // Onglet « Relations » : réseau des liens directs et arbre familial.
 import * as d3 from 'd3';
-import { LINK_TYPES, LT, col } from './model.js';
+import { LINK_TYPES, LT, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
 
@@ -8,12 +8,12 @@ export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'famille']);
 
 /**
- * ctx : { getD, esc, avatar(p, size), pColor(p), initials(nom), onEdit(id), onShow(id), onNewLink(id) }
+ * ctx : { getD, esc, avatar(p, size), pColor(p), initials(nom), onShow(id), onChange() (enregistre et redessine) }
  */
 export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
-  const R = { vue: 'reseau', types: new Set(LINK_TYPES.map(t => t.id)), deduit: false, tous: false, sel: null, root: null, up: 3, down: 3 };
+  const R = { mode: 'famille', morts: false, allies: true, vue: 'reseau', types: new Set(LINK_TYPES.map(t => t.id)), deduit: false, tous: false, sel: null, root: null, up: 3, down: 3 };
   let svg, root, zoom, sim; const pos = new Map();
 
   function setup() {
@@ -37,11 +37,18 @@ export function initRelations(ctx) {
     const gopt = (v, cur) => [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n}</option>`).join('');
     $('#rtools').innerHTML = `<div class="seg" role="group" aria-label="Vue"><button data-rvue="reseau" aria-pressed="${R.vue === 'reseau'}">Réseau des liens</button><button data-rvue="arbre" aria-pressed="${R.vue === 'arbre'}">Arbre familial</button></div>
       ${R.vue === 'arbre' ? `<label class="rt">Personne <select id="rroot">${fam.sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map(p => `<option value="${esc(p.id)}" ${p.id === R.root ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
-        <label class="rt">Ascendants <select id="rup">${gopt(0, R.up)}</select></label><label class="rt">Descendants <select id="rdown">${gopt(0, R.down)}</select></label>`
+        <label class="rt">Arbre <select id="rmode"><option value="famille" ${R.mode === 'famille' ? 'selected' : ''}>toute la famille</option><option value="asc" ${R.mode === 'asc' ? 'selected' : ''}>ascendance</option><option value="desc" ${R.mode === 'desc' ? 'selected' : ''}>descendance</option></select></label>
+        ${R.mode !== 'desc' ? `<label class="rt">Générations au-dessus <select id="rup">${gopt(0, R.up)}</select></label>` : ''}${R.mode !== 'asc' ? `<label class="rt">en dessous <select id="rdown">${gopt(0, R.down)}</select></label>` : ''}`
       : `<label class="ck rt"><input type="checkbox" id="rded" ${R.deduit ? 'checked' : ''}>Ajouter la parenté déduite</label><label class="ck rt"><input type="checkbox" id="rall" ${R.tous ? 'checked' : ''}>Montrer aussi les personnes sans lien</label>`}
       <button class="sm" id="rfit">Recentrer</button>`;
     $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="chips">${LINK_TYPES.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}<button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button><button class="sm" data-rtall="fam">Famille seule</button></div>`
-      : `<p class="note">Cliquez une personne pour centrer l'arbre sur elle. L'arbre suit les liens parent / enfant, conjoints et frère / sœur.</p>`;
+      : (() => {
+        const masques = (D.masques || []).map(id => P().get(id)).filter(Boolean);
+        return `<div class="rmask"><label class="ck rt"><input type="checkbox" id="rmorts" ${R.morts ? 'checked' : ''}>Masquer les personnes décédées</label>
+          <label class="ck rt"><input type="checkbox" id="rallies" ${R.allies ? '' : 'checked'}>Masquer les conjoints par alliance</label>
+          ${masques.length ? `<span class="rt note">Masqués :</span>${masques.map(p => `<button type="button" class="chip" data-runhide="${esc(p.id)}" title="Réafficher ${esc(p.nom)}">${esc(p.nom)} ✕</button>`).join('')}<button type="button" class="sm ghost" data-runhide="*">Tout réafficher</button>` : ''}</div>
+          <p class="note">Cliquez une personne pour centrer l'arbre sur elle, ou sur ⊘ pour la masquer. Masquer une personne cache aussi la branche qu'on ne rejoint qu'en passant par elle.</p>`;
+      })();
   }
 
   /* ---------- réseau ---------- */
@@ -92,11 +99,14 @@ export function initRelations(ctx) {
   }
 
   /* ---------- arbre ---------- */
-  const CW = 168, CH = 56, GX = 22, GY = 96;
+  const CW = 176, CH = 66, GX = 22, GY = 90;
   function drawTree() {
     const D = ctx.getD(), Pm = P();
     if (!R.root) { emptyMsg('Aucun lien familial pour l\'instant. Ajoutez des liens parent / enfant, conjoints ou frère / sœur.'); return; }
-    const T = familyLayout(D, R.root, R.up, R.down), K = buildFamily(D);
+    const hidden = new Set(D.masques || []);
+    if (R.morts) for (const p of D.personnes) if (p.deces) hidden.add(p.id);
+    hidden.delete(R.root);
+    const T = familyLayout(D, R.root, R.up, R.down, { mode: R.mode, hidden, allies: R.allies }), K = buildFamily(D);
     const at = new Map(T.nodes.map(n => [n.id, { ...n, X: n.x * (CW + GX), Y: n.gen * (CH + GY) }]));
     const g = root.append('g').attr('class', 'tree');
     // Filiations : un trait coudé depuis le couple (ou le parent) jusqu'à l'enfant.
@@ -112,8 +122,16 @@ export function initRelations(ctx) {
     cards.append('rect').attr('x', -CW / 2).attr('y', -CH / 2).attr('width', CW).attr('height', CH).attr('rx', 12).attr('stroke', d => ctx.pColor(Pm.get(d.id)));
     const av = cards.append('g').attr('transform', `translate(${-CW / 2 + 26},0)`).datum(d => ({ id: d.id, ref: Pm.get(d.id), r: 17 }));
     drawPerson(av, () => 17);
-    cards.append('text').attr('class', 'cn').attr('x', -CW / 2 + 50).attr('y', -3).text(d => clip(Pm.get(d.id).nom, 15));
-    cards.append('text').attr('class', 'ck2').attr('x', -CW / 2 + 50).attr('y', 15).text(d => (d.id === R.root ? 'personne centrale' : clip(kin(K, R.root, d.id) || '', 19)));
+    cards.append('text').attr('class', 'cn').attr('x', -CW / 2 + 50).attr('y', -10).text(d => clip(Pm.get(d.id).nom, 15) + (Pm.get(d.id).deces ? ' †' : ''));
+    cards.append('text').attr('class', 'ck2').attr('x', -CW / 2 + 50).attr('y', 6).text(d => (d.id === R.root ? 'personne centrale' : clip(kin(K, R.root, d.id) || '', 20)));
+    cards.append('text').attr('class', 'ck3').attr('x', -CW / 2 + 50).attr('y', 22).text(d => lifeYears(Pm.get(d.id)));
+    cards.classed('dead', d => !!Pm.get(d.id).deces);
+    // Bouton ⊘ pour masquer la personne (pas la personne centrale).
+    const hb = cards.filter(d => d.id !== R.root).append('g').attr('class', 'hide').attr('transform', `translate(${CW / 2 - 12},${-CH / 2 + 12})`)
+      .on('click', (e, d) => { e.stopPropagation(); const D2 = ctx.getD(); D2.masques = [...new Set([...(D2.masques || []), d.id])]; ctx.onChange(); });
+    hb.append('title').text(d => `Masquer ${Pm.get(d.id).nom} de l'arbre`);
+    hb.append('circle').attr('r', 9);
+    hb.append('text').attr('dy', '.35em').text('⊘');
   }
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
@@ -143,7 +161,7 @@ export function initRelations(ctx) {
     const fam = relatives(buildFamily(D), id).filter(r => !direct.some(x => x.o.id === r.id && FAMILY.has(x.l.type)));
     const role = (l) => { const t = LT.get(l.type); return t.sym || l.a === id ? t.ab : t.ba; };
     $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)}</h2></div></div>
-      <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div></div>
+      <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
       ${direct.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${direct.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>` : ''}
       ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)}</small></li>`).join('')}</ul></div>` : ''}`;
   }
@@ -174,6 +192,7 @@ export function initRelations(ctx) {
     const a = t.closest('[data-rtall]'); if (a) { const m = a.dataset.rtall; R.types = new Set(m === '1' ? LINK_TYPES.map(x => x.id) : m === 'fam' ? [...FAMILY] : []); render(); return; }
     const s = t.closest('[data-rsel]'); if (s) { const id = s.dataset.rsel; if (R.vue === 'arbre') { R.root = id; render(true); } else { R.sel = id; highlight(); panel(); } return; }
     const tr = t.closest('[data-rtree]'); if (tr) { R.vue = 'arbre'; R.root = tr.dataset.rtree; render(true); return; }
+    const uh = t.closest('[data-runhide]'); if (uh) { const D2 = ctx.getD(), id = uh.dataset.runhide; D2.masques = id === '*' ? [] : (D2.masques || []).filter(x => x !== id); ctx.onChange(); return; }
     const sh = t.closest('[data-rshow]'); if (sh) { ctx.onShow(sh.dataset.rshow); return; }
     if (t.id === 'rfit') fitView(0);
   });
@@ -184,6 +203,9 @@ export function initRelations(ctx) {
     else if (t.id === 'rall') { R.tous = t.checked; render(); }
     else if (t.id === 'rroot') { R.root = t.value; render(true); }
     else if (t.id === 'rup') { R.up = +t.value; render(true); }
+    else if (t.id === 'rmode') { R.mode = t.value; render(true); }
+    else if (t.id === 'rmorts') { R.morts = t.checked; render(true); }
+    else if (t.id === 'rallies') { R.allies = !t.checked; render(true); }
     else if (t.id === 'rdown') { R.down = +t.value; render(true); }
   });
   return { render, state: R };

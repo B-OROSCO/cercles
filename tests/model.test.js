@@ -77,3 +77,16 @@ describe('noms', () => {
     expect(displayName({ surnom: 'Mamie' })).toBe('Mamie');
   });
 });
+
+import { ageOf, lifeYears } from '../src/model.js';
+describe('décès', () => {
+  it('calcule l’âge au décès et les années de vie', () => {
+    const now = new Date(2026, 11, 6);
+    expect(ageOf({ naissance: '1932-04-10', deces: '2020-04-02' }, now)).toBe(87);
+    expect(ageOf({ naissance: '1990-03-14' }, now)).toBe(36);
+    expect(ageOf({ naissance: '--03-14' }, now)).toBe(null);
+    expect(lifeYears(normPerson({ nom: 'a', naissance: '1932-04-10', deces: '02/04/2020' }))).toBe('1932 – 2020');
+    expect(lifeYears({ deces: '2001-01-01' })).toBe('† 2001');
+    expect(lifeYears({ naissance: '1990-01-01' })).toBe('1990');
+  });
+});

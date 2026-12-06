@@ -31,7 +31,7 @@ export function monthWeeks(y, m) {
 export function birthdaysIn(personnes, y) {
   const out = [];
   for (const p of personnes) {
-    const b = normBirth(p.naissance); if (!b) continue;
+    const b = normBirth(p.naissance); if (!b || p.deces) continue; // pas d'anniversaire pour les personnes décédées
     const known = !b.startsWith('--');
     let [mm, dd] = (known ? b.slice(5) : b.slice(2)).split('-').map(Number);
     if (mm === 2 && dd === 29 && !leap(y)) dd = 28;

@@ -221,3 +221,16 @@ th[aria-sort=ascending] .dt-sort,th[aria-sort=descending] .dt-sort{color:var(--i
 .ltools{display:flex;gap:4px;margin-top:4px}
 .ltools .sm{min-height:28px;padding:0 8px;font-size:12.5px}
 td.nw{white-space:nowrap}
+
+/* arbre : masquage, décès */
+.rmask{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:6px}
+.rmask .chip{cursor:pointer;min-height:30px}
+.card .ck3{font:12px Inter,sans-serif;fill:var(--mute);font-variant-numeric:tabular-nums}
+.card.dead rect{stroke-dasharray:5 3}
+.card .hide{cursor:pointer;opacity:0;transition:opacity .15s}
+.card:hover .hide,.card .hide:focus{opacity:1}
+.card .hide circle{fill:var(--bg);stroke:var(--line)}
+.card .hide text{font:13px Inter,sans-serif;fill:var(--mute);text-anchor:middle;pointer-events:none}
+.card .hide:hover circle{fill:var(--acc);stroke:var(--acc)}
+.card .hide:hover text{fill:#fff}
+@media(hover:none){.card .hide{opacity:1}}

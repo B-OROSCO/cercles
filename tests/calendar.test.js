@@ -13,7 +13,7 @@ describe('calendrier', () => {
     expect(monthWeeks(2021, 1)).toHaveLength(4); // février 2021 : du lundi 1er au dimanche 28
   });
   it('place les anniversaires dans l’année', () => {
-    const r = birthdaysIn([{ id: 'a', naissance: '1990-03-14' }, { id: 'b', naissance: '--02-29' }, { id: 'c', naissance: '2030-01-01' }, { id: 'd', naissance: '' }], 2027);
+    const r = birthdaysIn([{ id: 'a', naissance: '1990-03-14' }, { id: 'b', naissance: '--02-29' }, { id: 'c', naissance: '2030-01-01' }, { id: 'd', naissance: '' }, { id: 'e', naissance: '1930-05-05', deces: '2000-01-01' }], 2027);
     expect(r).toEqual([{ date: '2027-03-14', id: 'a', age: 37 }, { date: '2027-02-28', id: 'b', age: null }]);
   });
   it('regroupe par jour', () => {
