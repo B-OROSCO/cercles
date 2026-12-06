@@ -349,3 +349,13 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 .rs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .rs a { font: 600 11px/1 Inter, sans-serif; text-decoration: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 5px; color: var(--ink); }
 .rs a:hover { border-color: var(--acc); color: var(--acc); }
+.m-add { margin: 0 0 12px; }
+.m-add summary { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; min-height: 36px; font-size: 14px; list-style: none; }
+.m-add summary::-webkit-details-marker { display: none; }
+.m-add[open] summary { margin-bottom: 8px; }
+.m-pick { max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin: 8px 0; columns: 2 220px; }
+.m-pick label { display: flex; min-height: 30px; }
+.m-pick label[hidden] { display: none; }
+.m-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.m-bar #mn { margin-right: auto; }
+.members input[name=msel] { width: auto; height: auto; }

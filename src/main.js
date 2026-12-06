@@ -491,15 +491,42 @@ function renderCircles() {
     ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
     : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>`) });
 }
-/** Personnes d'un cercle, sous-cercles compris (le sous-cercle d'appartenance est indiqué). */
-function openMembers(cid) {
+/** Personnes d'un cercle, sous-cercles compris : sélection pour retirer ou créer un sous-cercle, ajout de personnes. */
+function openMembers(cid, msg = '') {
   const T = CT(), C = cById(), c = C.get(cid); if (!c) return;
-  const d = T.desc(cid), list = D.personnes.filter(p => inCircle(T, p, cid)).sort((a, b) => (a.nomFamille || a.nom).localeCompare(b.nomFamille || b.nom, 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+  const edit = !c._o || c._w, d = T.desc(cid);
+  const list = D.personnes.filter(p => inCircle(T, p, cid)).sort((a, b) => (a.nomFamille || a.nom).localeCompare(b.nomFamille || b.nom, 'fr') || a.nom.localeCompare(b.nom, 'fr'));
+  const others = D.personnes.filter(p => !inCircle(T, p, cid) && (!p._o || p._w) && (p._o || 0) === (c._o || 0)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   const via = p => p.cercles.filter(x => d.has(x) && x !== cid).map(x => C.get(x)?.nom).filter(Boolean);
   modal(`<h3><i class="dot" style="background:${col(c.couleur)}"></i> ${esc(c.nom)}</h3>
     <p class="note" style="margin:-6px 0 12px">${plural(list.length, 'personne', 'personnes')}${d.size > 1 ? ', sous-cercles compris' : ''}.</p>
-    ${list.length ? `<ul class="list members">${list.map(p => { const a = ageOf(p), v = via(p); return `<li>${avatar(p, 32)}<span class="mname"><b>${esc(p.nom)}</b>${p.nomNaissance ? ` <span class="note">${esc(birthNameText(p))}</span>` : ''}<br><span class="note">${[a != null ? (p.deces ? `† à ${a} ans` : `${a} ans`) : '', v.length ? `via ${v.map(esc).join(', ')}` : ''].filter(Boolean).join(' · ')}</span></span><span class="ltools"><button type="button" class="sm ghost" data-act="show" data-id="${esc(p.id)}">Voir</button>${!p._o || p._w ? `<button type="button" class="sm ghost" data-act="ep" data-id="${esc(p.id)}">Modifier</button>` : ''}</span></li>`; }).join('')}</ul>`
+    ${edit && others.length ? `<details class="m-add" ${msg.includes('ajout') ? 'open' : ''}><summary class="sm">+ Ajouter des personnes au cercle</summary><input type="search" id="mq" placeholder="Rechercher…" aria-label="Rechercher une personne à ajouter"><div class="m-pick">${others.map(p => `<label class="ck"><input type="checkbox" name="madd" value="${esc(p.id)}">${esc(p.nom)}</label>`).join('')}</div><button type="button" class="sm pri" data-mq="add">Ajouter les personnes cochées</button></details>` : ''}
+    ${msg ? `<p class="ok" role="status">${esc(msg)}</p>` : ''}
+    ${list.length ? `${edit ? `<div class="m-bar"><label class="ck"><input type="checkbox" id="mall">Tout sélectionner</label><span class="note" id="mn"></span><button type="button" class="sm" data-mq="sub" disabled>Créer un sous-cercle avec elles</button><button type="button" class="sm ghost danger" data-mq="rm" disabled>Retirer du cercle</button></div>` : ''}
+    <ul class="list members">${list.map(p => { const a = ageOf(p), v = via(p); return `<li>${edit ? `<input type="checkbox" name="msel" value="${esc(p.id)}" aria-label="Sélectionner ${esc(p.nom)}">` : ''}${avatar(p, 32)}<span class="mname"><b>${esc(p.nom)}</b>${p.nomNaissance ? ` <span class="note">${esc(birthNameText(p))}</span>` : ''}<br><span class="note">${[a != null ? (p.deces ? `† à ${a} ans` : `${a} ans`) : '', v.length ? `via ${v.map(esc).join(', ')}` : ''].filter(Boolean).join(' · ')}</span></span><span class="ltools"><button type="button" class="sm ghost" data-act="show" data-id="${esc(p.id)}">Voir</button>${!p._o || p._w ? `<button type="button" class="sm ghost" data-act="ep" data-id="${esc(p.id)}">Modifier</button>` : ''}</span></li>`; }).join('')}</ul>`
     : '<p class="empty">Personne dans ce cercle pour l\'instant.</p>'}`, null, 'Enregistrer', true);
+  if (!edit) return;
+  const sel = () => checked('msel');
+  const upd = () => { const n = sel().length; fm.querySelector('#mn') && (fm.querySelector('#mn').textContent = n ? plural(n, 'sélectionnée', 'sélectionnées') : ''); for (const b of fm.querySelectorAll('[data-mq=sub],[data-mq=rm]')) b.disabled = !n; const all = fm.querySelector('#mall'); if (all) { all.checked = n > 0 && n === list.length; all.indeterminate = n > 0 && n < list.length; } };
+  fm.querySelector('#mq')?.addEventListener('input', e => { const q = fold(e.target.value.trim()); for (const l of fm.querySelectorAll('.m-pick label')) l.hidden = !!q && !fold(l.textContent).includes(q); });
+  fm.querySelector('#mall')?.addEventListener('change', e => { for (const x of fm.querySelectorAll('[name=msel]')) x.checked = e.target.checked; upd(); });
+  fm.querySelectorAll('[name=msel]').forEach(x => x.addEventListener('change', upd));
+  fm.querySelectorAll('[data-mq]').forEach(b => b.addEventListener('click', () => {
+    const P = pById();
+    if (b.dataset.mq === 'add') {
+      const ids = checked('madd'); if (!ids.length) return;
+      for (const id of ids) { const p = P.get(id); if (p && !p.cercles.includes(cid)) p.cercles.push(cid); }
+      commit(); openMembers(cid, `${plural(ids.length, 'personne ajoutée', 'personnes ajoutées')}.`);
+    } else if (b.dataset.mq === 'rm') {
+      const ids = sel(), viaSub = ids.filter(id => P.get(id).cercles.some(x => d.has(x) && x !== cid));
+      ask(`Retirer <b>${plural(ids.length, 'personne', 'personnes')}</b> du cercle ${esc(c.nom)} ?${viaSub.length ? ` ${plural(viaSub.length, 'personne est aussi retirée', 'personnes sont aussi retirées')} de ses sous-cercles.` : ''} Les fiches restent.`, () => {
+        for (const id of ids) { const p = P.get(id); p.cercles = p.cercles.filter(x => !d.has(x)); }
+        commit(); setTimeout(() => openMembers(cid, `${plural(ids.length, 'personne retirée', 'personnes retirées')} du cercle.`));
+      }, 'Retirer');
+    } else if (b.dataset.mq === 'sub') {
+      const ids = sel(); formCircle(null, ids, cid, () => openMembers(cid, 'Sous-cercle créé.'));
+    }
+  }));
 }
 const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores }, null, 1);
 function renderStats() {
@@ -638,7 +665,7 @@ fm.addEventListener('submit', async e => { e.preventDefault(); if (onOk && (awai
 fm.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeM(); });
 ov.addEventListener('click', e => { if (e.target === ov) closeM(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) closeM(); });
-const ask = (msg, fn) => modal(`<h3>Confirmer</h3><p>${msg}</p>`, () => { fn(); }, 'Supprimer');
+const ask = (msg, fn, label = 'Supprimer') => modal(`<h3>Confirmer</h3><p>${msg}</p>`, () => { fn(); }, label);
 function alertBox(msg) { modal(`<h3>Attention</h3><p>${esc(msg)}</p>`, null); }
 const circleBoxes = sel => (T => T.order.map(c => `<label class="ck" style="margin-left:${T.depth(c.id) * 18}px"><input type="checkbox" name="c" value="${esc(c.id)}" ${sel.includes(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join(''))(CT()) || '<p class="note">Créez d\'abord un cercle.</p>';
 const checked = name => [...fm.querySelectorAll(`[name=${name}]:checked`)].map(x => x.value);
@@ -830,15 +857,16 @@ function formEvent(e, date, preset) {
 }
 const PALETTE = ['#7b5cd6', '#c4891a', '#2f8fbf', '#b5487a', '#5c8a2e', '#d0632a', '#4b7f8c'];
 /** `members` : personnes à placer dans le nouveau cercle (sélection du tableau). */
-function formCircle(c, members) {
-  const isNew = !c; c = c || { id: uid(), nom: '', couleur: PALETTE[D.cercles.length % PALETTE.length], parent: '' };
+/** `parent` : sur-cercle proposé pour un nouveau cercle ; `after` : à appeler après l'enregistrement (au lieu de fermer). */
+function formCircle(c, members, parent = '', after = null) {
+  const isNew = !c; c = c || { id: uid(), nom: '', couleur: PALETTE[D.cercles.length % PALETTE.length], parent };
   const T = CT(), mine = D.cercles.filter(x => !x._o || x._w);
   const below = T.desc(c.id), above = new Set(T.anc(c.id));
   // Sur-cercle possible : ni lui-même ni un de ses sous-cercles. Sous-cercles possibles : ni lui-même ni un de ses sur-cercles.
   const parents = T.order.filter(x => !below.has(x.id) && (x._o || 0) === (c._o || 0));
   const kids = T.order.filter(x => x.id !== c.id && !above.has(x.id) && mine.includes(x) && (x._o || 0) === (c._o || 0));
   modal(`<h3>${isNew ? 'Nouveau cercle' : 'Modifier le cercle'}</h3><div class="two"><label class="f">Nom<input name="nom" required value="${esc(c.nom)}"></label><label class="f">Couleur<input type="color" name="couleur" value="${col(c.couleur)}"></label></div>
-    <label class="f">Fait partie du cercle<select name="parent"><option value="">— aucun (cercle principal) —</option>${parents.map(x => `<option value="${esc(x.id)}" ${x.id === T.parent(c.id) ? 'selected' : ''}>${indent(T, x)}${esc(x.nom)}</option>`).join('')}</select></label>
+    <label class="f">Fait partie du cercle<select name="parent"><option value="">— aucun (cercle principal) —</option>${parents.map(x => `<option value="${esc(x.id)}" ${x.id === (T.parent(c.id) || c.parent) ? 'selected' : ''}>${indent(T, x)}${esc(x.nom)}</option>`).join('')}</select></label>
     ${kids.length ? `<fieldset><legend>Sous-cercles</legend><p class="note" style="margin:0 0 6px">Cochez les cercles à regrouper dans celui-ci, par exemple les branches d'une famille ou les équipes d'une entreprise. Leurs membres comptent aussi dans ce cercle.</p>${kids.map(x => `<label class="ck" style="margin-left:${T.depth(x.id) * 18}px"><input type="checkbox" name="kid" value="${esc(x.id)}" ${T.parent(x.id) === c.id ? 'checked' : ''}><i class="dot" style="background:${col(x.couleur)}"></i>${esc(x.nom)}</label>`).join('')}</fieldset>` : ''}
     ${members?.length ? `<p class="note">${plural(members.length, 'personne sélectionnée sera ajoutée', 'personnes sélectionnées seront ajoutées')} à ce cercle.</p>` : ''}
     <p class="msg" id="err"></p>`,
@@ -855,9 +883,9 @@ function formCircle(c, members) {
     if (members?.length) {
       const P = pById(); let k = 0;
       for (const id of members) { const p = P.get(id); if (p && !p.cercles.includes(c.id)) { p.cercles.push(c.id); k++; } }
-      SELP.clear(); bulkMsg = `Cercle « ${c.nom} » créé avec ${plural(k, 'personne', 'personnes')}.`;
+      if (!after) { SELP.clear(); bulkMsg = `Cercle « ${c.nom} » créé avec ${plural(k, 'personne', 'personnes')}.`; }
     }
-    commit();
+    commit(); if (after) { after(); return false; }
   });
 }
 /** `l` : lien à modifier ; `withId` : personne pré-remplie pour un nouveau lien. */
