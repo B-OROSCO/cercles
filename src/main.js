@@ -1,5 +1,5 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, ageOf, birthNameText } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, firstName, ageOf, birthNameText } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
@@ -214,7 +214,7 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms.includes(' ') || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms.includes(' ') && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
@@ -695,7 +695,7 @@ function formPerson(p) {
   const preview = () => { fm.querySelector('#pv').innerHTML = avatar({ ...p, nom: displayName({ prenoms: fm.elements.prenoms.value, nomFamille: fm.elements.nomFamille.value, surnom: fm.elements.surnom.value }), photo }, 72); fm.querySelector('#prm').hidden = !photo; };
   modal(`<h3>${isNew ? 'Nouvelle personne' : 'Modifier la personne'}</h3>
     <div class="photo-edit"><span id="pv"></span><div class="btns" style="margin:0"><label class="sm" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 10px;cursor:pointer;font-size:14px;min-height:36px">Choisir une photo<input type="file" id="ph" accept="image/*" hidden></label><button type="button" class="sm ghost" id="prm">Retirer</button></div></div>
-    <div class="two"><label class="f">Nom de famille<input name="nomFamille" value="${esc(p.nomFamille)}" autocomplete="off"></label><label class="f">Prénoms<input name="prenoms" value="${esc(p.prenoms)}" autocomplete="off" placeholder="ex. Claire Marie Louise"></label></div>
+    <div class="two"><label class="f">Nom de famille<input name="nomFamille" value="${esc(p.nomFamille)}" autocomplete="off"></label><label class="f">Prénoms<input name="prenoms" value="${esc(p.prenoms)}" autocomplete="off" placeholder="ex. Claire, Marie, Louise"></label></div>
     <div class="two"><label class="f">Nom de naissance<input name="nomNaissance" value="${esc(p.nomNaissance)}" autocomplete="off" placeholder="si différent, ex. nom de jeune fille"></label><label class="f">Surnom<input name="surnom" value="${esc(p.surnom)}" autocomplete="off" placeholder="facultatif"></label></div>
     <div class="two"><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label><span></span></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
@@ -980,7 +980,7 @@ function importPreview(list, filename) {
     // Couples et parents indiqués dans le fichier : on cherche d'abord parmi les contacts importés, puis dans vos fiches.
     const find = name => {
       const k = nameKey(name);
-      const keys = p => [p.nom, `${p.prenoms} ${p.nomFamille}`, p.nomNaissance && `${p.prenoms.split(' ')[0]} ${p.nomNaissance}`].filter(Boolean).map(nameKey);
+      const keys = p => [p.nom, `${p.prenoms} ${p.nomFamille}`, p.nomNaissance && `${firstName(p.prenoms)} ${p.nomNaissance}`].filter(Boolean).map(nameKey);
       const hits = [...new Set([...made.values()].filter(p => keys(p).includes(k)))];
       if (hits.length === 1) return hits[0];
       const old = D.personnes.filter(p => keys(p).includes(k));

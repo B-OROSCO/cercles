@@ -1,6 +1,6 @@
 // Qualité des données : doublons, mise en forme des noms, incohérences de relations.
 // Fonctions pures, sans DOM.
-import { nameKey, normBirth, displayName } from './model.js';
+import { nameKey, normBirth, displayName, firstName } from './model.js';
 
 const pk = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -46,7 +46,7 @@ function lev(a, b) {
   }
   return prev[n];
 }
-const first = p => fold(String(p.prenoms || '').split(/[\s]/)[0]);
+const first = p => fold(firstName(p.prenoms));
 const fams = p => [p.nomFamille, p.nomNaissance].map(x => nameKey(x)).filter(Boolean);
 const digits = s => String(s || '').replace(/\D/g, '').replace(/^33/, '0').slice(-9);
 

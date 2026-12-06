@@ -149,8 +149,12 @@ export function normGenre(v) {
    prenoms : tous les prénoms (« Claire Marie ») ; nomFamille : « Martin » ; surnom : « Clacla ».
    nom : nom d'usage affiché partout, dérivé (premier prénom + nom de famille). */
 const clean = v => S(v).replace(/\s+/g, ' ').trim();
+/** Prénom d'usage : le premier de la liste (« Jean-Marie, Pierre » → Jean-Marie ; sans virgule, le premier mot). */
+export const firstName = s => { s = clean(s); return (s.includes(',') ? s.split(',')[0] : s.split(' ')[0]).trim(); };
+/** Liste de prénoms nettoyée : « Claire ,Marie,  Louise, » → « Claire, Marie, Louise ». */
+export const cleanPrenoms = s => clean(s).replace(/\s*,\s*/g, ', ').replace(/^,\s*|,\s*$/g, '').replace(/(, )+/g, ', ');
 export function displayName(p) {
-  const first = clean(p.prenoms).split(' ')[0] || '';
+  const first = firstName(p.prenoms) || '';
   return [first, clean(p.nomFamille)].filter(Boolean).join(' ') || clean(p.surnom) || 'Sans nom';
 }
 /** Découpe un nom complet : premier mot = prénom, le reste = nom de famille. */
@@ -165,7 +169,7 @@ export const searchText = p => [p.prenoms, p.nomFamille, p.nomNaissance, p.surno
 export const birthNameText = p => (p.nomNaissance ? `${p.genre === 'f' ? 'née' : p.genre === 'h' ? 'né' : 'né·e'} ${p.nomNaissance}` : '');
 
 export function normPerson(p) {
-  let prenoms = clean(p.prenoms), nomFamille = clean(p.nomFamille);
+  let prenoms = cleanPrenoms(p.prenoms), nomFamille = clean(p.nomFamille);
   if (!prenoms && !nomFamille) ({ prenoms, nomFamille } = splitFullName(p.nom));
   const q = { prenoms, nomFamille, surnom: clean(p.surnom) };
   const nn = clean(p.nomNaissance);

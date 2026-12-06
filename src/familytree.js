@@ -25,7 +25,8 @@ export function familyDegree(E, id) {
 
 /**
  * Place la famille de `rootId` sur `up` générations au-dessus et `down` en dessous.
- * opts.mode : 'famille' (tous les liens), 'asc' (ascendance seule), 'desc' (descendance et conjoints).
+ * opts.mode : 'famille' (tous les liens), 'asc' (ascendance seule), 'desc' (descendance et conjoints),
+ *   'lignee' (ascendants et descendants propres de la personne : ni frères et sœurs, ni oncles, ni cousins).
  * opts.hidden : personnes masquées (et ce qui n'est joignable qu'à travers elles) ; opts.allies : false pour masquer les conjoints par alliance.
  * Renvoie { nodes: [{ id, gen, x }], couples: [[a, b]], filiations: [{ parents: [ids], child }], fratries: [[a, b]] }.
  * x est un rang (0, 1, 2…) centré sur 0 ; à multiplier par l'écart voulu.
@@ -41,6 +42,13 @@ export function familyLayout(D, rootId, up = 3, down = 3, opts = {}) {
       if (gen.has(y) || hidden.has(y) || gy < -up || gy > down) return;
       gen.set(y, gy); q.push(y); if (stop) terminal.add(y);
     };
+    if (mode === 'lignee') {
+      // On ne remonte que depuis la racine et ses ascendants, on ne descend que depuis la racine et ses descendants.
+      if (g <= 0) for (const p of E.parentsOf.get(x) || []) visit(p, g - 1);
+      if (g >= 0) for (const c of E.childrenOf.get(x) || []) visit(c, g + 1);
+      if (allies && g >= 0) for (const s of E.spouses.get(x) || []) visit(s, g, true);
+      continue;
+    }
     if (mode !== 'desc') for (const p of E.parentsOf.get(x) || []) visit(p, g - 1);
     if (mode !== 'asc') for (const c of E.childrenOf.get(x) || []) visit(c, g + 1);
     if (mode === 'famille') {
