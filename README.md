@@ -43,18 +43,25 @@ npm run build    # version de production dans dist/
 
 `npm run build` produit le dossier `dist/`, un site statique qui marche à la racine d'un domaine ou dans un sous-dossier. Deux façons de le publier :
 
-- **À la main** : déposez le contenu de `dist/` (`index.html` et le dossier `assets/`) dans le dossier web de l'hébergement, via le gestionnaire de fichiers du panneau LWS ou un client FTP.
+- **À la main** : déposez le contenu de `dist/` (`index.html`, `.htaccess` et les dossiers `assets/` et `api/`) dans le dossier web de l'hébergement, via le gestionnaire de fichiers du panneau LWS ou un client FTP.
 - **Automatiquement** : le workflow `.github/workflows/deploy-lws.yml` publie par FTP à chaque mise à jour de `main`. Renseignez une fois, dans *Settings → Secrets and variables → Actions*, les variables `FTP_SERVER`, `FTP_USERNAME` et `FTP_DIR` (dossier web, ex. `public_html/`), ainsi que le secret `FTP_PASSWORD`.
 
 ### Installation des comptes (une seule fois)
 
 1. Dans le panneau LWS, créez une base PostgreSQL (ou MySQL) et notez le serveur, le port s'il n'est pas habituel, le nom de la base, l'utilisateur et son mot de passe.
-2. Ouvrez `https://votre-site/api/install.php`, choisissez le type de base, saisissez ces informations puis l'e-mail et le mot de passe du compte administrateur.
-3. La page écrit `api/config.php` sur le serveur (jamais dans le dépôt), crée les tables (préfixe `cx_`) et le dossier protégé `api/data/` des pièces jointes. Elle se désactive ensuite d'elle-même.
+2. Par FTP (ou le gestionnaire de fichiers LWS), créez dans le dossier `api/` du site un fichier vide nommé `AUTORISER-INSTALLATION` (sans extension). Sans lui, la page d'installation refuse tout : personne d'autre ne peut installer Cercles à votre place. Il est effacé automatiquement après l'installation.
+3. Ouvrez `https://votre-site/api/install.php`, choisissez le type de base, saisissez ces informations puis l'e-mail et le mot de passe du compte administrateur.
+4. La page écrit `api/config.php` sur le serveur (jamais dans le dépôt), crée les tables (préfixe `cx_`) et le dossier protégé `api/data/` des pièces jointes. Elle se désactive ensuite d'elle-même.
 
 Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.
 
-L'API (`api/index.php`) utilise des sessions PHP (cookie `HttpOnly`, `SameSite=Strict`), des mots de passe hachés (`password_hash`), un en-tête obligatoire contre les requêtes venues d'autres sites et une limite de 10 essais de connexion ratés par quart d'heure.
+### Sécurité et données personnelles
+
+- **Site** (`public/.htaccess`, copié à la racine) : redirection vers HTTPS (activez le certificat SSL gratuit dans le panneau LWS), HSTS, politique de contenu (CSP) qui n'autorise que le site lui-même, `Referrer-Policy: no-referrer`, interdiction d'affichage dans un cadre, fichiers cachés (dont l'état du déploiement FTP) jamais servis. Les polices sont servies par le site (aucun appel à Google Fonts).
+- **API** : requêtes SQL préparées, mots de passe hachés (`password_hash`, rehachés si l'algorithme évolue), sessions PHP (cookie `HttpOnly`, `SameSite=Strict`, mode strict, fermeture après 4 h d'inactivité et au plus tard 7 jours), un en-tête obligatoire et POST imposé pour toute modification, 10 essais de connexion ratés par quart d'heure par adresse IP et par compte, temps de réponse identique que le compte existe ou non.
+- **Partages** : un invité en modification ne peut ni changer l'appartenance d'une personne à des cercles qui ne lui sont pas partagés, ni supprimer une personne présente ailleurs, ni écraser un objet ou une pièce jointe hors de son partage. Seul l'administrateur voit la liste des comptes ; les autres partagent en saisissant une adresse.
+- **Pièces jointes** : 25 Mo par fichier, 500 Mo par compte.
+- **RGPD** : page « Confidentialité » (connexion, invitation, Mon compte, onglet Données) ; « Supprimer mon compte » efface le compte et toutes ses données ; les invitations jamais acceptées sont effacées après 6 mois, les essais de connexion après 15 minutes ; l'administrateur télécharge une sauvegarde complète du serveur (tables et pièces jointes, en .zip) depuis Mon compte.
 
 ## Structure
 

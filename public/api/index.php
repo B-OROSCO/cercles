@@ -1,5 +1,5 @@
 <?php
-// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|file|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user
+// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
@@ -9,19 +9,24 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($a === 'invitation' && cx_installed()) { try { invitation_info(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 if ($a === 'session') {
     if (!cx_installed()) cx_json(['installed' => false, 'user' => null]);
-    cx_json(['installed' => true, 'user' => cx_user()]);
+    try { $u = cx_user(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); }
+    cx_json(['installed' => true, 'user' => $u, 'contact' => $u ? cx_contact() : null]);
 }
 if (!cx_installed()) cx_fail('Application non installée.', 503);
+// Lecture seule en GET ; tout ce qui modifie passe par POST, avec l'en-tête de l'application.
+const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup'];
+if (!in_array($a, CX_GET, true) && $method !== 'POST') cx_fail('Méthode non autorisée.', 405);
 if ($method !== 'GET') cx_require_app_header();
 
 try {
     switch ($a) {
         case 'login': login(); break;
-        case 'logout': cx_session(); $_SESSION = []; session_destroy(); cx_json(['ok' => true]);
+        case 'logout': cx_logout_session(); cx_json(['ok' => true]);
         case 'data': data(cx_require_user()); break;
         case 'sync': sync(cx_require_user()); break;
         case 'profile': profile(cx_require_user()); break;
         case 'password': password(cx_require_user()); break;
+        case 'delete_me': delete_me(cx_require_user()); break;
         case 'upload': upload(cx_require_user()); break;
         case 'file': file_get(cx_require_user()); break;
         case 'delfiles': delfiles(cx_require_user()); break;
@@ -32,6 +37,7 @@ try {
         case 'invite': invite(cx_require_admin()); break;
         case 'admin_users': admin_users(cx_require_admin()); break;
         case 'admin_user': admin_user(cx_require_admin()); break;
+        case 'backup': backup(cx_require_admin()); break;
         default: cx_fail('Action inconnue.', 404);
     }
 } catch (Throwable $e) {
@@ -43,23 +49,34 @@ function login(): void {
     $db = cx_db();
     $ip = substr($_SERVER['REMOTE_ADDR'] ?? '?', 0, 45);
     $db->prepare('DELETE FROM cx_attempts WHERE tried < ?')->execute([cx_time(-900)]);
-    $st = $db->prepare('SELECT COUNT(*) FROM cx_attempts WHERE ip = ?');
-    $st->execute([$ip]);
-    if ((int)$st->fetchColumn() >= 10) cx_fail('Trop d\'essais. Réessayez dans un quart d\'heure.', 429);
     $b = cx_body();
     $email = strtolower(trim((string)($b['email'] ?? '')));
+    // Essais comptés par adresse IP et par compte (empreinte de l'e-mail, rangée dans la même colonne).
+    $acct = 'u:' . substr(hash('sha256', $email), 0, 40);
+    $st = $db->prepare('SELECT SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END), SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END) FROM cx_attempts WHERE ip IN (?, ?)');
+    $st->execute([$ip, $acct, $ip, $acct]);
+    $r = $st->fetch(PDO::FETCH_NUM) ?: [0, 0];
+    $r = array_values((array)$r);
+    if ((int)($r[0] ?? 0) >= 10 || (int)($r[1] ?? 0) >= 10) cx_fail('Trop d\'essais. Réessayez dans un quart d\'heure.', 429);
     $st = $db->prepare('SELECT id, pass FROM cx_users WHERE email = ?');
     $st->execute([$email]);
     $u = $st->fetch();
-    if (!$u || !password_verify((string)($b['password'] ?? ''), $u['pass'])) {
-        $db->prepare('INSERT INTO cx_attempts (ip, tried) VALUES (?, ?)')->execute([$ip, cx_time()]);
+    // Même temps de réponse, que le compte existe ou non : on ne peut pas deviner les adresses inscrites.
+    $hash = $u ? (string)$u['pass'] : '$2y$10$wcyxS82.MueJS3ge9/m./ejEiW4oiCfVVNh49MQKmCvFPJawhwNiS';
+    $ok = password_verify((string)($b['password'] ?? ''), $hash) && $u;
+    if (!$ok) {
+        $ins = $db->prepare('INSERT INTO cx_attempts (ip, tried) VALUES (?, ?)');
+        $ins->execute([$ip, cx_time()]);
+        $ins->execute([$acct, cx_time()]);
         usleep(400000);
         cx_fail('E-mail ou mot de passe incorrect.', 401);
     }
-    cx_session();
-    session_regenerate_id(true);
-    $_SESSION['uid'] = (int)$u['id'];
-    cx_json(['user' => cx_user()]);
+    if (password_needs_rehash($u['pass'], PASSWORD_DEFAULT)) {
+        $db->prepare('UPDATE cx_users SET pass = ? WHERE id = ?')->execute([password_hash((string)$b['password'], PASSWORD_DEFAULT), $u['id']]);
+    }
+    cx_login_session((int)$u['id']);
+    try { cx_cleanup(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); }
+    cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 
 /** Toutes les données de l'utilisateur, au format de l'application. */
@@ -103,6 +120,7 @@ function sync(array $u): void {
     $up = $db->prepare(cx_upsert('cx_items', ['owner_id', 'coll', 'id', 'data', 'updated'], ['owner_id', 'coll', 'id']));
     $del = $db->prepare('DELETE FROM cx_items WHERE owner_id = ? AND coll = ? AND id = ?');
     $delShares = $db->prepare('DELETE FROM cx_shares WHERE owner_id = ? AND cercle_id = ?');
+    $ex = $db->prepare('SELECT 1 FROM cx_items WHERE owner_id = ? AND coll = ? AND id = ?');
     $n = 0;
     foreach (CX_COLLS as $c) {
         foreach (($b['upsert'][$c] ?? []) as $o) {
@@ -113,7 +131,13 @@ function sync(array $u): void {
                 $view ??= cx_shared_view($me);
                 $v = $view[$owner] ?? null;
                 $old = $v['items'][$c][$o['id']] ?? null;
-                if (!$v || ($old ? !$old[1] : !cx_shared_can_write($v, $c, $o))) { $refus[] = ['coll' => $c, 'id' => $o['id']]; continue; }
+                $ok = $v && ($old ? $old[1] && cx_shared_update_ok($v, $c, $old[0], $o) : cx_shared_can_write($v, $c, $o));
+                if ($ok && !$old) {
+                    // Nouvel objet : son identifiant ne doit pas écraser un objet du propriétaire qui n'est pas partagé.
+                    $ex->execute([$owner, $c, $o['id']]);
+                    $ok = !$ex->fetchColumn();
+                }
+                if (!$ok) { $refus[] = ['coll' => $c, 'id' => $o['id']]; continue; }
             }
             $json = json_encode($o, JSON_UNESCAPED_UNICODE);
             if (strlen($json) > 4000000) { $refus[] = ['coll' => $c, 'id' => $o['id']]; continue; }
@@ -126,7 +150,7 @@ function sync(array $u): void {
             if ($owner !== $me) {
                 $view ??= cx_shared_view($me);
                 $old = $view[$owner]['items'][$c][$id] ?? null;
-                if (!$old || !$old[1] || $c === 'cercles') { $refus[] = ['coll' => $c, 'id' => $id]; continue; }
+                if (!$old || !$old[1] || !cx_shared_delete_ok($view[$owner], $c, $old[0])) { $refus[] = ['coll' => $c, 'id' => $id]; continue; }
             }
             $del->execute([$owner, $c, $id]); $n++;
             if ($c === 'cercles' && $owner === $me) $delShares->execute([$me, $id]);
@@ -140,10 +164,17 @@ function sync(array $u): void {
     cx_json(['ok' => true, 'n' => $n, 'refus' => $refus]);
 }
 
-/** Les autres utilisateurs, pour choisir avec qui partager. */
+/**
+ * Les autres utilisateurs, pour choisir avec qui partager.
+ * L'administrateur voit tous les comptes ; les autres ne voient que les comptes avec qui un partage existe déjà
+ * (dans un sens ou dans l'autre), et partagent avec quelqu'un de nouveau en saisissant son adresse.
+ */
 function users(array $u): void {
-    $st = cx_db()->prepare('SELECT id, email FROM cx_users WHERE id <> ? AND invite_token IS NULL ORDER BY email');
-    $st->execute([$u['id']]);
+    $sql = $u['role'] === 'admin'
+        ? "SELECT id, email FROM cx_users WHERE id <> ? AND pass NOT LIKE '!%' ORDER BY email"
+        : "SELECT id, email FROM cx_users WHERE id <> ? AND pass NOT LIKE '!%' AND id IN (SELECT user_id FROM cx_shares WHERE owner_id = ? UNION SELECT owner_id FROM cx_shares WHERE user_id = ?) ORDER BY email";
+    $st = cx_db()->prepare($sql);
+    $st->execute($u['role'] === 'admin' ? [$u['id']] : [$u['id'], $u['id'], $u['id']]);
     cx_json(['users' => array_map(fn($r) => ['id' => (int)$r['id'], 'email' => $r['email']], $st->fetchAll())]);
 }
 /** Partage d'un de mes cercles : { cercle, user, droit: 'lire' | 'modifier' | null (retirer) }. */
@@ -152,6 +183,13 @@ function share(array $u): void {
     $db = cx_db();
     $cid = $b['cercle'] ?? null; $to = (int)($b['user'] ?? 0); $droit = $b['droit'] ?? null;
     if (!cx_valid_id($cid)) cx_fail('Cercle invalide.');
+    if (!$to && isset($b['email'])) {
+        // Partage avec une adresse saisie (les utilisateurs non administrateurs ne voient pas la liste des comptes).
+        $st = $db->prepare("SELECT id FROM cx_users WHERE email = ? AND pass NOT LIKE '!%'");
+        $st->execute([strtolower(trim((string)$b['email']))]);
+        $to = (int)$st->fetchColumn();
+        if (!$to) cx_fail('Aucun compte actif avec cette adresse. L\'administrateur peut en créer un.');
+    }
     $st = $db->prepare("SELECT 1 FROM cx_items WHERE owner_id = ? AND coll = 'cercles' AND id = ?");
     $st->execute([$u['id'], $cid]);
     if (!$st->fetchColumn()) cx_fail('Ce cercle n\'est pas à vous, ou il n\'est pas encore enregistré.', 403);
@@ -164,7 +202,9 @@ function share(array $u): void {
     $st->execute([$to, $u['id']]);
     if (!$st->fetchColumn()) cx_fail('Utilisateur inconnu.');
     $db->prepare(cx_upsert('cx_shares', ['owner_id', 'cercle_id', 'user_id', 'droit'], ['owner_id', 'cercle_id', 'user_id']))->execute([$u['id'], $cid, $to, $droit]);
-    cx_json(['ok' => true]);
+    $st = $db->prepare('SELECT email FROM cx_users WHERE id = ?');
+    $st->execute([$to]);
+    cx_json(['ok' => true, 'user' => $to, 'email' => $st->fetchColumn()]);
 }
 
 /** Relie le compte à une personne de l'annuaire. */
@@ -187,6 +227,28 @@ function password(array $u): void {
     cx_json(['ok' => true]);
 }
 
+/** L'utilisateur supprime son compte et toutes ses données (droit à l'effacement). Mot de passe exigé. */
+function delete_me(array $u): void {
+    $b = cx_body();
+    $db = cx_db();
+    $st = $db->prepare('SELECT pass FROM cx_users WHERE id = ?');
+    $st->execute([$u['id']]);
+    if (!password_verify((string)($b['password'] ?? ''), (string)$st->fetchColumn())) cx_fail('Mot de passe incorrect.', 403);
+    if ($u['role'] === 'admin') {
+        $st = $db->prepare("SELECT COUNT(*) FROM cx_users WHERE role = 'admin' AND id <> ?");
+        $st->execute([$u['id']]);
+        if (!(int)$st->fetchColumn()) cx_fail('Vous êtes le seul administrateur : nommez-en un autre avant de supprimer votre compte.');
+    }
+    cx_delete_account((int)$u['id']);
+    cx_logout_session();
+    cx_json(['ok' => true]);
+}
+/** Adresse à contacter pour les questions sur les données (le premier administrateur). */
+function cx_contact(): ?string {
+    $st = cx_db()->query("SELECT email FROM cx_users WHERE role = 'admin' ORDER BY id LIMIT 1");
+    return $st->fetchColumn() ?: null;
+}
+
 /* ---------- pièces jointes ---------- */
 function upload(array $u): void {
     $id = $_POST['id'] ?? '';
@@ -200,7 +262,15 @@ function upload(array $u): void {
         $v = cx_shared_view($owner)[(int)$_POST['o']] ?? null;
         if (!$v || !array_filter($v['cercles'])) cx_fail('Ce partage ne permet pas d\'ajouter des fichiers.', 403);
         $owner = (int)$_POST['o'];
+        // Remplacer un fichier existant du propriétaire : seulement s'il est joint à un évènement modifiable partagé.
+        $st = cx_db()->prepare('SELECT 1 FROM cx_files WHERE owner_id = ? AND id = ?');
+        $st->execute([$owner, $id]);
+        if ($st->fetchColumn() && !cx_shared_file_writable($v, $id)) cx_fail('Ce partage ne permet pas de remplacer ce fichier.', 403);
     }
+    // Place occupée par les pièces jointes du compte (le fichier remplacé ne compte pas).
+    $st = cx_db()->prepare('SELECT COALESCE(SUM(taille), 0) FROM cx_files WHERE owner_id = ? AND id <> ?');
+    $st->execute([$owner, $id]);
+    if ((int)$st->fetchColumn() + (int)$f['size'] > CX_QUOTA) cx_fail('Espace des pièces jointes plein (' . (CX_QUOTA >> 20) . ' Mo par compte). Supprimez des fichiers avant d\'en ajouter.', 413);
     $dir = cx_data_dir();
     $name = bin2hex(random_bytes(16));
     if (!move_uploaded_file($f['tmp_name'], "$dir/$name")) cx_fail('Enregistrement du fichier impossible.', 500);
@@ -291,10 +361,8 @@ function accept(): void {
     $p = (string)($b['password'] ?? '');
     if (strlen($p) < 10) cx_fail('Le mot de passe doit faire au moins 10 caractères.');
     cx_db()->prepare('UPDATE cx_users SET pass = ?, invite_token = NULL, invite_expires = NULL WHERE id = ?')->execute([password_hash($p, PASSWORD_DEFAULT), $u['id']]);
-    cx_session();
-    session_regenerate_id(true);
-    $_SESSION['uid'] = (int)$u['id'];
-    cx_json(['user' => cx_user()]);
+    cx_login_session((int)$u['id']);
+    cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 /** Compte créé depuis une personne : { personne_id, email, partages: [{ cercle, droit }] }. */
 function invite(array $admin): void {
@@ -309,7 +377,7 @@ function invite(array $admin): void {
     if ($st->fetchColumn()) cx_fail('Un compte existe déjà avec cette adresse.');
     $db->beginTransaction();
     $ins = $db->prepare("INSERT INTO cx_users (email, pass, role, personne_id, created) VALUES (?, ?, 'user', ?, ?)" . (cx_pg() ? ' RETURNING id' : ''));
-    $ins->execute([$email, password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), $pid, cx_time()]);
+    $ins->execute([$email, cx_unusable_pass(), $pid, cx_time()]);
     $uid = (int)(cx_pg() ? $ins->fetchColumn() : $db->lastInsertId());
     $own = $db->prepare("SELECT 1 FROM cx_items WHERE owner_id = ? AND coll = 'cercles' AND id = ?");
     $sh = $db->prepare(cx_upsert('cx_shares', ['owner_id', 'cercle_id', 'user_id', 'droit'], ['owner_id', 'cercle_id', 'user_id']));
@@ -343,16 +411,45 @@ function admin_user(array $admin): void {
             $db->prepare('UPDATE cx_users SET role = ? WHERE id = ?')->execute([($b['role'] ?? '') === 'admin' ? 'admin' : 'user', $id]);
             cx_json(['ok' => true]);
         case 'supprimer':
-            if ($id === (int)$admin['id']) cx_fail('Vous ne pouvez pas supprimer votre propre compte.');
-            $f = $db->prepare('SELECT path FROM cx_files WHERE owner_id = ?');
-            $f->execute([$id]);
-            foreach ($f->fetchAll(PDO::FETCH_COLUMN) as $p) @unlink(cx_data_dir() . "/$p");
-            $db->beginTransaction();
-            foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
-                $db->prepare($sql)->execute(substr_count($sql, '?') === 2 ? [$id, $id] : [$id]);
-            }
-            $db->commit();
+            if ($id === (int)$admin['id']) cx_fail('Vous ne pouvez pas supprimer votre propre compte d\'ici : passez par Mon compte.');
+            cx_delete_account($id);
             cx_json(['ok' => true]);
     }
     cx_fail('Action inconnue.');
+}
+
+/**
+ * Sauvegarde complète du serveur, pour l'administrateur : toutes les tables (sans les jetons d'invitation)
+ * et toutes les pièces jointes, dans un .zip (ou un .json sans pièces jointes si l'extension zip manque).
+ */
+function backup(array $admin): void {
+    $db = cx_db();
+    $out = ['cercles_backup' => 1, 'schema' => CX_SCHEMA, 'date' => cx_time(), 'tables' => []];
+    $out['tables']['cx_users'] = $db->query('SELECT id, email, pass, role, personne_id, created FROM cx_users ORDER BY id')->fetchAll();
+    foreach (['cx_items', 'cx_prefs', 'cx_files', 'cx_shares'] as $t) $out['tables'][$t] = $db->query("SELECT * FROM $t")->fetchAll();
+    $name = 'cercles-serveur-' . date('Y-m-d');
+    $json = json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (!class_exists('ZipArchive')) {
+        header('Content-Type: application/json; charset=utf-8');
+        header("Content-Disposition: attachment; filename=\"$name.json\"");
+        header('Cache-Control: no-store');
+        echo $json;
+        exit;
+    }
+    $tmp = tempnam(sys_get_temp_dir(), 'cxb');
+    $zip = new ZipArchive();
+    if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) cx_fail('Création de la sauvegarde impossible.', 500);
+    $zip->addFromString('cercles.json', $json);
+    foreach ($out['tables']['cx_files'] as $f) {
+        $p = cx_data_dir() . '/' . $f['path'];
+        if (preg_match('/^[a-f0-9]{32}$/', (string)$f['path']) && is_file($p)) $zip->addFile($p, 'fichiers/' . $f['path']);
+    }
+    $zip->close();
+    header('Content-Type: application/zip');
+    header("Content-Disposition: attachment; filename=\"$name.zip\"");
+    header('Content-Length: ' . filesize($tmp));
+    header('Cache-Control: no-store');
+    readfile($tmp);
+    @unlink($tmp);
+    exit;
 }

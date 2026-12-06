@@ -3,6 +3,7 @@ import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLab
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
+import { privacyHTML } from './privacy.js';
 import { buildFamily, relatives } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
@@ -1091,19 +1092,23 @@ async function openShare(cid) {
     return `<h3>Partager « ${esc(c.nom)} »</h3>
       <p class="note">Les utilisateurs avec qui vous partagez ce cercle (et ses sous-cercles) voient ses membres, ses évènements (avec leurs images et documents) et les liens entre ses membres. Avec le droit de modification, elles peuvent aussi les modifier et en ajouter.</p>
       <ul class="list" id="shl">${l.map(d => `<li><b>${esc(d.email)}</b><span style="display:flex;gap:8px;align-items:center"><select data-shd="${d.user}" aria-label="Droit de ${esc(d.email)}"><option value="lire" ${d.droit === 'lire' ? 'selected' : ''}>lecture</option><option value="modifier" ${d.droit === 'modifier' ? 'selected' : ''}>modification</option></select><button type="button" class="sm ghost danger" data-shx="${d.user}">Retirer</button></span></li>`).join('') || '<li class="note">Ce cercle n\'est partagé avec personne.</li>'}</ul>
-      ${free.length ? `<fieldset><legend>Ajouter</legend><div class="two"><label class="f">Utilisateur<select id="shu">${free.map(u => `<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select></label><label class="f">Droit<select id="shr"><option value="lire">lecture</option><option value="modifier">modification</option></select></label></div><button type="button" class="pri sm" id="sha">Partager</button></fieldset>`
-        : `<p class="note">${users.length ? 'Tous les utilisateurs ont déjà accès à ce cercle.' : 'Il n\'y a pas encore d\'autre utilisateur.' + (S.user.role === 'admin' ? ' Créez-en depuis la fiche d\'une personne (bouton « Créer un compte »).' : '')}</p>`}
+      ${S.user.role !== 'admin' ? `<fieldset><legend>Ajouter</legend><div class="two"><label class="f">E-mail de son compte<input type="email" id="shm" autocomplete="off"></label><label class="f">Droit<select id="shmr"><option value="lire">lecture</option><option value="modifier">modification</option></select></label></div><button type="button" class="pri sm" id="shma">Partager</button></fieldset>` : ''}
+      ${free.length ? `<fieldset><legend>${S.user.role === 'admin' ? 'Ajouter' : 'Ajouter une personne déjà connue'}</legend><div class="two"><label class="f">Utilisateur<select id="shu">${free.map(u => `<option value="${u.id}">${esc(u.email)}</option>`).join('')}</select></label><label class="f">Droit<select id="shr"><option value="lire">lecture</option><option value="modifier">modification</option></select></label></div><button type="button" class="pri sm" id="sha">Partager</button></fieldset>`
+        : S.user.role !== 'admin' ? '' : `<p class="note">${users.length ? 'Tous les utilisateurs ont déjà accès à ce cercle.' : 'Il n\'y a pas encore d\'autre utilisateur.' + (S.user.role === 'admin' ? ' Créez-en depuis la fiche d\'une personne (bouton « Créer un compte »).' : '')}</p>`}
       <p class="msg" id="err"></p>`;
   };
   const refresh = () => { const box = fm.querySelector('.acts'); fm.innerHTML = draw(); fm.append(box); bind(); renderCircles(); };
-  const send = async (user, droit) => {
-    try { await api('share', { cercle: cid, user, droit }); } catch (e) { fm.querySelector('#err').textContent = e.message; return; }
+  const send = async (user, droit, email) => {
+    let r;
+    try { r = await api('share', email ? { cercle: cid, email, droit } : { cercle: cid, user, droit }); } catch (e) { fm.querySelector('#err').textContent = e.message; return; }
+    if (email) { user = r.user; if (!users.some(u => u.id === user)) users.push({ id: user, email: r.email }); }
     SH.donnes = SH.donnes.filter(d => !(d.cercle === cid && d.user === user));
-    if (droit) SH.donnes.push({ cercle: cid, user, email: users.find(u => u.id === user)?.email || '', droit });
+    if (droit) SH.donnes.push({ cercle: cid, user, email: users.find(u => u.id === user)?.email || r?.email || '', droit });
     refresh();
   };
   const bind = () => {
     fm.querySelector('#sha')?.addEventListener('click', () => send(+fm.querySelector('#shu').value, fm.querySelector('#shr').value));
+    fm.querySelector('#shma')?.addEventListener('click', () => { const m = fm.querySelector('#shm').value.trim(); if (m) send(0, fm.querySelector('#shmr').value, m); });
     for (const x of fm.querySelectorAll('[data-shd]')) x.addEventListener('change', () => send(+x.dataset.shd, x.value));
     for (const x of fm.querySelectorAll('[data-shx]')) x.addEventListener('click', () => send(+x.dataset.shx, null));
   };
@@ -1241,7 +1246,7 @@ function openAcct() {
   const cur = moiId();
   let hasLocal = false; try { hasLocal = !!localStorage.getItem(KEY); } catch { /* ignoré */ }
   modal(`<h3>Mon compte</h3>
-    <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b> <button type="button" class="sm" data-act="users">Gérer les utilisateurs</button>' : ''}</p>
+    <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b> <button type="button" class="sm" data-act="users">Gérer les utilisateurs</button> <button type="button" class="sm" data-act="srvbackup" title="Toutes les tables et toutes les pièces jointes, dans un fichier .zip">Sauvegarde du serveur</button>' : ''}</p>
     <label>Ma fiche <select name="moi"><option value="">— non reliée —</option>${ps.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
     <p class="note">La personne qui vous représente dans vos cercles.</p>
     <fieldset><legend>Changer le mot de passe</legend>
@@ -1249,6 +1254,7 @@ function openAcct() {
       <label>Nouveau (10 caractères minimum) <input name="pn" type="password" autocomplete="new-password"></label>
       <label>Nouveau, à nouveau <input name="pn2" type="password" autocomplete="new-password"></label>
     </fieldset>
+    <p class="note"><button type="button" class="sm ghost" data-act="privacy">Confidentialité et vos droits</button> <button type="button" class="sm ghost danger" data-act="delme">Supprimer mon compte</button></p>
     ${hasLocal ? '<p class="note">Une ancienne copie des données est conservée dans ce navigateur. <button type="button" class="sm" data-act="clearlocal">L\'effacer de ce navigateur</button></p>' : ''}
     <p class="msg" id="err"></p>`,
   async f => {
@@ -1264,6 +1270,19 @@ function openAcct() {
     renderBanner(); all(); if (sel && !String(sel).startsWith('ev:')) panel();
   }, 'Enregistrer', false, '<button type="button" class="ghost danger" data-act="logout">Se déconnecter</button>');
 }
+function deleteMe() {
+  modal(`<h3>Supprimer mon compte</h3>
+    <p>Votre compte et <b>toutes les données qu'il contient</b> (personnes, cercles, évènements, liens, images et documents) seront effacés du serveur, ainsi que vos partages. C'est définitif.</p>
+    <p class="note">Pensez à télécharger d'abord la sauvegarde complète (onglet Données) si vous voulez en garder une copie.</p>
+    <label>Votre mot de passe, pour confirmer <input name="pw" type="password" autocomplete="current-password" required></label>
+    <p class="msg" id="err"></p>`,
+  async f => {
+    try { await api('delete_me', { password: f.pw.value }); } catch (e) { $('#err').textContent = e.message; return false; }
+    try { localStorage.removeItem(KEY); } catch { /* ignoré */ }
+    clearLocal().catch(() => {});
+    location.reload();
+  }, 'Supprimer définitivement');
+}
 async function logout() {
   await flush();
   if (pending() && !confirm('Des modifications ne sont pas encore enregistrées sur le serveur. Se déconnecter quand même ?')) return;
@@ -1278,11 +1297,15 @@ if (S.remote) {
     const a = e.target.closest('[data-act]')?.dataset.act;
     if (a === 'acct') openAcct();
     else if (a === 'logout') logout();
+    else if (a === 'delme') deleteMe();
+    else if (a === 'srvbackup') location.href = 'api/index.php?a=backup';
     else if (a === 'reprise') reprise();
     else if (a === 'noreprise') { markRepris(); renderBanner(); }
     else if (a === 'clearlocal') ask('Effacer la copie des données conservée dans ce navigateur ? Celles de votre compte ne changent pas.', () => { try { localStorage.removeItem(KEY); } catch { /* ignoré */ } clearLocal().catch(() => {}); });
   });
 }
+
+document.addEventListener('click', e => { if (e.target.closest('[data-act=privacy]')) modal(privacyHTML({ remote: S.remote, contact: S.contact }), null); });
 
 /* ---------- navigation ---------- */
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });

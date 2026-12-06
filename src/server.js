@@ -2,7 +2,9 @@
 // Sans API PHP (développement local, simple hébergement statique), l'application reste en mode navigateur.
 
 export const COLLS = ['cercles', 'personnes', 'evenements', 'liens'];
-export const S = { remote: false, installed: true, user: null, data: null };
+import { privacyHTML } from './privacy.js';
+
+export const S = { remote: false, installed: true, user: null, data: null, contact: null };
 
 export class ApiError extends Error {
   constructor(msg, status) { super(msg); this.status = status; }
@@ -33,7 +35,7 @@ export async function detect() {
     if (!(r.headers.get('content-type') || '').includes('json')) return false;
     const j = await r.json();
     if (!j || !('installed' in j)) return false;
-    Object.assign(S, { remote: true, installed: !!j.installed, user: j.user || null });
+    Object.assign(S, { remote: true, installed: !!j.installed, user: j.user || null, contact: j.contact || null });
     return true;
   } catch { return false; }
 }
@@ -169,6 +171,7 @@ export async function flush() {
 }
 
 /* ---------- écran de connexion ---------- */
+const privacyBox = () => `<details class="privacy"><summary>Confidentialité</summary>${privacyHTML({ contact: S.contact })}</details>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Affiche l'écran de connexion et résout avec l'utilisateur connecté. */
@@ -184,6 +187,7 @@ export function loginScreen(message = '') {
       <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
       <p class="msg" role="alert"></p>
       <button class="pri">Se connecter</button>
+      ${privacyBox()}
     </form>`;
     const f = el.querySelector('form'), m = el.querySelector('.msg');
     f.email.focus();
@@ -192,7 +196,7 @@ export function loginScreen(message = '') {
       const b = f.querySelector('button'); b.disabled = true;
       try {
         const r = await api('login', { email: f.email.value.trim(), password: f.password.value });
-        S.user = r.user; el.hidden = true; el.innerHTML = ''; resolve(r.user);
+        S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user);
       } catch (err) { m.textContent = err.message; f.password.select(); }
       b.disabled = false;
     });
@@ -223,7 +227,9 @@ export async function invitationScreen(token) {
       <label>Mot de passe (10 caractères minimum)<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
       <label>Mot de passe, à nouveau<input name="p2" type="password" autocomplete="new-password" required></label>
       <p class="msg" role="alert"></p>
+      <p class="note">Votre compte sert à consulter et partager des cercles de proches. Lisez ci-dessous comment ces données sont gérées.</p>
       <button class="pri">Activer mon compte</button>
+      ${privacyBox()}
     </form>`;
     const f = el.querySelector('form'), m = el.querySelector('.msg');
     f.p1.focus();
@@ -232,7 +238,7 @@ export async function invitationScreen(token) {
       if (f.p1.value.length < 10) { m.textContent = 'Le mot de passe doit faire au moins 10 caractères.'; return; }
       if (f.p1.value !== f.p2.value) { m.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
       const b = f.querySelector('button'); b.disabled = true;
-      try { const r = await api('accept', { token, password: f.p1.value }); S.user = r.user; el.hidden = true; el.innerHTML = ''; resolve(r.user); }
+      try { const r = await api('accept', { token, password: f.p1.value }); S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user); }
       catch (err) { m.textContent = err.message; }
       b.disabled = false;
     });

@@ -8,12 +8,20 @@ ini_set('display_errors', '0');
 
 const CX_COLLS = ['cercles', 'personnes', 'evenements', 'liens'];
 const CX_MAX_FILE = 25 * 1024 * 1024;
+const CX_QUOTA = 500 * 1024 * 1024;   // pièces jointes par compte
 const CX_SCHEMA = 3;
+const CX_IDLE = 4 * 3600;             // déconnexion après 4 h sans activité
+const CX_MAX_SESSION = 7 * 86400;     // et au plus tard 7 jours après la connexion
+const CX_INVITE_KEEP = 180 * 86400;   // invitation jamais acceptée : compte supprimé 6 mois après
+/** Fichier à déposer soi-même par FTP dans api/ pour autoriser install.php (jamais publié par GitHub). */
+const CX_INSTALL_KEY = 'AUTORISER-INSTALLATION';
 
 function cx_json($data, int $code = 200): void {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }
@@ -129,11 +137,38 @@ function cx_data_dir(): string { return __DIR__ . '/data'; }
 function cx_https(): bool {
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 }
+function cx_cookie_params(): array {
+    return ['lifetime' => 0, 'path' => '/', 'secure' => cx_https(), 'httponly' => true, 'samesite' => 'Strict'];
+}
 function cx_session(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
+    ini_set('session.use_strict_mode', '1');   // refuse un identifiant de session inventé
+    ini_set('session.use_only_cookies', '1');
     session_name('cercles_sid');
-    session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => cx_https(), 'httponly' => true, 'samesite' => 'Strict']);
+    session_set_cookie_params(cx_cookie_params());
     session_start();
+    // Session trop ancienne ou inactive depuis trop longtemps : elle est fermée.
+    $now = time();
+    if (!empty($_SESSION['uid']) && ($now - (int)($_SESSION['seen'] ?? 0) > CX_IDLE || $now - (int)($_SESSION['since'] ?? 0) > CX_MAX_SESSION)) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+    }
+    if (!empty($_SESSION['uid'])) $_SESSION['seen'] = $now;
+}
+/** Ouvre la session de l'utilisateur (nouvel identifiant, contre la fixation de session). */
+function cx_login_session(int $uid): void {
+    cx_session();
+    session_regenerate_id(true);
+    $_SESSION = ['uid' => $uid, 'since' => time(), 'seen' => time()];
+}
+/** Ferme la session et efface le cookie. */
+function cx_logout_session(): void {
+    cx_session();
+    $_SESSION = [];
+    session_destroy();
+    $c = cx_cookie_params();
+    unset($c['lifetime']);
+    setcookie('cercles_sid', '', ['expires' => time() - 3600] + $c);
 }
 /** Les requêtes qui modifient doivent venir de l'application (en-tête impossible à poser depuis un autre site sans autorisation). */
 function cx_require_app_header(): void {
@@ -280,4 +315,67 @@ function cx_shared_can_write(array $v, string $coll, array $o): bool {
             return isset($P[$a], $P[$b]) && $P[$a][1] && $P[$b][1];
     }
     return false;
+}
+/** Cercles d'une personne que l'invité ne peut pas modifier (non partagés avec lui, ou en lecture seule). */
+function cx_shared_locked(array $v, array $p): array {
+    $out = [];
+    foreach ((array)($p['cercles'] ?? []) as $c) if (empty($v['cercles'][(string)$c])) $out[] = (string)$c;
+    $out = array_values(array_unique($out));
+    sort($out);
+    return $out;
+}
+/**
+ * Un invité modifie un objet existant du propriétaire : la nouvelle version doit rester dans son périmètre
+ * et ne pas toucher à ce qui ne lui est pas partagé (appartenance aux autres cercles, rattachement d'un cercle).
+ */
+function cx_shared_update_ok(array $v, string $coll, array $old, array $new): bool {
+    if (!cx_shared_can_write($v, $coll, $new)) return false;
+    if ($coll === 'personnes') return cx_shared_locked($v, $old) === cx_shared_locked($v, $new);
+    if ($coll === 'cercles') {
+        $po = (string)($old['parent'] ?? ''); $pn = (string)($new['parent'] ?? '');
+        return $po === $pn || ($pn !== '' && !empty($v['cercles'][$pn]));
+    }
+    return true;
+}
+/** Un invité peut-il supprimer cet objet du propriétaire ? Jamais un cercle, ni une personne présente dans d'autres cercles. */
+function cx_shared_delete_ok(array $v, string $coll, array $old): bool {
+    if ($coll === 'cercles') return false;
+    if ($coll === 'personnes') return cx_shared_locked($v, $old) === [];
+    return true;
+}
+/** Le fichier $id du propriétaire est-il joint à un évènement que l'invité peut modifier ? */
+function cx_shared_file_writable(array $v, string $id): bool {
+    foreach ($v['items']['evenements'] ?? [] as [$e, $w]) {
+        if (!$w) continue;
+        foreach ((array)($e['fichiers'] ?? []) as $x) if (($x['id'] ?? '') === $id) return true;
+    }
+    return false;
+}
+
+/** Supprime un compte et tout ce qui lui appartient (données, pièces jointes, partages). */
+function cx_delete_account(int $id): void {
+    $db = cx_db();
+    $f = $db->prepare('SELECT path FROM cx_files WHERE owner_id = ?');
+    $f->execute([$id]);
+    $paths = $f->fetchAll(PDO::FETCH_COLUMN);
+    $db->beginTransaction();
+    foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
+        $db->prepare($sql)->execute(substr_count($sql, '?') === 2 ? [$id, $id] : [$id]);
+    }
+    $db->commit();
+    foreach ($paths as $p) @unlink(cx_data_dir() . "/$p");
+}
+
+/**
+ * Mot de passe d'un compte invité qui n'a jamais été activé : commence par « ! », ce qui ne correspond à aucun mot de passe.
+ * Il permet de reconnaître les invitations jamais acceptées, pour les effacer au bout de CX_INVITE_KEEP.
+ */
+function cx_unusable_pass(): string { return '!' . bin2hex(random_bytes(16)); }
+/** Ménage (durées de conservation) : invitations jamais acceptées trop anciennes, liens expirés. */
+function cx_cleanup(): void {
+    $db = cx_db();
+    $st = $db->prepare("SELECT id FROM cx_users WHERE pass LIKE '!%' AND role = 'user' AND created < ? AND (invite_expires IS NULL OR invite_expires < ?)");
+    $st->execute([cx_time(-CX_INVITE_KEEP), cx_time()]);
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) cx_delete_account((int)$id);
+    $db->prepare("UPDATE cx_users SET invite_token = NULL, invite_expires = NULL WHERE invite_token IS NOT NULL AND invite_expires < ? AND pass NOT LIKE '!%'")->execute([cx_time()]);
 }
