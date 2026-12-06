@@ -255,6 +255,11 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 #login{position:fixed;inset:0;z-index:100;background:var(--deep);display:grid;place-items:center;padding:16px;overflow:auto}
 #login .lbox{background:var(--bg);color:var(--ink);border-radius:16px;padding:28px;width:min(400px,100%);display:grid;gap:12px;box-shadow:0 10px 40px #0005}
 #login h1{font-size:26px;margin:0}
+#login .privacy{font-size:13px;color:var(--mute)}
+#login .privacy summary{cursor:pointer;font-weight:500}
+#login .privacy[open]{max-height:45vh;overflow:auto}
+#login .privacy h3{display:none}
+#login .privacy p{margin:8px 0}
 #login label{display:grid;gap:4px;font-weight:500;font-size:14px}
 #login input{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 #login .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;text-decoration:none}

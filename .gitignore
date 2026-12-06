@@ -3,3 +3,4 @@ dist/
 .DS_Store
 public/api/config.php
 public/api/data/
+public/api/AUTORISER-INSTALLATION

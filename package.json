@@ -11,6 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/sora": "^5.3.1",
     "d3": "^7.9.2"
   },
   "devDependencies": {

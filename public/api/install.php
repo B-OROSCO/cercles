@@ -1,20 +1,28 @@
 <?php
 // Installation de Cercles : à ouvrir une seule fois après la première publication.
 // Teste la base (PostgreSQL ou MySQL), écrit config.php (jamais publié sur GitHub), crée les tables et le compte administrateur.
+// Sécurité : la page ne fait rien tant que le fichier api/AUTORISER-INSTALLATION n'a pas été déposé à la main par FTP.
+// Ce fichier n'est jamais publié par GitHub ; il est effacé dès que l'installation a réussi.
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+header('Referrer-Policy: no-referrer');
+header('X-Content-Type-Options: nosniff');
 
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 $err = '';
 $done = false;
+$locked = false;
 $v = ['driver' => 'pgsql', 'host' => 'localhost', 'port' => '', 'name' => '', 'user' => '', 'email' => ''];
 
+$key = __DIR__ . '/' . CX_INSTALL_KEY;
 if (cx_installed()) {
     $done = null; // déjà installé
+} elseif (!is_file($key)) {
+    $done = false; $locked = true;
 } elseif (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     foreach (['driver', 'host', 'port', 'name', 'user', 'email'] as $k) $v[$k] = trim((string)($_POST[$k] ?? ''));
     $dbpass = (string)($_POST['pass'] ?? '');
@@ -48,6 +56,7 @@ if (cx_installed()) {
             $php = "<?php\n// Créé par install.php le " . date('Y-m-d H:i') . ". Ne pas publier.\nreturn " . var_export($conf, true) . ";\n";
             if (file_put_contents(cx_config_path(), $php, LOCK_EX) === false) throw new RuntimeException('Impossible d\'écrire api/config.php sur le serveur.');
             @chmod(cx_config_path(), 0640);
+            @unlink($key);
             $done = true;
         } catch (PDOException $e) {
             $err = 'Connexion à la base impossible : vérifiez le type de base, le serveur, le port, le nom de la base, l\'utilisateur et le mot de passe. (' . $e->getCode() . ')';
@@ -75,6 +84,14 @@ button,.btn{display:inline-block;background:#0f3b44;color:#fff;border:0;border-r
   <h1>Installation terminée</h1>
   <p>La base est prête et le compte administrateur <b><?= $h(strtolower($v['email'])) ?></b> est créé.</p>
   <p><a class="btn" href="../">Se connecter à Cercles</a></p>
+<?php elseif ($locked): ?>
+  <h1>Installation verrouillée</h1>
+  <p>Pour que personne d'autre que vous ne puisse installer Cercles, cette page ne fonctionne qu'après un geste sur le serveur :</p>
+  <ol>
+    <li>Avec votre logiciel FTP (ou le gestionnaire de fichiers LWS), créez dans le dossier <code>api</code> un fichier vide nommé <code><?= $h(CX_INSTALL_KEY) ?></code> (sans extension).</li>
+    <li>Rechargez cette page et remplissez le formulaire.</li>
+  </ol>
+  <p class="note">Le fichier est effacé automatiquement une fois l'installation réussie.</p>
 <?php else: ?>
   <h1>Installer Cercles</h1>
   <p class="note">Les informations de connexion se trouvent dans votre espace LWS, rubrique des bases de données. Elles restent sur votre serveur, dans <code>api/config.php</code>.</p>

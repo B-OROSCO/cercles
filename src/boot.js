@@ -1,4 +1,15 @@
 // Démarrage : mode serveur (connexion obligatoire) si l'API PHP répond, sinon mode navigateur.
+// Polices servies par le site lui-même (aucune requête vers Google Fonts : l'adresse IP des visiteurs reste chez nous).
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/sora/latin-500.css';
+import '@fontsource/sora/latin-600.css';
+import '@fontsource/inter/latin-ext-400.css';
+import '@fontsource/inter/latin-ext-500.css';
+import '@fontsource/inter/latin-ext-600.css';
+import '@fontsource/sora/latin-ext-500.css';
+import '@fontsource/sora/latin-ext-600.css';
 import { S, detect, api, loginScreen, invitationScreen, notInstalledScreen } from './server.js';
 
 async function start() {
