@@ -13,18 +13,25 @@ export const today = () => { const t = new Date(); return `${t.getFullYear()}-${
    sym : le lien se lit pareil dans les deux sens.
    Sinon « a » porte le rôle `ab` vis-à-vis de « b », et « b » le rôle `ba`. */
 export const LINK_TYPES = [
-  { id: 'conjoint', nom: 'Conjoints', sym: true, ab: 'conjoint·e de' },
-  { id: 'parent', nom: 'Parent / enfant', sym: false, ab: 'parent de', ba: 'enfant de' },
-  { id: 'fratrie', nom: 'Frère / sœur', sym: true, ab: 'frère ou sœur de' },
-  { id: 'grandparent', nom: 'Grand-parent / petit-enfant', sym: false, ab: 'grand-parent de', ba: 'petit-enfant de' },
-  { id: 'arrieregp', nom: 'Arrière-grand-parent / arrière-petit-enfant', sym: false, ab: 'arrière-grand-parent de', ba: 'arrière-petit-enfant de' },
-  { id: 'famille', nom: 'Autre famille', sym: true, ab: 'de la famille de' },
-  { id: 'ami', nom: 'Amis', sym: true, ab: 'ami·e de' },
-  { id: 'collegue', nom: 'Collègues', sym: true, ab: 'collègue de' },
-  { id: 'manager', nom: 'Manager / collaborateur', sym: false, ab: 'manager de', ba: 'collaborateur·rice de' },
-  { id: 'autre', nom: 'Autre', sym: true, ab: 'lié·e à' },
+  { id: 'conjoint', cat: 'famille', nom: 'Conjoints', sym: true, ab: 'conjoint·e de' },
+  { id: 'parent', cat: 'famille', nom: 'Parent / enfant', sym: false, ab: 'parent de', ba: 'enfant de' },
+  { id: 'fratrie', cat: 'famille', nom: 'Frère / sœur', sym: true, ab: 'frère ou sœur de' },
+  { id: 'grandparent', cat: 'famille', nom: 'Grand-parent / petit-enfant', sym: false, ab: 'grand-parent de', ba: 'petit-enfant de' },
+  { id: 'arrieregp', cat: 'famille', nom: 'Arrière-grand-parent / arrière-petit-enfant', sym: false, ab: 'arrière-grand-parent de', ba: 'arrière-petit-enfant de' },
+  { id: 'famille', cat: 'famille', nom: 'Autre famille', sym: true, ab: 'de la famille de' },
+  { id: 'ami', cat: 'autre', nom: 'Amis', sym: true, ab: 'ami·e de' },
+  { id: 'collegue', cat: 'pro', nom: 'Collègues', sym: true, ab: 'collègue de' },
+  { id: 'manager', cat: 'pro', nom: 'Manager / collaborateur', sym: false, ab: 'manager de', ba: 'collaborateur·rice de' },
+  { id: 'autre', cat: 'autre', nom: 'Autre', sym: true, ab: 'lié·e à' },
 ];
 export const LT = new Map(LINK_TYPES.map(t => [t.id, t]));
+/** Catégories de liens : familiaux, professionnels, autres (amis…). */
+export const LINK_CATS = [{ id: 'famille', nom: 'Liens familiaux' }, { id: 'pro', nom: 'Liens professionnels' }, { id: 'autre', nom: 'Autres liens' }];
+export const linkCat = type => LT.get(type)?.cat || 'autre';
+/** Regroupe des éléments par catégorie de lien, dans l'ordre famille, pro, autres : [[catégorie, éléments]]. */
+export const byLinkCat = (items, typeOf) => LINK_CATS.map(c => [c, items.filter(x => linkCat(typeOf(x)) === c.id)]).filter(([, l]) => l.length);
+/** Options d'un choix de type de lien, rangées par catégorie. */
+export const linkTypeOptions = (cur, text = t => t.ab) => LINK_CATS.map(c => `<optgroup label="${c.nom}">${LINK_TYPES.filter(t => t.cat === c.id).map(t => `<option value="${t.id}" ${t.id === cur ? 'selected' : ''}>${text(t)}</option>`).join('')}</optgroup>`).join('');
 
 /** Devine un type à partir d'un ancien libellé libre (exports antérieurs). */
 export function guessType(libelle) {

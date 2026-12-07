@@ -1,6 +1,7 @@
 // Onglet « Relations » : réseau des liens directs et arbre familial.
+import { personOptions, psortToggle } from './psort.js';
 import * as d3 from 'd3';
-import { LINK_TYPES, LT, lifeYears } from './model.js';
+import { LINK_TYPES, LT, LINK_CATS, byLinkCat, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
 
@@ -36,12 +37,13 @@ export function initRelations(ctx) {
     if (!R.root || !fam.some(p => p.id === R.root)) R.root = fam.sort((a, b) => familyDegree(E, b.id) - familyDegree(E, a.id))[0]?.id || null;
     const gopt = (v, cur) => [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n}</option>`).join('');
     $('#rtools').innerHTML = `<div class="seg" role="group" aria-label="Vue"><button data-rvue="reseau" aria-pressed="${R.vue === 'reseau'}">Réseau des liens</button><button data-rvue="arbre" aria-pressed="${R.vue === 'arbre'}">Arbre familial</button></div>
-      ${R.vue === 'arbre' ? `<label class="rt">Personne <select id="rroot">${fam.sort((a, b) => a.nom.localeCompare(b.nom, 'fr')).map(p => `<option value="${esc(p.id)}" ${p.id === R.root ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
+      ${R.vue === 'arbre' ? `<label class="rt">Personne <select id="rroot" class="psel">${personOptions(fam, R.root)}</select></label>${psortToggle()}
         <label class="rt">Arbre <select id="rmode"><option value="famille" ${R.mode === 'famille' ? 'selected' : ''}>toute la famille</option><option value="asc" ${R.mode === 'asc' ? 'selected' : ''}>ascendance</option><option value="desc" ${R.mode === 'desc' ? 'selected' : ''}>descendance</option><option value="lignee" ${R.mode === 'lignee' ? 'selected' : ''}>ascendants et descendants</option></select></label>
         ${R.mode !== 'desc' ? `<label class="rt">Générations au-dessus <select id="rup">${gopt(0, R.up)}</select></label>` : ''}${R.mode !== 'asc' ? `<label class="rt">en dessous <select id="rdown">${gopt(0, R.down)}</select></label>` : ''}`
       : `<label class="ck rt"><input type="checkbox" id="rded" ${R.deduit ? 'checked' : ''}>Ajouter la parenté déduite</label><label class="ck rt"><input type="checkbox" id="rall" ${R.tous ? 'checked' : ''}>Montrer aussi les personnes sans lien</label>`}
       <button class="sm" id="rfit">Recentrer</button>`;
-    $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="chips">${LINK_TYPES.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}<button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button><button class="sm" data-rtall="fam">Famille seule</button></div>`
+    setTimeout(() => document.querySelectorAll('#rlegend [data-mixed]').forEach(x => { x.indeterminate = true; }));
+    $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="rcats">${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => R.types.has(t.id)).length; return `<div class="rcat"><label class="ck rcat-h"><input type="checkbox" data-rcat="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label><div class="chips">${ts.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}</div></div>`; }).join('')}<div class="rcat-all"><button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button></div></div>`
       : (() => {
         const masques = (D.masques || []).map(id => P().get(id)).filter(Boolean);
         return `<div class="rmask"><label class="ck rt"><input type="checkbox" id="rmorts" ${R.morts ? 'checked' : ''}>Masquer les personnes décédées</label>
@@ -154,7 +156,7 @@ export function initRelations(ctx) {
     const D = ctx.getD(), Pm = P(), id = R.vue === 'arbre' ? R.root : R.sel, p = id && Pm.get(id);
     if (!p) {
       const counts = LINK_TYPES.map(t => [t, D.liens.filter(l => l.type === t.id).length]).filter(([, n]) => n);
-      $('#rpanel').innerHTML = `<div class="box"><h3>Relations</h3><p style="margin:0 0 8px">${D.liens.length} lien${D.liens.length > 1 ? 's' : ''} direct${D.liens.length > 1 ? 's' : ''}</p><p style="margin:0 0 10px"><button class="sm" data-act="nl">Ajouter un lien</button></p><ul class="list">${counts.map(([t, n]) => `<li><i class="dot" style="background:${LINK_COLORS[t.id]}"></i> ${esc(t.nom)} <small style="display:inline">· ${n}</small></li>`).join('')}</ul></div>${(() => { const n = ctx.countDeduced(); return n ? `<div class="box"><h3>Parentés déduites</h3><p style="margin:0 0 8px">${n} à vérifier</p><button class="sm pri" data-rreview>Vérifier les parentés</button></div>` : ''; })()}<p class="note">Cliquez une personne pour voir ses relations. Les flèches vont du parent vers l'enfant, du manager vers le collaborateur.</p>`;
+      $('#rpanel').innerHTML = `<div class="box"><h3>Relations</h3><p style="margin:0 0 8px">${D.liens.length} lien${D.liens.length > 1 ? 's' : ''} direct${D.liens.length > 1 ? 's' : ''}</p><p style="margin:0 0 10px"><button class="sm" data-act="nl">Ajouter un lien</button></p>${byLinkCat(counts, ([t]) => t.id).map(([c, l]) => `<h4 class="rch">${esc(c.nom)} <small style="display:inline">· ${l.reduce((s, [, n]) => s + n, 0)}</small></h4><ul class="list">${l.map(([t, n]) => `<li><i class="dot" style="background:${LINK_COLORS[t.id]}"></i> ${esc(t.nom)} <small style="display:inline">· ${n}</small></li>`).join('')}</ul>`).join('')}</div>${(() => { const n = ctx.countDeduced(); return n ? `<div class="box"><h3>Parentés déduites</h3><p style="margin:0 0 8px">${n} à vérifier</p><button class="sm pri" data-rreview>Vérifier les parentés</button></div>` : ''; })()}<p class="note">Cliquez une personne pour voir ses relations. Les flèches vont du parent vers l'enfant, du manager vers le collaborateur.</p>`;
       return;
     }
     const direct = D.liens.filter(l => l.a === id || l.b === id).map(l => ({ l, o: Pm.get(l.a === id ? l.b : l.a) })).filter(x => x.o);
@@ -162,7 +164,7 @@ export function initRelations(ctx) {
     const role = (l) => { const t = LT.get(l.type); return t.sym || l.a === id ? t.ab : t.ba; };
     $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)}</h2></div></div>
       <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
-      ${direct.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${direct.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>` : ''}
+      ${byLinkCat(direct, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>`).join('')}
       ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)} · <i>déduit</i></small>${ctx.kinTools(id, r.id, r.label)}</li>`).join('')}</ul></div>` : ''}`;
   }
 
@@ -189,7 +191,7 @@ export function initRelations(ctx) {
   document.addEventListener('click', e => {
     const t = e.target;
     const v = t.closest('[data-rvue]'); if (v) { R.vue = v.dataset.rvue; render(true); return; }
-    const a = t.closest('[data-rtall]'); if (a) { const m = a.dataset.rtall; R.types = new Set(m === '1' ? LINK_TYPES.map(x => x.id) : m === 'fam' ? [...FAMILY] : []); render(); return; }
+    const a = t.closest('[data-rtall]'); if (a) { const m = a.dataset.rtall; R.types = new Set(m === '1' ? LINK_TYPES.map(x => x.id) : []); render(); return; }
     const s = t.closest('[data-rsel]'); if (s) { const id = s.dataset.rsel; if (R.vue === 'arbre') { R.root = id; render(true); } else { R.sel = id; highlight(); panel(); } return; }
     const tr = t.closest('[data-rtree]'); if (tr) { R.vue = 'arbre'; R.root = tr.dataset.rtree; render(true); return; }
     const uh = t.closest('[data-runhide]'); if (uh) { const D2 = ctx.getD(), id = uh.dataset.runhide; D2.masques = id === '*' ? [] : (D2.masques || []).filter(x => x !== id); ctx.onChange(); return; }
@@ -200,6 +202,7 @@ export function initRelations(ctx) {
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.rt) { t.checked ? R.types.add(t.dataset.rt) : R.types.delete(t.dataset.rt); render(); }
+    if (t.dataset.rcat) { for (const x of LINK_TYPES.filter(x => x.cat === t.dataset.rcat)) t.checked ? R.types.add(x.id) : R.types.delete(x.id); render(); }
     else if (t.id === 'rded') { R.deduit = t.checked; render(); }
     else if (t.id === 'rall') { R.tous = t.checked; render(); }
     else if (t.id === 'rroot') { R.root = t.value; render(true); }

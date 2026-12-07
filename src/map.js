@@ -71,7 +71,8 @@ export function initMap(ctx) {
       <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0).</p>`;
 
     box.querySelector('[data-mverif]')?.addEventListener('click', () => { const v = box.querySelector('#mverif'); v.open = true; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(420, Math.min(640, Math.round(W * 0.8)));
+    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(400, Math.min(Math.round(W * (M.vue === 'france' ? 0.9 : 0.6)), window.innerHeight - 120));
+    M.h = H;
     const svg = d3.select('#msvg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
     const proj = M.vue === 'france'
       ? d3.geoConicConformal().parallels([44, 49]).rotate([-3, 0]).fitExtent([[10, 10], [W - 10, H - 10]], METRO)
@@ -122,8 +123,14 @@ export function initMap(ctx) {
       el.querySelector('[data-mback]').onclick = () => { M.sel = null; document.querySelectorAll('.m-dot.on').forEach(x => x.classList.remove('on')); side(list, groups); };
       return;
     }
-    el.innerHTML = `<div class="box"><h3>${M.vue === 'france' ? 'Villes' : 'Pays'}</h3>${list.length ? `<ol class="m-rank">${list.slice(0, 40).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 40 ? `<p class="note">… et ${list.length - 40} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
+    el.innerHTML = `<div class="box"><h3>${M.vue === 'france' ? 'Villes' : 'Pays'}</h3>${list.length ? `<ol class="m-rank" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${list.slice(0, 300).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 300 ? `<p class="note">… et ${list.length - 300} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
     el.querySelectorAll('[data-mk]').forEach(b => { b.onclick = () => { M.sel = b.dataset.mk; document.querySelectorAll('.m-dot').forEach(x => x.classList.toggle('on', d3.select(x).datum().key === M.sel)); side(list, groups); }; });
   }
+  // La carte suit la largeur de la fenêtre.
+  let rt = 0, lastW = window.innerWidth;
+  window.addEventListener('resize', () => {
+    if (Math.abs(window.innerWidth - lastW) < 40 || !document.querySelector('#carte')?.offsetParent) return;
+    clearTimeout(rt); rt = setTimeout(() => { lastW = window.innerWidth; render(); }, 250);
+  });
   return { render };
 }

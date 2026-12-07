@@ -386,7 +386,9 @@ fieldset.addr .f { margin-bottom: 8px; }
 .map-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .map-bar .f.inline { display: flex; align-items: center; gap: 8px; margin: 0; }
 .map-bar select { min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); padding: 0 8px; }
-.map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 460px); gap: 16px; align-items: start; }
+#v-carte.wrap { max-width: none; }
+.map-side { position: sticky; top: 12px; }
 .map-svg { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: light-dark(#eef3f7, #121821); }
 .map-svg svg { display: block; width: 100%; height: auto; cursor: grab; touch-action: none; }
 .m-sphere { fill: light-dark(#e4edf4, #0f151d); }
@@ -399,7 +401,7 @@ fieldset.addr .f { margin-bottom: 8px; }
 .m-dot .m-n { font: 600 10px Inter, sans-serif; fill: #fff; text-anchor: middle; pointer-events: none; }
 .m-dot .m-lab { font: 500 11px Inter, sans-serif; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; pointer-events: none; }
 .map-side .box { margin: 0; }
-.m-rank { margin: 0; padding-left: 22px; max-height: 520px; overflow: auto; }
+.m-rank { margin: 0; padding-left: 22px; overflow: auto; }
 .m-rank li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
 .m-people li { display: flex; align-items: center; gap: 8px; }
 .map-credit { font-size: 12px; margin-top: 8px; }
@@ -435,3 +437,10 @@ body.fs-lock { overflow: hidden; }
 .bar > div:has(> #qp) { flex-wrap: nowrap; }
 .bar #qp { width: 300px; max-width: 100%; }
 @media (max-width: 640px) { .bar > div:has(> #qp) { flex-wrap: wrap; width: 100%; } .bar #qp { width: 100%; } }
+/* Catégories de liens (onglet Relations) */
+.rcats { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: flex-start; }
+.rcat { display: flex; flex-direction: column; gap: 6px; }
+.rcat-h { font-size: 14px; }
+.rcat-h input { width: 15px; height: 15px; accent-color: var(--acc); margin: 0; }
+.rcat-all { display: flex; gap: 6px; align-self: flex-end; }
+.rch { margin: 10px 0 4px; font-size: 14px; }

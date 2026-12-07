@@ -1,5 +1,5 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, firstName, ageOf, birthNameText } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, LINK_CATS, byLinkCat, linkTypeOptions, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, firstName, ageOf, birthNameText } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
@@ -13,6 +13,7 @@ import { RESEAUX, RS, normReseaux, guessReseau, reseauURL, reseauText } from './
 import { initMap } from './map.js';
 import { normAddress, regionOfCP, isFrance, deptName, deptOfCP } from './geo.js';
 import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies, duplicateLinks, cleanLinks } from './quality.js';
+import { psort, setPsort, personOptions, psortToggle, resortSelects, sortPeople, personLabel } from './psort.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -223,7 +224,7 @@ function panel() {
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${famBox(p)}
-      ${rel.length ? `<div class="box"><h3>Liens directs</h3><ul class="list">${rel.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>` : ''}
+      ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;
     return;
@@ -569,7 +570,7 @@ const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.perso
 function renderStats() {
   const n = pairs(D.evenements, () => true).size;
   $('#stats').innerHTML = [[D.personnes.length, 'personnes'], [D.cercles.length, 'cercles'], [D.evenements.length, 'évènements'], [n + D.liens.length, 'liens']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
-  $('#names').innerHTML = D.personnes.map(p => `<option value="${esc(p.nom)}">`).join('');
+  $('#names').innerHTML = sortPeople(D.personnes).map(p => `<option value="${esc(personLabel(p))}">`).join('');
   $('#sample').hidden = !D.exemple;
   $('#out').value = exportJSON();
   if (view === 'donnees') renderQuality();
@@ -784,7 +785,7 @@ function formPerson(p) {
     <div class="two"><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label><span></span></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
-    <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><button type="button" class="sm" id="dadd">+ Ajouter une date</button></div></div>
+    <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm" id="dadd">+ Ajouter une date</button>${psortToggle()}</span></div></div>
     <div id="dlist" class="dlist"></div>
     <fieldset class="addr"><legend>Adresse</legend><label class="f">Voie<input name="voie" value="${esc(p.voie)}" placeholder="numéro et rue, lieu-dit…" autocomplete="off"></label>
       <div class="three adr"><label class="f">Code postal<input name="cp" value="${esc(p.cp)}" inputmode="numeric" autocomplete="off"></label><label class="f">Ville<input name="ville" value="${esc(p.ville)}" autocomplete="off"></label><label class="f">Département<input name="departement" value="${esc(p.departement)}" placeholder="déduit du code postal" autocomplete="off"></label></div>
@@ -816,7 +817,7 @@ function formPerson(p) {
   const conjoint = D.liens.find(l => l.type === 'conjoint' && (l.a === p.id || l.b === p.id));
   const typeOpts = t => `<option value="deces" ${t === 'deces' ? 'selected' : ''}>✝️ Décès</option>${DATE_TYPES.map(x => `<option value="${x.id}" ${x.id === t ? 'selected' : ''}>${x.icon} ${x.nom}</option>`).join('')}`;
   const extra = d => (DT.get(d.type)?.couple
-    ? `<select data-k="avec" aria-label="Avec"><option value="">avec…</option>${others.map(o => `<option value="${esc(o.id)}" ${o.id === d.avec ? 'selected' : ''}>${esc(o.nom)}</option>`).join('')}</select>`
+    ? `<select data-k="avec" class="psel" aria-label="Avec"><option value="">avec…</option>${personOptions(others, d.avec)}</select>`
     : d.type === 'autre' ? `<input data-k="lib" value="${esc(d.libelle || '')}" placeholder="Intitulé (ex. Arrivée en France)" aria-label="Intitulé">` : '');
   const rowHTML = d => `<div class="drow" data-id="${esc(d.id || uid())}"><select data-k="type" aria-label="Type de date">${typeOpts(d.type)}</select><input data-k="date" value="${esc(birthField(d.date))}" placeholder="JJ/MM/AAAA" inputmode="numeric" aria-label="Date"><span class="dx">${extra(d)}</span><button type="button" class="sm ghost" data-drm aria-label="Retirer cette date">✕</button></div>`;
   const dlist = fm.querySelector('#dlist');
@@ -859,7 +860,7 @@ function formEvent(e, date, preset) {
   const chosen = new Set(e.participants);
   // Pièces jointes : on n'écrit dans IndexedDB qu'à l'enregistrement.
   const files = e.fichiers.map(f => ({ ...f })), added = new Map(), removed = new Set();
-  const st = { q: '', tri: 'prenom', cer: '', vue: 'tous' };
+  const st = { q: '', tri: psort() === 'nom' ? 'famille' : 'prenom', cer: '', vue: 'tous' };
   if (!e.type) e.type = guessEventType(e.titre);
   modal(`<h3>${isNew ? 'Nouvel évènement' : 'Modifier l\'évènement'}</h3><div class="two"><label class="f">Titre<input name="titre" required value="${esc(e.titre)}"></label><label class="f">Type<select name="type">${typeOptions(e.type)}</select></label></div>
     <div class="two"><label class="f">Date<input type="date" name="date" value="${esc(e.date)}"></label><label class="f">Lieu<input name="lieu" value="${esc(e.lieu)}"></label></div>
@@ -867,7 +868,7 @@ function formEvent(e, date, preset) {
     <fieldset><legend>Participants (<span id="pc"></span>)</legend>
       <div class="pick-tools">
         <input id="ps" type="search" placeholder="Rechercher par prénom ou nom…" aria-label="Rechercher une personne" autocomplete="off">
-        <label>Trier par <select id="ptri"><option value="prenom">prénom</option><option value="famille">nom</option></select></label>
+        <label>Trier par <select id="ptri"><option value="prenom">prénom</option><option value="famille" ${st.tri === 'famille' ? 'selected' : ''}>nom</option></select></label>
         <label>Cercle <select id="pcer"><option value="">tous</option>${circleOptions()}<option value="_">sans cercle</option></select></label>
         <label>Afficher <select id="pvue"><option value="tous">tout le monde</option><option value="oui">les participants</option><option value="non">les non-participants</option></select></label>
       </div>
@@ -910,7 +911,7 @@ function formEvent(e, date, preset) {
   plist.addEventListener('change', ev => { const x = ev.target; x.checked ? chosen.add(x.value) : chosen.delete(x.value); fm.querySelector('#pc').textContent = chosen.size; if (st.vue !== 'tous') renderList(); });
   fm.querySelector('#ps').addEventListener('input', ev => { st.q = ev.target.value; renderList(); });
   fm.querySelector('#ps').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); const x = plist.querySelector('input'); if (x && plist.querySelectorAll('input').length === 1) { x.click(); ev.target.select(); } } });
-  fm.querySelector('#ptri').addEventListener('change', ev => { st.tri = ev.target.value; renderList(); });
+  fm.querySelector('#ptri').addEventListener('change', ev => { st.tri = ev.target.value; setPsort(st.tri === 'famille' ? 'nom' : 'prenom'); renderList(); });
   fm.querySelector('#pcer').addEventListener('change', ev => { st.cer = ev.target.value; renderList(); });
   fm.querySelector('#pvue').addEventListener('change', ev => { st.vue = ev.target.value; renderList(); });
   fm.querySelector('#pvis').addEventListener('click', () => { for (const x of plist.querySelectorAll('input')) chosen.add(x.value); renderList(); });
@@ -981,12 +982,12 @@ function formCircle(c, members, parent = '', after = null) {
 /** `l` : lien à modifier ; `withId` : personne pré-remplie pour un nouveau lien. */
 function formLink(l, withId, prefill) {
   const isNew = !l; l = l || { id: uid(), a: withId || '', b: '', type: 'conjoint', libelle: '', ...(prefill || {}) };
-  const ps = [...D.personnes].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-  const opts = v => `<option value="">Choisir…</option>` + ps.map(p => `<option value="${esc(p.id)}" ${p.id === v ? 'selected' : ''}>${esc(p.nom)}</option>`).join('');
+  const opts = v => `<option value="">Choisir…</option>` + personOptions(D.personnes, v);
   modal(`<h3>${isNew ? 'Nouveau lien direct' : 'Modifier le lien'}</h3>
-    <label class="f">Personne<select name="a">${opts(l.a)}</select></label>
-    <label class="f">est<select name="type">${LINK_TYPES.map(t => `<option value="${t.id}" ${t.id === l.type ? 'selected' : ''}>${esc(t.ab)}</option>`).join('')}</select></label>
-    <label class="f">Personne<select name="b">${opts(l.b)}</select></label>
+    <p style="margin:-6px 0 8px">${psortToggle()}</p>
+    <label class="f">Personne<select name="a" class="psel">${opts(l.a)}</select></label>
+    <label class="f">est<select name="type">${linkTypeOptions(l.type, t => esc(t.ab))}</select></label>
+    <label class="f">Personne<select name="b" class="psel">${opts(l.b)}</select></label>
     <p class="note" id="lsum" style="margin:-4px 0 12px"></p>
     <label class="f">Précision (facultatif)<input name="libelle" value="${esc(l.libelle)}" placeholder="mère / fille, cousins germains, même équipe…"></label>
     <div class="btns" style="margin:-4px 0 8px"><button type="button" class="sm" id="swap">Inverser les deux personnes</button></div><p class="msg" id="err"></p>`,
@@ -1125,7 +1126,7 @@ document.addEventListener('click', e => {
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
 $('#te-type').addEventListener('change', e => { EV.type = e.target.value; renderEvents(); });
 for (const b of document.querySelectorAll('[data-vue]')) b.addEventListener('click', () => { EV.vue = b.dataset.vue; renderEvents(); });
-$('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); const p = D.personnes.find(x => x.nom.toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p && V?.byId.has(p.id)) focusNode(p.id); });
+$('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); const p = D.personnes.find(x => x.nom.toLowerCase() === v || personLabel(x, 'nom').toLowerCase() === v || personLabel(x, 'prenom').toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p && V?.byId.has(p.id)) focusNode(p.id); });
 $('#fit').addEventListener('click', () => svg && svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity));
 $('#reheat').addEventListener('click', () => { pos.clear(); drawGraph(); });
 
@@ -1338,7 +1339,7 @@ function openAcct() {
   let hasLocal = false; try { hasLocal = !!localStorage.getItem(KEY); } catch { /* ignoré */ }
   modal(`<h3>Mon compte</h3>
     <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b> <button type="button" class="sm" data-act="users">Gérer les utilisateurs</button> <button type="button" class="sm" data-act="srvbackup" title="Toutes les tables et toutes les pièces jointes, dans un fichier .zip">Sauvegarde du serveur</button>' : ''}</p>
-    <label>Ma fiche <select name="moi"><option value="">— non reliée —</option>${ps.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.nom)}</option>`).join('')}</select></label>
+    <label>Ma fiche <select name="moi" class="psel"><option value="">— non reliée —</option>${personOptions(ps, cur)}</select></label> ${psortToggle()}
     <p class="note">La personne qui vous représente dans vos cercles.</p>
     <fieldset><legend>Changer le mot de passe</legend>
       <label>Mot de passe actuel <input name="pa" type="password" autocomplete="current-password"></label>
@@ -1404,6 +1405,13 @@ const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Se
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
 function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
+// Tri des listes de personnes (prénom / nom), pour toutes les listes ouvertes et les suivantes.
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-ptri]')) return;
+  e.preventDefault(); setPsort(psort() === 'nom' ? 'prenom' : 'nom');
+  resortSelects(document, pById()); renderStats();
+  if (view === 'relations') REL.render();
+});
 /* ---------- plein écran des graphes et cartes ---------- */
 // API Fullscreen quand le navigateur la permet ; sinon (iPhone) la zone occupe toute la fenêtre.
 var FS = null; // var : modal() peut être appelé avant cette ligne au démarrage
