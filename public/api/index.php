@@ -111,7 +111,7 @@ function data(array $u): void {
     // Ce que les autres partagent avec moi, marqué _o (propriétaire) et _w (modifiable).
     $out['recus'] = [];
     foreach (cx_shared_view((int)$u['id']) as $o => $v) {
-        foreach ($v['items'] as $c => $list) foreach ($list as [$obj, $w]) { $obj['_o'] = $o; $obj['_w'] = $w; $out[$c][] = $obj; }
+        foreach ($v['items'] as $c => $list) foreach ($list as [$obj, $w]) { $obj = cx_shared_mask($v, $c, $obj); $obj['_o'] = $o; $obj['_w'] = $w; $out[$c][] = $obj; }
         foreach ($v['cercles'] as $cid => $w) $out['recus'][] = ['owner' => $o, 'email' => $v['email'], 'cercle' => (string)$cid, 'droit' => $w ? 'modifier' : 'lire'];
     }
     $st = $db->prepare('SELECT s.cercle_id, s.user_id, s.droit, u.email FROM cx_shares s JOIN cx_users u ON u.id = s.user_id WHERE s.owner_id = ? ORDER BY u.email');
@@ -146,6 +146,7 @@ function sync(array $u): void {
                 $view ??= cx_shared_view($me);
                 $v = $view[$owner] ?? null;
                 $old = $v['items'][$c][$o['id']] ?? null;
+                if ($v) $o = cx_shared_unmask($v, $c, $o, $old[0] ?? null);
                 $ok = $v && ($old ? $old[1] && cx_shared_update_ok($v, $c, $old[0], $o) : cx_shared_can_write($v, $c, $o));
                 if ($ok && !$old) {
                     // Nouvel objet : son identifiant ne doit pas écraser un objet du propriétaire qui n'est pas partagé.

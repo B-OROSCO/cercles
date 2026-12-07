@@ -323,6 +323,42 @@ function cx_shared_view(int $me): array {
     }
     return $view;
 }
+/**
+ * Version d'un objet partagé telle que l'invité la reçoit : on retire toute référence à ce qui n'est pas partagé
+ * (autres cercles d'une personne, conjoints et participants hors des cercles partagés).
+ */
+function cx_shared_mask(array $v, string $coll, array $o): array {
+    $C = $v['cercles']; $P = $v['items']['personnes'];
+    if ($coll === 'personnes') {
+        $o['cercles'] = array_values(array_filter((array)($o['cercles'] ?? []), fn($c) => isset($C[(string)$c])));
+        $o['dates'] = array_values(array_filter((array)($o['dates'] ?? []), fn($d) => is_array($d) && (($d['avec'] ?? '') === '' || isset($P[(string)$d['avec']]))));
+    } elseif ($coll === 'cercles') {
+        if (!isset($C[(string)($o['parent'] ?? '')])) $o['parent'] = '';
+    } elseif ($coll === 'evenements') {
+        $o['participants'] = array_values(array_filter((array)($o['participants'] ?? []), fn($id) => isset($P[(string)$id])));
+    }
+    return $o;
+}
+/** Remet dans la version envoyée par l'invité ce qu'on lui avait masqué, à partir de la version du propriétaire. */
+function cx_shared_unmask(array $v, string $coll, array $new, ?array $old): array {
+    if (!$old) return $new;
+    $C = $v['cercles']; $P = $v['items']['personnes'];
+    if ($coll === 'personnes') {
+        $hid = array_values(array_filter((array)($old['cercles'] ?? []), fn($c) => !isset($C[(string)$c])));
+        $new['cercles'] = array_values(array_unique(array_merge(array_map('strval', (array)($new['cercles'] ?? [])), array_map('strval', $hid))));
+        $ids = array_column(array_filter((array)($new['dates'] ?? []), 'is_array'), 'id');
+        foreach ((array)($old['dates'] ?? []) as $d) {
+            if (is_array($d) && ($d['avec'] ?? '') !== '' && !isset($P[(string)$d['avec']]) && !in_array($d['id'] ?? null, $ids, true)) $new['dates'][] = $d;
+        }
+    } elseif ($coll === 'cercles') {
+        $po = (string)($old['parent'] ?? '');
+        if ((string)($new['parent'] ?? '') === '' && $po !== '' && !isset($C[$po])) $new['parent'] = $po;
+    } elseif ($coll === 'evenements') {
+        $hid = array_values(array_filter((array)($old['participants'] ?? []), fn($id) => !isset($P[(string)$id])));
+        $new['participants'] = array_values(array_unique(array_merge(array_map('strval', (array)($new['participants'] ?? [])), array_map('strval', $hid))));
+    }
+    return $new;
+}
 /** Un objet nouveau ou modifié qu'un invité veut enregistrer chez le propriétaire reste-t-il dans ce qu'il peut modifier ? */
 function cx_shared_can_write(array $v, string $coll, array $o): bool {
     $C = $v['cercles'];

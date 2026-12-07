@@ -199,7 +199,7 @@ function cx_people_of(int $uid): array {
     $st->execute([$uid]);
     $ps = [];
     foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $j) { $p = json_decode((string)$j, true); if (is_array($p)) $ps[$p['id']] = $p; }
-    foreach (cx_shared_view($uid) as $v) foreach (($v['items']['personnes'] ?? []) as $id => [$p]) $ps[$id] ??= $p;
+    foreach (cx_shared_view($uid) as $v) foreach (($v['items']['personnes'] ?? []) as $id => [$p]) $ps[$id] ??= cx_shared_mask($v, 'personnes', $p);
     return $ps;
 }
 /** Anniversaires de naissance et de mariage / PACS (sans divorce enregistré, conjoints en vie) : [{type, mm, jj, annee, ids}]. */
