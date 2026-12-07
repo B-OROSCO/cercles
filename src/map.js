@@ -26,7 +26,10 @@ function unplaced(a, l) {
     if (!a.cp && !a.pays) return 'code postal ou pays manquant';
     return 'ville introuvable';
   }
-  if (l.niveau === 'departement') return (a.ville ? 'ville absente de la base (petite commune ou faute de frappe)' : 'ville manquante') + ' : placée au centre du département';
+  if (l.niveau === 'nomseul') return `code postal et pays manquants : placée à ${l.commune} (France), à confirmer`;
+  if (l.niveau === 'cp') return a.ville ? `ville « ${a.ville} » non reconnue : placée à ${l.commune} d'après le code postal` : `ville manquante : placée à ${l.commune} d'après le code postal`;
+  if (l.niveau === 'autredept') return `le code postal ${a.cp} ne correspond pas à ${l.commune} : placée d'après le nom de la ville`;
+  if (l.niveau === 'departement') return (a.ville ? 'ville introuvable' : 'ville manquante') + ' : placée au centre du département';
   if (l.niveau === 'pays' && l.pays === 'France') return a.ville ? 'ville introuvable : placée au centre de la France' : 'ville manquante : placée au centre de la France';
   return '';
 }
@@ -62,11 +65,12 @@ export function initMap(ctx) {
 
     box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div>
       <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
-      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, <a href="#mverif">${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}</a>` : ''}. ${M.vue === 'france' ? 'Les petites communes absentes de la base sont placées au centre de leur département.' : ''} Molette ou pincement pour zoomer.</p>
+      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
       <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><aside class="map-side" id="mside"></aside></div>
       ${verifBox(verif)}
-      <p class="note map-credit">Fond de carte : Natural Earth · Villes : GeoNames (CC BY 4.0) · Départements et régions : Etalab.</p>`;
+      <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0).</p>`;
 
+    box.querySelector('[data-mverif]')?.addEventListener('click', () => { const v = box.querySelector('#mverif'); v.open = true; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = Math.max(420, Math.min(640, Math.round(W * 0.8)));
     const svg = d3.select('#msvg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
     const proj = M.vue === 'france'

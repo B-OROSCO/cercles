@@ -60,6 +60,9 @@ export function placeCase(s) {
 export function normAddress(p) {
   let a = { voie: S(p.voie), cp: S(p.cp), ville: S(p.ville), departement: S(p.departement), region: S(p.region), pays: S(p.pays) };
   if (![a.voie, a.cp, a.ville, a.region, a.pays].some(Boolean) && p.adresse) a = { ...splitAddress(p.adresse), departement: a.departement };
+  // Code postal français écrit « 78 800 », ou sans son zéro initial par un tableur (« 1000 » pour 01000).
+  if (/^\d{2}\s\d{3}$/.test(a.cp)) a.cp = a.cp.replace(' ', '');
+  if (/^\d{4}$/.test(a.cp) && FRANCE.has(foldPlace(a.pays))) a.cp = '0' + a.cp;
   if (/^\d{5}$/.test(a.cp) && (!a.pays || FRANCE.has(foldPlace(a.pays)))) {
     if (!a.pays) a.pays = 'France';
     if (!a.departement) a.departement = deptName(deptOfCP(a.cp));
@@ -73,38 +76,67 @@ export const joinAddress = a => [a.voie, [a.cp, a.ville].filter(Boolean).join(' 
 
 /* ---------- localisation ---------- */
 
+/** Distance d'édition (nombre de lettres à changer) entre deux noms courts. */
+function lev(a, b) {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, k) => k);
+  for (let x = 1; x <= a.length; x++) {
+    const cur = [x];
+    for (let y = 1; y <= b.length; y++) cur[y] = Math.min(prev[y] + 1, cur[y - 1] + 1, prev[y - 1] + (a[x - 1] === b[y - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
 /**
  * Index de localisation à partir des données chargées :
- * villes : [[dept, nomPlié, lat, lon]] (villes françaises de plus de 1 000 habitants, GeoNames CC-BY) ;
+ * villes : [[dept, nom, lat, lon, codesPostaux]] (toutes les communes, Admin Express IGN et Etalab, complétées par GeoNames) ;
  * pays : [[codeNum, alpha2, [noms]]] ; centres : Map(codeNum → [lon, lat]).
  */
 export function geoIndex(villes, pays, centres) {
-  const fr = new Map(), byName = new Map(), dsum = new Map();
-  for (const [d, n, lat, lon] of villes) {
-    fr.set(`${d}|${n}`, [lon, lat]);
-    if (!byName.has(n)) byName.set(n, [lon, lat]);
+  const fr = new Map(), byName = new Map(), byCP = new Map(), dsum = new Map();
+  for (const [d, nom, lat, lon, cps] of villes) {
+    const n = foldPlace(nom), v = { ll: [lon, lat], nom, n, d };
+    fr.set(`${d}|${n}`, v);
+    if (!byName.has(n)) byName.set(n, v);
+    for (const cp of String(cps || '').split(' ').filter(Boolean)) { if (!byCP.has(cp)) byCP.set(cp, []); byCP.get(cp).push(v); }
     const s = dsum.get(d) || [0, 0, 0]; s[0] += lon; s[1] += lat; s[2]++; dsum.set(d, s);
   }
   const dept = new Map([...dsum].map(([d, [x, y, n]]) => [d, [x / n, y / n]]));
   const country = new Map();
   for (const [num, a2, names] of pays) for (const n of [a2, ...names]) country.set(foldPlace(n), num);
-  return { fr, byName, dept, country, centres };
+  return { fr, byName, byCP, dept, country, centres };
 }
 /** Centre approximatif de la France métropolitaine (pour la vue Monde). */
 const FR_CENTRE = [2.4, 46.6];
 
 /**
- * Où placer une personne : { niveau: 'ville' | 'departement' | 'pays', cle, nom, lonlat, pays } ou null.
- * En France : la ville (par département et nom), sinon le centre du département ; ailleurs : le pays.
+ * Où placer une personne : { niveau, cle, nom, lonlat, pays, commune } ou null.
+ * niveau : 'ville' (nom reconnu), 'cp' (nom absent ou mal écrit : commune trouvée par le code postal),
+ * 'nomseul' (ni pays ni code postal : ville française du même nom), 'autredept' (ville reconnue mais dans un autre département que le code postal), 'departement' (centre du département),
+ * 'pays' (centre du pays). commune : nom officiel de la commune retenue.
  */
 export function locate(p, G) {
   const a = normAddress(p);
   if (isFrance(a) && (a.ville || a.cp)) {
     // « Lyon 3e », « Paris 15 », « Nanterre Cedex » : on ignore l'arrondissement et le cedex.
     const d = deptOfCP(a.cp), n = foldPlace(a.ville).replace(/\s+(cedex\b.*|\d+\s*(e|er|eme)?(\s+arrondissement)?)$/, '');
-    const ll = (d && n && G.fr.get(`${d}|${n}`)) || (!d && n && G.byName.get(n));
-    if (ll) return { niveau: 'ville', cle: `fr|${d}|${n}`, nom: a.ville, lonlat: ll, pays: 'France' };
+    const at = (v, niveau) => ({ niveau, cle: `fr|${v.d}|${v.n}`, nom: v.nom, lonlat: v.ll, pays: 'France', commune: v.nom });
+    const hit = (d && n && G.fr.get(`${d}|${n}`)) || (!d && n && G.byName.get(n));
+    if (hit) return at(hit, 'ville');
+    const cands = (a.cp && G.byCP.get(a.cp)) || [];
+    if (cands.length && n) {
+      const best = cands.map(v => [v, lev(n, v.n)]).sort((x, y) => x[1] - y[1])[0];
+      if (best[1] <= Math.max(2, Math.floor(n.length / 4))) return at(best[0], 'cp');
+    }
+    if (d && n && G.byName.has(n)) return at(G.byName.get(n), 'autredept');
+    if (cands.length === 1 || (cands.length && !n)) return at(cands[0], 'cp');
     if (d && G.dept.has(d)) return { niveau: 'departement', cle: `fr|${d}`, nom: `${a.ville || ''}${a.ville ? ' · ' : ''}${deptName(d)}`, lonlat: G.dept.get(d), pays: 'France' };
+  }
+  // Ni pays ni code postal : une ville française de ce nom, s'il y en a une.
+  if (!a.pays && !a.cp && a.ville) {
+    const v = G.byName.get(foldPlace(a.ville).replace(/\s+(cedex\b.*|\d+\s*(e|er|eme)?(\s+arrondissement)?)$/, ''));
+    if (v) return { niveau: 'nomseul', cle: `fr|${v.d}|${v.n}`, nom: v.nom, lonlat: v.ll, pays: 'France', commune: v.nom };
   }
   const num = a.pays ? G.country.get(foldPlace(a.pays)) : (isFrance(a) ? '250' : '');
   if (num === '250') return { niveau: 'pays', cle: 'pays|250', nom: 'France', lonlat: FR_CENTRE, pays: 'France' };

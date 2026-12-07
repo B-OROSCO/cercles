@@ -74,3 +74,27 @@ describe('noms de lieux et département', () => {
     expect(normAddress({ ville: 'LONDON', pays: 'Royaume-Uni' }).departement).toBe('');
   });
 });
+
+describe('localisation par code postal', () => {
+  const G = geoIndex([['78', 'Houilles', 48.93, 2.19, '78800'], ['51', 'Dommartin-sous-Hans', 49.12, 4.79, '51800'], ['13', 'Marseille', 43.3, 5.4, '13001 13002'], ['78', 'Chatou', 48.89, 2.16, '78400'], ['78', 'Montesson', 48.9, 2.15, '78360']], [['250', 'FR', ['France']]], new Map());
+  it('trouve une commune mal écrite ou manquante grâce au code postal', () => {
+    expect(locate({ cp: '78800', ville: 'Houiles' }, G)).toMatchObject({ niveau: 'cp', commune: 'Houilles' });
+    expect(locate({ cp: '13002' }, G)).toMatchObject({ niveau: 'cp', commune: 'Marseille' });
+    expect(locate({ cp: '51800', ville: 'DOMMARTIN-SOUS-HANS' }, G)).toMatchObject({ niveau: 'ville' });
+  });
+  it('repère un code postal qui ne correspond pas à la ville', () => {
+    expect(locate({ cp: '78400', ville: 'Marseille' }, G)).toMatchObject({ niveau: 'autredept', commune: 'Marseille' });
+  });
+  it('remet en forme les codes postaux', () => {
+    expect(normAddress({ cp: '78 800', ville: 'Houilles' }).cp).toBe('78800');
+    expect(normAddress({ cp: '1000', ville: 'Bourg-en-Bresse', pays: 'France' }).cp).toBe('01000');
+    expect(normAddress({ cp: '1000', ville: 'Bruxelles', pays: 'Belgique' }).cp).toBe('1000');
+  });
+});
+describe('ville seule', () => {
+  it('place une ville française sans code postal ni pays', () => {
+    const G = geoIndex([['78', 'Houilles', 48.93, 2.19, '78800']], [['250', 'FR', ['France']]], new Map());
+    expect(locate({ ville: 'houilles' }, G)).toMatchObject({ niveau: 'nomseul', commune: 'Houilles' });
+    expect(locate({ ville: 'Trifouillis' }, G)).toBe(null);
+  });
+});
