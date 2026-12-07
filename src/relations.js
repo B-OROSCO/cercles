@@ -41,7 +41,7 @@ export function initRelations(ctx) {
         <label class="rt">Arbre <select id="rmode"><option value="famille" ${R.mode === 'famille' ? 'selected' : ''}>toute la famille</option><option value="asc" ${R.mode === 'asc' ? 'selected' : ''}>ascendance</option><option value="desc" ${R.mode === 'desc' ? 'selected' : ''}>descendance</option><option value="lignee" ${R.mode === 'lignee' ? 'selected' : ''}>ascendants et descendants</option></select></label>
         ${R.mode !== 'desc' ? `<label class="rt">Générations au-dessus <select id="rup">${gopt(0, R.up)}</select></label>` : ''}${R.mode !== 'asc' ? `<label class="rt">en dessous <select id="rdown">${gopt(0, R.down)}</select></label>` : ''}`
       : `<label class="ck rt"><input type="checkbox" id="rded" ${R.deduit ? 'checked' : ''}>Ajouter la parenté déduite</label><label class="ck rt"><input type="checkbox" id="rall" ${R.tous ? 'checked' : ''}>Montrer aussi les personnes sans lien</label>`}
-      <button class="sm" id="rfit">Recentrer</button>`;
+      <button class="sm" id="rfit">Recentrer</button><button type="button" class="sm" data-act="path">Chemin entre deux personnes</button>${R.vue === 'arbre' ? '<button type="button" class="sm" data-act="tprint">Imprimer l\'arbre / PDF</button>' : ''}`;
     setTimeout(() => document.querySelectorAll('#rlegend [data-mixed]').forEach(x => { x.indeterminate = true; }));
     $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="rcats">${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => R.types.has(t.id)).length; return `<div class="rcat"><label class="ck rcat-h"><input type="checkbox" data-rcat="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label><div class="chips">${ts.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}</div></div>`; }).join('')}<div class="rcat-all"><button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button></div></div>`
       : (() => {
@@ -163,7 +163,7 @@ export function initRelations(ctx) {
     const rej = ctx.rejets(), fam = relatives(buildFamily(D), id).filter(r => !direct.some(x => x.o.id === r.id) && !rej.has([id, r.id].sort().join('|')));
     const role = (l) => { const t = LT.get(l.type); return t.sym || l.a === id ? t.ab : t.ba; };
     $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)}</h2></div></div>
-      <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
+      <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(id)}">Imprimer / PDF</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
       ${byLinkCat(direct, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>`).join('')}
       ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)} · <i>déduit</i></small>${ctx.kinTools(id, r.id, r.label)}</li>`).join('')}</ul></div>` : ''}`;
   }
@@ -212,5 +212,21 @@ export function initRelations(ctx) {
     else if (t.id === 'rallies') { R.allies = !t.checked; render(true); }
     else if (t.id === 'rdown') { R.down = +t.value; render(true); }
   });
-  return { render, state: R };
+  /** Arbre affiché, en SVG autonome cadré sur son contenu, pour l'impression. */
+  function treeSVG() {
+    if (!root || R.vue !== 'arbre') return '';
+    const b = root.node().getBBox(), pad = 20, c = svg.node().cloneNode(true);
+    c.querySelector(':scope > g')?.removeAttribute('transform');
+    c.setAttribute('viewBox', `${b.x - pad} ${b.y - pad} ${b.width + 2 * pad} ${b.height + 2 * pad}`);
+    c.removeAttribute('width'); c.removeAttribute('height'); c.removeAttribute('id'); c.setAttribute('class', 'ptree');
+    c.querySelectorAll('g.hide').forEach(x => x.remove());
+    if (b.width <= b.height) c.classList.add('haut');
+    return { svg: c.outerHTML, large: b.width > b.height };
+  }
+  function printTree() {
+    const t = treeSVG(); if (!t) return;
+    const p = ctx.getD().personnes.find(x => x.id === R.root);
+    ctx.printPage(`<article class="parbre"><h1>Arbre familial${p ? ` · ${esc(p.nom)}` : ''}</h1>${t.svg}</article>`, { title: `Arbre ${p?.nom || ''}`, paysage: t.large });
+  }
+  return { printTree, render, state: R };
 }

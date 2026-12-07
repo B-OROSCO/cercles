@@ -444,3 +444,44 @@ body.fs-lock { overflow: hidden; }
 .rcat-h input { width: 15px; height: 15px; accent-color: var(--acc); margin: 0; }
 .rcat-all { display: flex; gap: 6px; align-self: flex-end; }
 .rch { margin: 10px 0 4px; font-size: 14px; }
+/* Chronologie */
+.ch-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 10px; }
+.ch-kinds { margin-bottom: 8px; }
+.ch-kinds input { width: 15px; height: 15px; accent-color: var(--acc); margin: 0 4px 0 0; }
+.tl { border-left: 2px solid var(--line); margin: 14px 0 0 8px; padding-left: 18px; }
+.tl-y { position: relative; margin-bottom: 14px; }
+.tl-y h3 { margin: 0 0 6px; font-size: 18px; position: relative; }
+.tl-y h3::before { content: ''; position: absolute; left: -25px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: var(--acc); }
+.tl-y ul { list-style: none; margin: 0; padding: 0; }
+.tl-it { display: grid; grid-template-columns: 92px 26px minmax(0, 1fr); gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.tl-d { color: var(--mute); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tl-t .sm { margin-left: 6px; }
+.k-deces .tl-t { color: var(--mute); }
+/* Chemin */
+.path { margin: 8px 0 0; padding-left: 22px; }
+.path li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.path-r { color: var(--mute); }
+.path-kin { background: var(--panel); border-radius: 10px; padding: 8px 12px; }
+/* Impression */
+#print { display: none; }
+.ptree .ini { fill: #fff; font: 600 12px Sora, sans-serif; text-anchor: middle; stroke: none; }
+@media print {
+  body.printing > *:not(#print) { display: none !important; }
+  body.printing #print { display: block; color: #000; background: #fff; font: 11pt/1.4 Inter, sans-serif; }
+  #print h1 { font-size: 20pt; margin: 0 0 6pt; }
+  #print h2 { font-size: 13pt; margin: 14pt 0 4pt; border-bottom: 1px solid #999; }
+  #print ul { margin: 0; padding-left: 16pt; }
+  #print li { break-inside: avoid; }
+  .pfiche header { display: flex; gap: 14pt; align-items: center; margin-bottom: 10pt; }
+  .pfiche table { border-collapse: collapse; }
+  .pfiche th { text-align: left; padding: 2pt 12pt 2pt 0; color: #555; font-weight: 600; vertical-align: top; }
+  .pfiche td { padding: 2pt 0; }
+  .pnote { white-space: pre-wrap; }
+  .pchrono section { break-inside: avoid-page; }
+  .pchrono .tl-d { display: inline-block; width: 80pt; color: #555; }
+  .pchrono button, .pchrono .note { all: unset; }
+  .ptree { display: block; width: 100%; height: auto; max-height: 160mm; }
+  .ptree.haut { max-height: 235mm; }
+  .print-foot { margin-top: 16pt; font-size: 8pt; color: #777; }
+  .ava { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

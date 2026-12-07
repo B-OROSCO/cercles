@@ -4,7 +4,7 @@ import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
 import { privacyHTML } from './privacy.js';
-import { buildFamily, relatives } from './kinship.js';
+import { buildFamily, relatives, kin } from './kinship.js';
 import { initRelations } from './relations.js';
 import { dataTable } from './table.js';
 import { kpis } from './kpi.js';
@@ -14,6 +14,8 @@ import { initMap } from './map.js';
 import { normAddress, regionOfCP, isFrance, deptName, deptOfCP } from './geo.js';
 import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies, duplicateLinks, cleanLinks } from './quality.js';
 import { psort, setPsort, personOptions, psortToggle, resortSelects, sortPeople, personLabel } from './psort.js';
+import { timeline, KINDS, typeName } from './timeline.js';
+import { shortestPath } from './path.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -222,7 +224,7 @@ function panel() {
     P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
-      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
+      <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${famBox(p)}
       ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
@@ -382,6 +384,107 @@ function eventsShown() {
 }
 /* ---------- anniversaires : naissances, mariages et PACS (sans divorce) ---------- */
 const AN = { kind: '', days: 90 };
+/* ---------- chronologie ---------- */
+const CH = { cer: '', personne: '', kinds: new Set(KINDS.map(k => k.id)), recent: false };
+const KI = new Map(KINDS.map(k => [k.id, k]));
+function chronoItems() { return timeline(D, { cer: CH.cer, personne: CH.personne, kinds: CH.kinds }); }
+/** Texte d'une entrée de la chronologie ; `who` met en forme un nom. */
+function chronoText(it, who, P) {
+  const names = it.ids.filter(id => P.has(id)).map(who);
+  const age = id => { const p = P.get(id), b = normBirth(p?.naissance); if (!b || b.startsWith('--')) return ''; const n = Math.floor((new Date(it.date) - new Date(b)) / (365.2425 * 864e5)); return n >= 0 && it.kind !== 'naissance' ? ` <span class="note">(${n} ans)</span>` : ''; };
+  if (it.kind === 'naissance') return `Naissance de ${names[0]}`;
+  if (it.kind === 'deces') return `Décès de ${names[0]}${age(it.ids[0])}`;
+  if (it.kind === 'union') return `${typeName(it)} de ${names.join(' et ')}`;
+  if (it.kind === 'vie') return `${esc(typeName(it))} · ${names[0]}${age(it.ids[0])}`;
+  const e = it.ev, n = it.ids.length;
+  return `<b>${esc(e.titre)}</b>${e.lieu ? ` <span class="note">· ${esc(e.lieu)}</span>` : ''}<br><span class="note">${n <= 6 ? names.join(', ') : `${names.slice(0, 5).join(', ')} et ${n - 5} autres`}</span>`;
+}
+function renderChrono() {
+  const P = pById(), list = chronoItems(), ordered = CH.recent ? [...list].reverse() : list;
+  const who = id => `<button type="button" class="link" data-chp="${esc(id)}" title="Voir la chronologie de ${esc(P.get(id).nom)}">${esc(P.get(id).nom)}</button>`;
+  const years = new Map(); for (const it of ordered) { if (!years.has(it.annee)) years.set(it.annee, []); years.get(it.annee).push(it); }
+  const sansAnnee = D.personnes.filter(p => normBirth(p.naissance).startsWith('--')).length;
+  $('#chrono').innerHTML = `<div class="ch-bar">
+      <label class="f inline">Cercle<select id="ch-cer"><option value="">Tous</option>${circleOptions(CH.cer)}<option value="_" ${CH.cer === '_' ? 'selected' : ''}>Sans cercle</option></select></label>
+      <label class="f inline">Personne<select id="ch-p" class="psel"><option value="">Toutes</option>${personOptions(D.personnes, CH.personne)}</select></label>${psortToggle()}
+      <button type="button" class="sm" id="ch-ord">${CH.recent ? 'Plus récents d\'abord' : 'Plus anciens d\'abord'} ⇅</button></div>
+    <div class="chips ch-kinds">${KINDS.map(k => `<label class="chip"><input type="checkbox" data-chk="${k.id}" ${CH.kinds.has(k.id) ? 'checked' : ''}>${k.icon} ${k.nom}</label>`).join('')}</div>
+    <p class="note">${plural(list.length, 'date', 'dates')}${CH.personne ? ` concernant ${esc(P.get(CH.personne)?.nom || '')} <button type="button" class="link" data-chp="">voir tout le monde</button>` : ''}. Cliquez sur un nom pour ne suivre que cette personne.${sansAnnee ? ` Les dates sans année (${plural(sansAnnee, 'naissance', 'naissances')}) ne peuvent pas être placées.` : ''}</p>
+    ${list.length ? `<div class="tl">${[...years].map(([y, its]) => `<section class="tl-y"><h3>${y}</h3><ul>${its.map(it => `<li class="tl-it k-${it.kind}"><span class="tl-d">${esc(dayText(it.date).replace(/ \d{4}$/, ''))}</span><span class="tl-i" title="${esc(KI.get(it.kind).nom)}">${it.kind === 'evenement' ? evIcon(it.ev) : it.kind === 'vie' || it.kind === 'union' ? DT.get(it.type)?.icon || KI.get(it.kind).icon : KI.get(it.kind).icon}</span><span class="tl-t">${chronoText(it, who, P)}${it.kind === 'evenement' ? ` <button type="button" class="sm ghost" data-act="ee" data-id="${esc(it.ev.id)}">Ouvrir</button>` : ''}</span></li>`).join('')}</ul></section>`).join('')}</div>`
+      : '<p class="empty">Aucune date à afficher. Renseignez des dates de naissance (avec l\'année), de mariage ou des évènements.</p>'}`;
+}
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.closest('#chrono')) return;
+  if (t.id === 'ch-cer') CH.cer = t.value; else if (t.id === 'ch-p') CH.personne = t.value; else if (t.dataset.chk) t.checked ? CH.kinds.add(t.dataset.chk) : CH.kinds.delete(t.dataset.chk); else return;
+  renderChrono();
+});
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#ch-ord')) { CH.recent = !CH.recent; renderChrono(); return; }
+  const c = t.closest('[data-chp]'); if (c) { CH.personne = c.dataset.chp; if (view !== 'chronologie') location.hash = 'chronologie'; else renderChrono(); window.scrollTo({ top: 0 }); }
+});
+
+/* ---------- chemin entre deux personnes ---------- */
+function openPath(a = '', b = '') {
+  modal(`<h3>Chemin entre deux personnes</h3>
+    <p class="note" style="margin:-6px 0 10px">Comment deux personnes sont reliées : par les liens enregistrés (famille, travail, amis) et, si vous le voulez, par les évènements partagés. Le chemin le plus court est proposé, en préférant les liens directs.</p>
+    <p style="margin:0 0 8px">${psortToggle()}</p>
+    <div class="two"><label class="f">De<select id="pa" class="psel"><option value="">Choisir…</option>${personOptions(D.personnes, a)}</select></label>
+    <label class="f">À<select id="pb" class="psel"><option value="">Choisir…</option>${personOptions(D.personnes, b)}</select></label></div>
+    <label class="ck"><input type="checkbox" id="pev" checked>Passer aussi par les évènements partagés</label>
+    <div id="pres" style="margin-top:12px"></div>`, null, 'Fermer', true);
+  const go = () => {
+    const x = $('#pa').value, y = $('#pb').value, el = $('#pres'), Pm = pById();
+    if (!x || !y) { el.innerHTML = '<p class="note">Choisissez deux personnes.</p>'; return; }
+    if (x === y) { el.innerHTML = '<p class="note">C\'est la même personne.</p>'; return; }
+    const steps = shortestPath(D, x, y, { evenements: $('#pev').checked }), nm = id => `<b>${esc(Pm.get(id)?.nom || '?')}</b>`;
+    const k = kin(buildFamily(D), x, y);
+    const head = k ? `<p class="path-kin">${nm(y)} est <b>${esc(k)}</b> de ${nm(x)}.</p>` : '';
+    if (!steps) { el.innerHTML = head + `<p class="empty">Aucun chemin trouvé entre ${nm(x)} et ${nm(y)}${$('#pev').checked ? '' : ' par les seuls liens directs (essayez avec les évènements)'}.</p>`; return; }
+    el.innerHTML = head + `<p class="note">${plural(steps.length, 'étape', 'étapes')}${steps.length > 1 ? ` · ${steps.length - 1} intermédiaire${steps.length > 2 ? 's' : ''}` : ''}</p><ol class="path">${steps.map(s => `<li>${s.lien
+      ? `${nm(s.from)} <span class="path-r">est ${esc(roleOf(s.lien, s.from))}</span> ${nm(s.to)}${s.lien.libelle ? ` <span class="note">(${esc(s.lien.libelle)})</span>` : ''}`
+      : `${nm(s.from)} <span class="path-r">a participé avec</span> ${nm(s.to)} à <button type="button" class="link" data-act="ee" data-id="${esc(s.ev.id)}">${esc(s.ev.titre)}</button>${s.ev.date ? ` <span class="note">(${esc(dayText(s.ev.date))})</span>` : ''}`}</li>`).join('')}</ol>`;
+  };
+  for (const id of ['pa', 'pb', 'pev']) $('#' + id).addEventListener('change', go);
+  go();
+}
+
+/* ---------- impression (PDF) ---------- */
+/** Imprime un contenu seul ; le navigateur propose « Enregistrer au format PDF ». */
+function printPage(html, { title = 'Cercles', paysage = false } = {}) {
+  let el = $('#print'); if (!el) { el = document.createElement('div'); el.id = 'print'; document.body.append(el); }
+  el.innerHTML = `<style>@page { size: A4 ${paysage ? 'landscape' : 'portrait'}; margin: 12mm; }</style>${html}<p class="print-foot">Imprimé le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} depuis Cercles</p>`;
+  document.body.classList.add('printing');
+  const t = document.title; document.title = title;
+  const done = () => { document.body.classList.remove('printing'); el.innerHTML = ''; document.title = t; removeEventListener('afterprint', done); };
+  addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
+}
+function printPerson(id) {
+  const p = pById().get(id); if (!p) return;
+  const Pm = pById(), C = cById(), K = buildFamily(D), rej = new Set(D.rejets);
+  const fam = relatives(K, id).filter(r => !rej.has(pairKey(id, r.id)));
+  const direct = D.liens.filter(l => l.a === id || l.b === id).map(l => ({ l, o: Pm.get(l.a === id ? l.b : l.a) })).filter(x => x.o);
+  const evs = D.evenements.filter(e => e.participants.includes(id)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const rows = [['Naissance', p.naissance && dayText(p.naissance) + (ageOf(p) != null && !p.deces ? ` (${ageOf(p)} ans)` : '')], ['Décès', p.deces && dayText(p.deces)],
+    ...(p.dates || []).map(d => [dateLabel(d), dayText(d.date) + (d.avec && Pm.get(d.avec) ? ` avec ${Pm.get(d.avec).nom}` : '')]),
+    ['Adresse', [p.voie, [p.cp, p.ville].filter(Boolean).join(' '), p.pays].filter(Boolean).join(', ')], ['Téléphone', p.tel], ['E-mail', p.email],
+    ['Réseaux', (p.reseaux || []).map(x => `${RS.get(x.type)?.nom || ''} ${x.v}`).join(' · ')], ['Cercles', p.cercles.map(c => C.get(c)?.nom).filter(Boolean).join(', ')]].filter(([, v]) => v);
+  const ul = items => `<ul>${items.join('')}</ul>`;
+  printPage(`<article class="pfiche"><header>${avatar(p, 84, C)}<div><h1>${esc(p.nom)}</h1>${p.prenoms !== firstName(p.prenoms) || p.nomNaissance || p.surnom ? `<p>${[p.prenoms !== firstName(p.prenoms) && esc(p.prenoms), p.nomNaissance && esc(birthNameText(p)), p.surnom && `« ${esc(p.surnom)} »`].filter(Boolean).join(' · ')}</p>` : ''}</div></header>
+    ${rows.length ? `<table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>` : ''}
+    ${fam.length ? `<h2>Famille</h2>${ul(fam.map(r => `<li><b>${esc(Pm.get(r.id).nom)}</b> · ${esc(r.label)}</li>`))}` : ''}
+    ${byLinkCat(direct.filter(x => !fam.some(r => r.id === x.o.id)), x => x.l.type).map(([c, l]) => `<h2>${esc(c.nom)}</h2>${ul(l.map(x => `<li><b>${esc(x.o.nom)}</b> · ${esc(firstName(p.prenoms) || p.nom)} est ${esc(roleOf(x.l, id))} ${esc(x.o.nom)}${x.l.libelle ? ` (${esc(x.l.libelle)})` : ''}</li>`))}`).join('')}
+    ${evs.length ? `<h2>Évènements</h2>${ul(evs.map(e => `<li>${e.date ? `${esc(dayText(e.date))} · ` : ''}<b>${esc(e.titre)}</b>${e.lieu ? ` · ${esc(e.lieu)}` : ''}</li>`))}` : ''}
+    ${p.note ? `<h2>Note</h2><p class="pnote">${esc(p.note)}</p>` : ''}</article>`, { title: `Fiche ${p.nom}` });
+}
+function printChrono() {
+  const P = pById(), list = chronoItems(), who = id => `<b>${esc(P.get(id).nom)}</b>`;
+  const years = new Map(); for (const it of CH.recent ? [...list].reverse() : list) { if (!years.has(it.annee)) years.set(it.annee, []); years.get(it.annee).push(it); }
+  const quoi = [CH.cer && `cercle ${CT().order.find(c => c.id === CH.cer)?.nom || 'sans cercle'}`, CH.personne && P.get(CH.personne)?.nom].filter(Boolean).join(' · ');
+  printPage(`<article class="pchrono"><h1>Chronologie${quoi ? ` · ${esc(quoi)}` : ''}</h1>${[...years].map(([y, its]) => `<section><h2>${y}</h2><ul>${its.map(it => `<li><span class="tl-d">${esc(dayText(it.date).replace(/ \d{4}$/, ''))}</span> ${chronoText(it, who, P)}</li>`).join('')}</ul></section>`).join('')}</article>`, { title: 'Chronologie' });
+}
+
 function renderAnniv() {
   const C = cById(), P = pById(), all = upcoming(D.personnes, new Date(), 366);
   const list = all.filter(x => x.jours < AN.days && (!AN.kind || (AN.kind === 'naissance' ? x.kind === 'naissance' : x.kind !== 'naissance')));
@@ -680,7 +783,7 @@ document.addEventListener('click', e => {
   commit();
   reopenReview(again);
 });
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
+function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 function commit() { save(); all(); }
 
 /**
@@ -1111,7 +1214,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
-    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), qlnk: () => openLinks(),
+    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
@@ -1401,9 +1504,9 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 
 /* ---------- navigation ---------- */
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
-const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
-const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
+const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
+const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Tri des listes de personnes (prénom / nom), pour toutes les listes ouvertes et les suivantes.
 document.addEventListener('click', e => {
