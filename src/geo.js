@@ -46,11 +46,14 @@ const PARTICULES = new Set(['de', 'du', 'des', 'd', 'la', 'le', 'les', 'l', 'lè
  * « HOUILLES » → « Houilles », « PROVENCE-ALPES-CÔTE D'AZUR » → « Provence-Alpes-Côte d'Azur »,
  * « l'haÿ-les-roses » → « L'Haÿ-les-Roses ».
  */
-export function placeCase(s) {
-  const parts = S(s).toLocaleLowerCase('fr').replace(/’/g, "'").split(/([\s\-']+)/);
+export function placeCase(s, { sigles = false } = {}) {
+  const parts = S(s).replace(/’/g, "'").split(/([\s\-']+)/);
   let first = true;
-  return parts.map(w => {
-    if (!w || /^[\s\-']+$/.test(w)) return w;
+  return parts.map(W => {
+    if (!W || /^[\s\-']+$/.test(W)) return W;
+    const w = W.toLocaleLowerCase('fr');
+    // Pays : un sigle en capitales (USA, UK, RDC) reste tel quel.
+    if (sigles && W.length <= 3 && W === W.toLocaleUpperCase('fr') && /\p{L}/u.test(W) && !PARTICULES.has(w)) { first = false; return W; }
     const out = !first && PARTICULES.has(w) ? w : w.charAt(0).toLocaleUpperCase('fr') + w.slice(1);
     first = false; return out;
   }).join('');
@@ -69,6 +72,7 @@ export function normAddress(p) {
     if (!a.region) a.region = regionOfCP(a.cp);
   }
   for (const k of ['ville', 'departement', 'region']) a[k] = placeCase(a[k]);
+  a.pays = placeCase(a.pays, { sigles: true });
   return { ...a, adresse: joinAddress(a) };
 }
 /** Adresse sur une ligne : « voie, CP ville, pays » (la région n'est pas répétée). */
@@ -121,7 +125,7 @@ export function locate(p, G) {
   if (isFrance(a) && (a.ville || a.cp)) {
     // « Lyon 3e », « Paris 15 », « Nanterre Cedex » : on ignore l'arrondissement et le cedex.
     const d = deptOfCP(a.cp), n = foldPlace(a.ville).replace(/\s+(cedex\b.*|\d+\s*(e|er|eme)?(\s+arrondissement)?)$/, '');
-    const at = (v, niveau) => ({ niveau, cle: `fr|${v.d}|${v.n}`, nom: v.nom, lonlat: v.ll, pays: 'France', commune: v.nom });
+    const at = (v, niveau) => { const nom = /\p{Lu}/u.test(v.nom) ? v.nom : placeCase(v.nom); return { niveau, cle: `fr|${v.d}|${v.n}`, nom, lonlat: v.ll, pays: 'France', commune: nom }; };
     const hit = (d && n && G.fr.get(`${d}|${n}`)) || (!d && n && G.byName.get(n));
     if (hit) return at(hit, 'ville');
     const cands = (a.cp && G.byCP.get(a.cp)) || [];
@@ -136,7 +140,7 @@ export function locate(p, G) {
   // Ni pays ni code postal : une ville française de ce nom, s'il y en a une.
   if (!a.pays && !a.cp && a.ville) {
     const v = G.byName.get(foldPlace(a.ville).replace(/\s+(cedex\b.*|\d+\s*(e|er|eme)?(\s+arrondissement)?)$/, ''));
-    if (v) return { niveau: 'nomseul', cle: `fr|${v.d}|${v.n}`, nom: v.nom, lonlat: v.ll, pays: 'France', commune: v.nom };
+    if (v) { const nom = /\p{Lu}/u.test(v.nom) ? v.nom : placeCase(v.nom); return { niveau: 'nomseul', cle: `fr|${v.d}|${v.n}`, nom, lonlat: v.ll, pays: 'France', commune: nom }; }
   }
   const num = a.pays ? G.country.get(foldPlace(a.pays)) : (isFrance(a) ? '250' : '');
   if (num === '250') return { niveau: 'pays', cle: 'pays|250', nom: 'France', lonlat: FR_CENTRE, pays: 'France' };

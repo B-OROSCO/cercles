@@ -25,13 +25,13 @@
 <div id="banner"></div>
 
 <section class="view" id="v-graphe">
-  <div class="gwrap">
+  <div class="gwrap fsbox">
     <div class="figbox">
       <p class="sample" id="sample" hidden>Données d'exemple — remplacez-les depuis l'onglet Données.</p>
       <div class="figbar">
         <input id="find" list="names" placeholder="Trouver une personne…" aria-label="Trouver une personne">
         <datalist id="names"></datalist>
-        <div style="display:flex;gap:8px"><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button></div>
+        <div style="display:flex;gap:8px"><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
       </div>
       <div class="fig" id="fig"><svg id="g" role="img" aria-label="Graphe des connexions"></svg></div>
       <p class="note" style="margin-top:8px">Épaisseur d'un trait = nombre d'évènements partagés. Pointillés = lien direct (parenté, couple…). Cliquez une personne pour voir sa fiche ; glissez pour déplacer, molette pour zoomer.</p>
@@ -42,9 +42,9 @@
 </section>
 
 <section class="view" id="v-relations" hidden>
-  <div class="rwrap">
+  <div class="rwrap fsbox">
     <div class="rmain">
-      <div class="rtools" id="rtools"></div>
+      <div class="rtop"><div class="rtools" id="rtools"></div><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
       <div id="rlegend" class="rlegend"></div>
       <div class="fig" id="rfig"><svg id="rg" role="img" aria-label="Graphe des relations"></svg></div>
     </div>
@@ -59,17 +59,15 @@
 
 <section class="view wrap" id="v-carte" hidden>
   <div class="bar"><h2>Carte</h2></div>
-  <div id="carte"></div>
+  <div id="carte" class="fsbox"></div>
 </section>
 
 <section class="view wrap" id="v-personnes" hidden>
-  <div class="bar"><h2>Personnes</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qp" placeholder="Rechercher…" aria-label="Rechercher une personne"><button data-act="imc">Importer des contacts</button><button class="pri" data-act="np">Ajouter une personne</button></div></div>
+  <div class="bar"><h2>Personnes</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qp" type="search" placeholder="Rechercher (nom, ville, e-mail…)" aria-label="Rechercher une personne"><button class="pri" data-act="np">Ajouter une personne</button></div></div>
   <div id="bday"></div>
   <div id="pbulk" class="bulk" hidden></div>
   <div id="tp"></div>
-  <div class="bar" style="margin-top:36px"><h2 style="font-size:22px">Liens directs</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><button data-act="review">Vérifier les parentés déduites</button><button data-act="nl">Ajouter un lien</button></div></div>
-  <p class="note" style="margin:-8px 0 12px">Relations connues hors évènements : conjoints, parent / enfant, collègues directs…</p>
-  <div id="tl"></div>
+  <p class="note" style="margin-top:12px">Cliquez sur un nom pour ouvrir la fiche. Les liens entre personnes se gèrent dans l'onglet <a href="#relations">Relations</a> ou depuis la fiche ; l'import de contacts est dans l'onglet <a href="#donnees">Données</a>.</p>
 </section>
 
 <section class="view wrap" id="v-evenements" hidden>

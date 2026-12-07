@@ -54,7 +54,14 @@ export function dataTable(el, cols, rows, opts) {
   let hidden;
   try { hidden = new Set(JSON.parse(localStorage.getItem(hk))); } catch { hidden = null; }
   if (!opts.columns) hidden = new Set(); else if (!localStorage.getItem(hk)) hidden = new Set(cols.filter(c => c.hide).map(c => c.label));
-  const vis = cols.map((c, i) => [c, i]).filter(([c]) => !hidden.has(c.label));
+  // Ordre des colonnes choisi (par libellé ; une colonne nouvelle se place à la fin), menu « Colonnes » ou glisser-déposer des titres.
+  const ok = 'dt-order-' + opts.key.replace(/-sd$/, '');
+  let order = [];
+  if (opts.columns) try { order = JSON.parse(localStorage.getItem(ok)) || []; } catch { order = []; }
+  const pos = (c, i) => { const k = order.indexOf(c.label); return k < 0 ? 1000 + i : k; };
+  const ordered = cols.map((c, i) => [c, i]).sort((x, y) => pos(...x) - pos(...y));
+  const saveOrder = labels => { localStorage.setItem(ok, JSON.stringify(labels)); el.dataset.colsOpen = el.querySelector('.dt-cols')?.open ? '1' : ''; dataTable(el, cols, rows, opts); };
+  const vis = ordered.filter(([c]) => !hidden.has(c.label));
   for (const [i, f] of Object.entries(st.f)) if (f && hidden.has(cols[i]?.label)) delete st.f[i];
   if (st.sort && hidden.has(cols[st.sort.i]?.label)) st.sort = null;
   const countText = () => opts.count ? (shown.length === rows.length ? `${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}` : `${shown.length} sur ${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}`) : '';
@@ -71,8 +78,8 @@ export function dataTable(el, cols, rows, opts) {
   };
   const nf = Object.values(st.f).filter(Boolean).length;
   const tbody = body();
-  const tb = opts.columns || opts.count || opts.csv ? `<div class="dt-bar"><span class="note dt-n">${countText()}</span>${opts.csv ? '<button type="button" class="sm" data-dtcsv>Exporter en CSV</button>' : ''}${opts.columns ? `<details class="dt-cols"><summary>Colonnes</summary><div class="dt-menu">${cols.map(c => `<label><input type="checkbox" data-dtcol="${esc(c.label)}" ${hidden.has(c.label) ? '' : 'checked'}>${esc(c.label)}</label>`).join('')}</div></details>` : ''}</div>` : '';
-  el.innerHTML = tb + `<table class="stack dt"><thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}">${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}</th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
+  const tb = opts.columns || opts.count || opts.csv ? `<div class="dt-bar"><span class="note dt-n">${countText()}</span>${opts.csv ? '<button type="button" class="sm" data-dtcsv>Exporter en CSV</button>' : ''}${opts.columns ? `<details class="dt-cols"><summary>Colonnes</summary><div class="dt-menu"><p class="note dt-mh">Cochez les colonnes à afficher. Flèches, ou glisser-déposer des titres du tableau, pour changer l'ordre.</p>${ordered.map(([c], k) => `<div class="dt-mrow"><label><input type="checkbox" data-dtcol="${esc(c.label)}" ${hidden.has(c.label) ? '' : 'checked'}>${esc(c.label)}</label><span class="dt-mv"><button type="button" class="sm ghost" data-dtmv="${esc(c.label)}" data-d="-1" ${k ? '' : 'disabled'} aria-label="Monter ${esc(c.label)}" title="Plus à gauche">↑</button><button type="button" class="sm ghost" data-dtmv="${esc(c.label)}" data-d="1" ${k < ordered.length - 1 ? '' : 'disabled'} aria-label="Descendre ${esc(c.label)}" title="Plus à droite">↓</button></span></div>`).join('')}${order.length ? '<button type="button" class="sm ghost" data-dtreset>Ordre par défaut</button>' : ''}</div></details>` : ''}</div>` : '';
+  el.innerHTML = tb + `<table class="stack dt"><thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}"${opts.columns ? ` draggable="true" data-dtl="${esc(c.label)}" title="Glisser pour déplacer la colonne"` : ''}>${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}</th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
     <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${vis.map(([c, i]) => `<td class="${c.cls || ''}">${c.nofilter ? '' : c.choices ? choiceSelect(c, i) : c.range ? rangeInputs(c, i) : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${tbody}</tbody></table>`;
   if (opts.columns && el.dataset.colsOpen) { el.querySelector('.dt-cols').open = true; delete el.dataset.colsOpen; }
   const redraw = () => dataTable(el, cols, rows, opts);
@@ -99,6 +106,24 @@ export function dataTable(el, cols, rows, opts) {
     const s = e.target.closest('[data-dts]');
     if (s) { const i = +s.dataset.dts; st.sort = st.sort?.i === i ? (st.sort.dir > 0 ? { i, dir: -1 } : null) : { i, dir: 1 }; redraw(); el.querySelector(`[data-dts="${i}"]`)?.focus(); }
     if (e.target.closest('[data-dtclear]')) { st.f = {}; redraw(); }
+    const mv = e.target.closest('[data-dtmv]');
+    if (mv) {
+      const L = ordered.map(([c]) => c.label), k = L.indexOf(mv.dataset.dtmv), j = k + +mv.dataset.d;
+      if (j < 0 || j >= L.length) return;
+      [L[k], L[j]] = [L[j], L[k]]; saveOrder(L);
+      el.querySelector(`[data-dtmv="${CSS.escape(mv.dataset.dtmv)}"][data-d="${mv.dataset.d}"]`)?.focus();
+    }
+    if (e.target.closest('[data-dtreset]')) { localStorage.removeItem(ok); el.dataset.colsOpen = '1'; redraw(); }
+  };
+  // Glisser-déposer d'un titre de colonne sur un autre.
+  el.ondragstart = e => { const th = e.target.closest?.('th[data-dtl]'); if (!th) return; e.dataTransfer.setData('text/x-dt-col', th.dataset.dtl); e.dataTransfer.effectAllowed = 'move'; th.classList.add('dt-drag'); };
+  el.ondragover = e => { const th = e.target.closest?.('th[data-dtl]'); if (!th || !e.dataTransfer.types.includes('text/x-dt-col')) return; e.preventDefault(); el.querySelectorAll('th.dt-over').forEach(x => x.classList.remove('dt-over')); th.classList.add('dt-over'); };
+  el.ondragend = () => el.querySelectorAll('th.dt-drag, th.dt-over').forEach(x => x.classList.remove('dt-drag', 'dt-over'));
+  el.ondrop = e => {
+    const th = e.target.closest?.('th[data-dtl]'), from = e.dataTransfer.getData('text/x-dt-col'); if (!th || !from || from === th.dataset.dtl) return;
+    e.preventDefault();
+    const L = ordered.map(([c]) => c.label).filter(l => l !== from), to = L.indexOf(th.dataset.dtl), after = ordered.findIndex(([c]) => c.label === from) < ordered.findIndex(([c]) => c.label === th.dataset.dtl);
+    L.splice(to + (after ? 1 : 0), 0, from); saveOrder(L);
   };
   el.oninput = e => {
     const r = e.target.closest('[data-dtr]');

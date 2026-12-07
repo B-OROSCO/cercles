@@ -161,7 +161,7 @@ document.addEventListener('click', e => {
 function openReview() {
   const Pm = pById(), list = deducedPairs(D), nm = id => esc(Pm.get(id)?.nom || '?');
   modal(`<h3>Parentés déduites à vérifier</h3>
-    <p class="note" style="margin:-6px 0 12px">Confirmer enregistre la parenté comme relation. Ajuster permet d'en corriger le type ou le libellé. Rejeter la retire si la déduction est fausse.</p>
+    <p class="note" style="margin:-6px 0 12px">Confirmer enregistre la parenté comme relation. Ajuster permet d'en corriger le type ou le libellé. Rejeter la retire si la déduction est fausse. Seules les parentés proches sont proposées (parents, enfants, frères et sœurs, grands-parents, conjoints et beaux-parents, beaux-frères et belles-sœurs) : oncles, neveux et cousins restent déduits sans demander de confirmation.</p>
     ${list.length ? `<div class="btns" style="margin:0 0 10px"><button type="button" class="sm" data-kin="all">Tout confirmer (${list.length})</button></div>
     <ul class="list review">${list.map(x => `<li><span><b>${nm(x.b)}</b> est <b>${esc(x.label)}</b> de <b>${nm(x.a)}</b></span>${kinTools(x.a, x.b, x.label)}</li>`).join('')}</ul>`
     : '<p class="empty">Aucune parenté déduite à vérifier.</p>'}
@@ -346,7 +346,7 @@ function renderPeople() {
   const cerNames = p => p.cercles.filter(c => C.has(c)).map(c => C.get(c).nom);
   const bAge = p => ageOf(p);
   dataTable($('#tp'), [
-    { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><b>${esc(p.nomFamille.toUpperCase())}</b>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
+    { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
     { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
     { label: 'Genre', choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
     { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
@@ -364,17 +364,9 @@ function renderPeople() {
     { label: 'Voie', hide: true, get: p => p.voie, html: p => `<span class="note">${esc(p.voie)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', hide: true, num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
-  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
-    actions: p => `<button class="sm" data-act="show" data-id="${esc(p.id)}">Voir</button> <button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button> <button class="sm ghost" data-act="dp" data-id="${esc(p.id)}">Supprimer</button>` });
+  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches, ou importez vos contacts depuis l\'onglet <a href="#donnees">Données</a>.',
+    actions: p => `<span class="pact"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm ghost" data-act="show" data-id="${esc(p.id)}" title="Voir dans le graphe">Graphe</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}" title="Supprimer ${esc(p.nom)}" aria-label="Supprimer ${esc(p.nom)}">✕</button></span>` });
   renderBulk();
-  const P = pById();
-  const nm = id => P.get(id)?.nom || '?';
-  dataTable($('#tl'), [
-    { label: 'Personne', get: l => nm(l.a) },
-    { label: 'Relation', get: l => roleOf(l, l.a), text: l => `${roleOf(l, l.a)} ${LT.get(l.type)?.nom || ''} ${l.libelle}`, html: l => `<span class="note">est</span> ${esc(roleOf(l, l.a))}${l.libelle ? `<div class="note">${esc(l.libelle)}</div>` : ''}` },
-    { label: 'Personne', get: l => nm(l.b) },
-    { label: 'Famille', get: l => (['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille'].includes(l.type) ? 'oui' : 'non') },
-  ], D.liens, { key: 'liens', empty: 'Aucun lien direct.', actions: l => `<button class="sm" data-act="el" data-id="${esc(l.id)}">Modifier</button> <button class="sm ghost" data-act="dl" data-id="${esc(l.id)}">Supprimer</button>` });
 }
 /* ---------- évènements : liste et calendriers ---------- */
 const evIcon = e => ET.get(e.type)?.icone || '📌';
@@ -741,6 +733,7 @@ function renderKpi() {
 /* ---------- fenêtres ---------- */
 const ov = $('#ov'), fm = $('#fm'); let onOk = null;
 function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
+  fsExit();
   fm.dataset.review = '';
   fm.classList.toggle('wide', wide);
   fm.innerHTML = html + `<div class="acts">${del ? `<span class="del">${del}</span>` : ''}<button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
@@ -1410,6 +1403,24 @@ const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, av
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
 function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => { fsExit(); route(); });
+/* ---------- plein écran des graphes et cartes ---------- */
+// API Fullscreen quand le navigateur la permet ; sinon (iPhone) la zone occupe toute la fenêtre.
+var FS = null; // var : modal() peut être appelé avant cette ligne au démarrage
+function fsRedraw() {
+  for (const b of document.querySelectorAll('[data-fs]')) b.textContent = b.closest('.fsbox')?.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran';
+  document.body.classList.toggle('fs-lock', !!FS);
+  if (view === 'relations') REL.render(); else if (view === 'carte') MAP.render(); else if (view === 'graphe' && svg) { const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }
+}
+function fsExit() { if (!FS) return; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); FS.classList.remove('fs-on'); FS = null; fsRedraw(); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-fs]'); if (!b) return;
+  const box = b.closest('.fsbox'); if (!box) return;
+  if (FS) { fsExit(); return; }
+  FS = box; box.classList.add('fs-on');
+  if (document.fullscreenEnabled && box.requestFullscreen) box.requestFullscreen().then(() => setTimeout(fsRedraw, 50)).catch(() => fsRedraw()); else fsRedraw();
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && FS) { FS.classList.remove('fs-on'); FS = null; fsRedraw(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !document.fullscreenElement && ov.hidden) fsExit(); });
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

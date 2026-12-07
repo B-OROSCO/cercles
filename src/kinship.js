@@ -155,6 +155,10 @@ export function kin(K, a, b) {
 const ORDER = ['conjoint', 'parent', 'enfant', 'frere', 'demi', 'gp', 'pe', 'oncle', 'neveu', 'cousin', 'beauParent', 'beauFrere', 'beauEnfant', 'gendre', 'gOncle', 'pNeveu', 'oncleAll', 'cousin2', 'cousinX'];
 const rank = label => { const i = ORDER.findIndex(k => W[k].includes(label)); return i < 0 ? 99 + label.length : i; };
 
+/** Degré de parenté (code civil, l'alliance prenant le degré du lien du conjoint) : 1 parent, 2 frère ou grand-parent, 3 oncle… */
+const DEGRE = { conjoint: 1, parent: 1, enfant: 1, beauParent: 1, beauEnfant: 1, gendre: 1, frere: 2, demi: 2, gp: 2, pe: 2, beauFrere: 2, oncle: 3, neveu: 3, oncleAll: 3, gOncle: 4, pNeveu: 4, cousin: 4, cousin2: 6, cousinX: 6 };
+export const degreeOf = label => { const k = Object.keys(W).find(x => W[x].includes(label)); return k ? DEGRE[k] ?? 9 : /^arrière/.test(label) ? 3 : 9; };
+
 /** Toute la famille connue de `a` : [{ id, label }], du plus proche au plus éloigné. */
 export function relatives(K, a) {
   const out = [];

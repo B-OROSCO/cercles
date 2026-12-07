@@ -412,3 +412,26 @@ fieldset.addr .f { margin-bottom: 8px; }
 .m-vt td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .m-why { color: var(--acc); }
 .m-why.approx { color: light-dark(#8a5a00, #e0b45c); }
+.dt-mh { margin: 0 0 6px; font-size: 12px; white-space: normal; max-width: 260px; }
+.dt-mrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.dt-mv { display: inline-flex; gap: 2px; }
+.dt-mv button { min-height: 26px; padding: 0 7px; }
+.dt-mv button:disabled { opacity: .3; }
+th[draggable="true"] { cursor: grab; }
+th.dt-drag { opacity: .4; }
+th.dt-over { box-shadow: inset 3px 0 0 var(--acc); }
+.dt-menu { max-height: 70vh; overflow: auto; }
+.pname { text-align: left; color: inherit; }
+.pact { display: inline-flex; gap: 6px; flex-wrap: nowrap; }
+/* Plein écran des graphes et cartes */
+.rtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.rtop .rtools { flex: 1; }
+.fsbox.fs-on { position: fixed; inset: 0; z-index: 900; background: var(--bg); padding: 14px; overflow: auto; margin: 0; }
+.fsbox:fullscreen { background: var(--bg); padding: 14px; overflow: auto; }
+.fsbox.fs-on .fig { height: calc(100vh - 110px); height: calc(100dvh - 110px); }
+.fsbox.fs-on .map-side { max-height: calc(100dvh - 120px); overflow: auto; }
+.fsbox.fs-on .m-verif, .fsbox.fs-on .map-credit { display: none; }
+body.fs-lock { overflow: hidden; }
+.bar > div:has(> #qp) { flex-wrap: nowrap; }
+.bar #qp { width: 300px; max-width: 100%; }
+@media (max-width: 640px) { .bar > div:has(> #qp) { flex-wrap: wrap; width: 100%; } .bar #qp { width: 100%; } }

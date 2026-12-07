@@ -63,7 +63,7 @@ export function initMap(ctx) {
     const placed = list.reduce((n, g) => n + g.ps.length, 0);
     if (M.sel && !groups.has(M.sel)) M.sel = null;
 
-    box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div>
+    box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div><button type="button" class="sm fsb" data-fs>${box.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button>
       <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
       <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
       <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><aside class="map-side" id="mside"></aside></div>
@@ -71,7 +71,7 @@ export function initMap(ctx) {
       <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0).</p>`;
 
     box.querySelector('[data-mverif]')?.addEventListener('click', () => { const v = box.querySelector('#mverif'); v.open = true; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = Math.max(420, Math.min(640, Math.round(W * 0.8)));
+    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(420, Math.min(640, Math.round(W * 0.8)));
     const svg = d3.select('#msvg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
     const proj = M.vue === 'france'
       ? d3.geoConicConformal().parallels([44, 49]).rotate([-3, 0]).fitExtent([[10, 10], [W - 10, H - 10]], METRO)

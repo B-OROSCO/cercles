@@ -98,3 +98,8 @@ describe('ville seule', () => {
     expect(locate({ ville: 'Trifouillis' }, G)).toBe(null);
   });
 });
+describe('pays', () => {
+  it('met les pays en forme, sigles compris', () => {
+    for (const [x, y] of [['FRANCE', 'France'], ['ÉTATS-UNIS', 'États-Unis'], ["côte d'ivoire", "Côte d'Ivoire"], ['USA', 'USA'], ['royaume-uni', 'Royaume-Uni'], ['TRINITÉ-ET-TOBAGO', 'Trinité-et-Tobago']]) expect(normAddress({ pays: x }).pays).toBe(y);
+  });
+});

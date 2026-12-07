@@ -1,5 +1,5 @@
 // Revue des parentés déduites : les confirmer (en relations enregistrées), les ajuster ou les rejeter.
-import { buildFamily, relatives } from './kinship.js';
+import { buildFamily, relatives, degreeOf } from './kinship.js';
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
@@ -8,6 +8,7 @@ const has = (label, ...words) => words.some(w => label === w);
 /**
  * Parentés déduites qui ne sont ni enregistrées comme relation directe, ni rejetées.
  * Une seule entrée par paire : { a, b, label } se lit « b est <label> de a ».
+ * Seules les parentés proches (2e degré au plus : parents, enfants, frères et sœurs, grands-parents, beaux-parents, beaux-frères…) sont proposées.
  */
 export function deducedPairs(D) {
   const K = buildFamily(D), direct = new Set(D.liens.map(l => pairKey(l.a, l.b))), rejets = new Set(D.rejets || []);
@@ -18,7 +19,7 @@ export function deducedPairs(D) {
     if (!name.has(a)) continue;
     for (const r of relatives(K, a)) {
       const k = pairKey(a, r.id);
-      if (direct.has(k) || rejets.has(k) || out.has(k)) continue;
+      if (direct.has(k) || rejets.has(k) || out.has(k) || degreeOf(r.label) > 2) continue;
       out.set(k, { a, b: r.id, label: r.label, key: k });
     }
   }
