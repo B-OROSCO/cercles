@@ -367,3 +367,8 @@ tr.picked td{background:color-mix(in srgb,var(--acc) 8%,var(--bg))}
 h3.qh { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 h3.qh .qref { font-family: Inter, sans-serif; font-weight: 500; }
 .qstamp { margin: 4px 0 10px; }
+.m-to { display: inline-flex; gap: 6px; align-items: center; }
+.m-to select { min-height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); padding: 0 6px; max-width: 220px; }
+#mpick { max-height: 55vh; overflow-y: auto; }
+#mpick table.dt thead { position: sticky; top: 0; background: var(--bg); z-index: 2; }
+.m-addbar { justify-content: flex-end; margin-top: 12px; }
