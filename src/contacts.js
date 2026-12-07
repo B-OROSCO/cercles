@@ -54,6 +54,7 @@ const COLS = {
   birth: /(birthday|date of birth|naissance|anniversaire|birth date)/,
   adresse: /(address|adresse|street|rue|voie)/,
   cp: /^(code postal|cp|zip|zip code|postal code|(home|business|other|address \d+) (postal code|zip))$/,
+  departement: /^(departement|dept|county|(home|business|other|address \d+) county)$/,
   region: /^(region|state|province|etat|(home|business|other|address \d+) (region|state))$/,
   pays: /^(pays|country|country region|(home|business|other|address \d+) country( region)?)$/,
   city: /^(home city|city|ville|address 1 city|business city)$/,
@@ -71,7 +72,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
-    for (const f of ['cp', 'region', 'pays']) if (COLS[f].test(k)) { (m[f] ??= []).push(i); return; }
+    for (const f of ['cp', 'departement', 'region', 'pays']) if (COLS[f].test(k)) { (m[f] ??= []).push(i); return; }
     // Une colonne par réseau : « Facebook », « LinkedIn », « Twitter / X »…
     const rs = RESEAUX.find(r => r.id !== 'site' && (k === r.id || k === key(r.nom) || k.replace(/ (url|value|profil|profile|lien)$/, '') === r.id || (r.id === 'x' && /^(twitter|x twitter|twitter x)$/.test(k))));
     if (rs) { (m['rs:' + rs.id] ??= []).push(i); return; }
@@ -112,6 +113,7 @@ export function parseCSV(text) {
     c.beaux = (m.beaux || []).flatMap(i => (r[i] || '').split(/\s*(?:;|\+|\bet\b|&)\s*/)).map(x => x.trim()).filter(Boolean);
     { const m2 = normBirth(pick(r, 'mariage')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; }
     c.adresse = [pick(r, 'adresse', ', '), [pick(r, 'cp'), pick(r, 'city')].filter(Boolean).join(' '), pick(r, 'region'), pick(r, 'pays')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
+    c.departement = pick(r, 'departement');
     c.note = pick(r, 'note', '\n');
     c.reseaux = normReseaux([
       ...Object.keys(m).filter(f => f.startsWith('rs:')).flatMap(f => m[f].flatMap(i => (r[i] || '').split(/\s*(?::::|;|\s)\s*/)).filter(Boolean).map(v => ({ type: f.slice(3), v }))),

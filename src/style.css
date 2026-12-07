@@ -373,6 +373,8 @@ h3.qh .qref { font-family: Inter, sans-serif; font-weight: 500; }
 #mpick table.dt thead { position: sticky; top: 0; background: var(--bg); z-index: 2; }
 .m-addbar { justify-content: flex-end; margin-top: 12px; }
 .three { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+.three.adr { grid-template-columns: 1fr 2fr 2fr; }
+@media(max-width:480px){ .three.adr { grid-template-columns: 1fr 2fr; } .three.adr > :last-child { grid-column: 1 / -1; } }
 fieldset.addr .f { margin-bottom: 8px; }
 .fold { border: 0; background: none; min-height: 0; padding: 0 6px 0 0; font-size: 15px; cursor: pointer; color: var(--mute); width: 20px; }
 .fold:hover { color: var(--ink); }

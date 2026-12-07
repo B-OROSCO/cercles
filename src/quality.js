@@ -1,6 +1,7 @@
 // Qualité des données : doublons, mise en forme des noms, incohérences de relations.
 // Fonctions pures, sans DOM.
-import { nameKey, normBirth, displayName, firstName } from './model.js';
+import { nameKey, normBirth, displayName, firstName, DT } from './model.js';
+import { unionMismatches, datesText } from './unions.js';
 
 const pk = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -127,7 +128,7 @@ const GEN_WORD = { parent: 'parent', grandparent: 'grand-parent', arrieregp: 'ar
  */
 export function inconsistencies(D) {
   const P = new Map(D.personnes.map(p => [p.id, p])), out = [], ign = new Set(D.ignores || []);
-  const add = (key, niveau, texte, ids, lien) => { if (!ign.has('incoh:' + key)) out.push({ key, niveau, texte, ids, lien }); };
+  const add = (key, niveau, texte, ids, lien, union) => { if (!ign.has('incoh:' + key)) out.push({ key, niveau, texte, ids, lien, ...(union ? { union } : {}) }); };
   const born = id => toDate(P.get(id)?.naissance), died = id => toDate(P.get(id)?.deces);
   const L = D.liens.filter(l => P.has(l.a) && P.has(l.b));
 
@@ -208,6 +209,15 @@ export function inconsistencies(D) {
     if (g !== 0) add(`genc|${l.id}`, 'verif', `{0} et {1} sont conjoints mais à ${Math.abs(g)} génération${Math.abs(g) > 1 ? 's' : ''} d'écart dans l'arbre.`, [l.a, l.b], l.id);
   }
   // Une paire déjà signalée comme contradictoire n'est pas signalée une deuxième fois sous un autre angle.
+  // Dates de couple différentes d'une fiche à l'autre (mariage, PACS, fiançailles, divorce).
+  for (const m of unionMismatches(D)) {
+    const nom = (DT.get(m.type)?.nom || m.type).toLowerCase(), de = /^[aeiouy]/.test(nom) ? "d'" : 'de ';
+    if (!m.da.length || !m.db.length) {
+      const [has, lacks, l] = m.da.length ? [m.a, m.b, m.da] : [m.b, m.a, m.db];
+      add(`union|${m.key}`, 'verif', `La date ${de}${nom} de {0} avec {1} (${datesText(l)}) n'apparaît pas sur la fiche de {1}.`, [has, lacks], null, { ...m, copy: has });
+    } else add(`union|${m.key}`, 'erreur', `{0} et {1} n'ont pas la même date ${de}${nom} (${datesText(m.da)} sur la fiche de {0}, ${datesText(m.db)} sur celle de {1}).`, [m.a, m.b], null, m);
+  }
+
   const doubled = new Set(out.filter(x => x.key.startsWith('double|')).map(x => pk(...x.ids)));
-  return out.filter(x => x.key.startsWith('double|') || x.ids.length < 2 || !doubled.has(pk(...x.ids))).sort((x, y) => (x.niveau === y.niveau ? 0 : x.niveau === 'erreur' ? -1 : 1));
+  return out.filter(x => x.key.startsWith('double|') || x.key.startsWith('union|') || x.ids.length < 2 || !doubled.has(pk(...x.ids))).sort((x, y) => (x.niveau === y.niveau ? 0 : x.niveau === 'erreur' ? -1 : 1));
 }

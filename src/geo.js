@@ -1,4 +1,4 @@
-// Adresses découpées (voie, code postal, ville, région, pays) et localisation sur la carte.
+// Adresses découpées (voie, code postal, ville, département, région, pays) et localisation sur la carte.
 // Fonctions pures, sans DOM. Les données de coordonnées sont chargées à la demande (public/geo).
 import { DEPTS, REGIONS } from './geo-data.js';
 
@@ -39,14 +39,33 @@ export function splitAddress(s) {
   return out;
 }
 
+/** Mots qui restent en minuscules dans un nom de lieu, sauf en tête : Issy-les-Moulineaux, Côte-d'Or. */
+const PARTICULES = new Set(['de', 'du', 'des', 'd', 'la', 'le', 'les', 'l', 'lès', 'lez', 'sur', 'sous', 'en', 'et', 'au', 'aux', 'à', 'ès', 'français', 'française', 'françaises']);
+/**
+ * Nom de ville, de département ou de région en minuscules avec majuscule initiale :
+ * « HOUILLES » → « Houilles », « PROVENCE-ALPES-CÔTE D'AZUR » → « Provence-Alpes-Côte d'Azur »,
+ * « l'haÿ-les-roses » → « L'Haÿ-les-Roses ».
+ */
+export function placeCase(s) {
+  const parts = S(s).toLocaleLowerCase('fr').replace(/’/g, "'").split(/([\s\-']+)/);
+  let first = true;
+  return parts.map(w => {
+    if (!w || /^[\s\-']+$/.test(w)) return w;
+    const out = !first && PARTICULES.has(w) ? w : w.charAt(0).toLocaleUpperCase('fr') + w.slice(1);
+    first = false; return out;
+  }).join('');
+}
+
 /** Normalise les champs d'adresse d'une fiche (reprise de l'ancien champ « adresse » si besoin). */
 export function normAddress(p) {
-  let a = { voie: S(p.voie), cp: S(p.cp), ville: S(p.ville), region: S(p.region), pays: S(p.pays) };
-  if (!Object.values(a).some(Boolean) && p.adresse) a = splitAddress(p.adresse);
+  let a = { voie: S(p.voie), cp: S(p.cp), ville: S(p.ville), departement: S(p.departement), region: S(p.region), pays: S(p.pays) };
+  if (![a.voie, a.cp, a.ville, a.region, a.pays].some(Boolean) && p.adresse) a = { ...splitAddress(p.adresse), departement: a.departement };
   if (/^\d{5}$/.test(a.cp) && (!a.pays || FRANCE.has(foldPlace(a.pays)))) {
     if (!a.pays) a.pays = 'France';
+    if (!a.departement) a.departement = deptName(deptOfCP(a.cp));
     if (!a.region) a.region = regionOfCP(a.cp);
   }
+  for (const k of ['ville', 'departement', 'region']) a[k] = placeCase(a[k]);
   return { ...a, adresse: joinAddress(a) };
 }
 /** Adresse sur une ligne : « voie, CP ville, pays » (la région n'est pas répétée). */

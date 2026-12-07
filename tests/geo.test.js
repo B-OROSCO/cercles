@@ -53,3 +53,24 @@ describe('arrondissements et cedex', () => {
     expect(locate({ cp: '92000', ville: 'Nanterre Cedex 9' }, G)).toMatchObject({ niveau: 'ville' });
   });
 });
+
+import { placeCase } from '../src/geo.js';
+describe('noms de lieux et département', () => {
+  it('met en forme villes, départements et régions', () => {
+    expect(placeCase('HOUILLES')).toBe('Houilles');
+    expect(placeCase('DOMMARTIN-SOUS-HANS')).toBe('Dommartin-sous-Hans');
+    expect(placeCase("PROVENCE-ALPES-CÔTE D'AZUR")).toBe("Provence-Alpes-Côte d'Azur");
+    expect(placeCase('l’haÿ-les-roses')).toBe("L'Haÿ-les-Roses");
+    expect(placeCase('LE ROURET')).toBe('Le Rouret');
+    expect(placeCase('île-de-france')).toBe('Île-de-France');
+    expect(placeCase('Paris 15e')).toBe('Paris 15e');
+    for (const s of ['Côte-d\'Or', 'Grand Est', 'Pays de la Loire', 'Polynésie française']) expect(placeCase(s)).toBe(s);
+  });
+  it('déduit le département du code postal', () => {
+    const a = normAddress({ cp: '51800', ville: 'DOMMARTIN-SOUS-HANS' });
+    expect(a).toMatchObject({ ville: 'Dommartin-sous-Hans', departement: 'Marne', region: 'Grand Est', pays: 'France' });
+    expect(normAddress({ cp: '20000', ville: 'AJACCIO' }).departement).toBe('Corse-du-Sud');
+    expect(normAddress({ cp: '75001', departement: 'seine', ville: 'paris' }).departement).toBe('Seine');
+    expect(normAddress({ ville: 'LONDON', pays: 'Royaume-Uni' }).departement).toBe('');
+  });
+});

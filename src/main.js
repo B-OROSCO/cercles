@@ -11,8 +11,9 @@ import { kpis } from './kpi.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
 import { RESEAUX, RS, normReseaux, guessReseau, reseauURL, reseauText } from './social.js';
 import { initMap } from './map.js';
-import { normAddress, regionOfCP, isFrance } from './geo.js';
+import { normAddress, regionOfCP, isFrance, deptName, deptOfCP } from './geo.js';
 import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies } from './quality.js';
+import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
 const $ = s => document.querySelector(s);
@@ -326,8 +327,8 @@ function peopleCSV(list) {
   const P = pById(), C = cById(), nets = RESEAUX.filter(r => list.some(p => (p.reseaux || []).some(x => x.type === r.id)));
   const conj = id => D.liens.filter(l => l.type === 'conjoint' && (l.a === id || l.b === id)).map(l => P.get(l.a === id ? l.b : l.a)?.nom).filter(Boolean).join(' et ');
   const par = id => D.liens.filter(l => l.type === 'parent' && l.b === id).map(l => P.get(l.a)?.nom).filter(Boolean).join(' et ');
-  const head = ['Genre', 'Prénom', 'Nom', 'Nom de naissance', 'Surnom', 'Date de naissance', 'Décès', 'Date de mariage', 'Conjoint', 'Parents', 'Voie', 'Code postal', 'Ville', 'Région', 'Pays', 'Téléphone', 'E-mail', ...nets.map(r => r.nom), 'Groupes', 'Note'];
-  const rows = list.map(p => [GENRE[p.genre] || '', p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, birthField(p.naissance), birthField(p.deces), birthField((p.dates || []).find(d => d.type === 'mariage')?.date || ''), conj(p.id), par(p.id), p.voie, p.cp, p.ville, p.region, p.pays, p.tel, p.email,
+  const head = ['Genre', 'Prénom', 'Nom', 'Nom de naissance', 'Surnom', 'Date de naissance', 'Décès', 'Date de mariage', 'Conjoint', 'Parents', 'Voie', 'Code postal', 'Ville', 'Département', 'Région', 'Pays', 'Téléphone', 'E-mail', ...nets.map(r => r.nom), 'Groupes', 'Note'];
+  const rows = list.map(p => [GENRE[p.genre] || '', p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, birthField(p.naissance), birthField(p.deces), birthField((p.dates || []).find(d => d.type === 'mariage')?.date || ''), conj(p.id), par(p.id), p.voie, p.cp, p.ville, p.departement, p.region, p.pays, p.tel, p.email,
     ...nets.map(r => (p.reseaux || []).filter(x => x.type === r.id).map(reseauURL).join(' ')), p.cercles.map(c => C.get(c)?.nom).filter(Boolean).join(', '), p.note]);
   const q = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const blob = new Blob(['\ufeff' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -355,6 +356,7 @@ function renderPeople() {
     { label: 'Âge', num: true, range: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
     { label: 'Ville', get: p => p.ville, html: p => `<span class="note">${esc(p.ville)}</span>` },
     { label: 'Code postal', hide: true, cls: 'nw', get: p => p.cp, html: p => `<span class="note">${esc(p.cp)}</span>` },
+    { label: 'Département', hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.departement, html: p => `<span class="note">${esc(p.departement)}</span>` },
     { label: 'Région', hide: true, choices: true, emptyLabel: 'Non renseignée', get: p => p.region, html: p => `<span class="note">${esc(p.region)}</span>` },
     { label: 'Pays', hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.pays, html: p => `<span class="note">${esc(p.pays)}</span>` },
     { label: 'Contact', get: p => [p.email, p.tel, ...(p.reseaux || []).map(x => `${RS.get(x.type)?.nom} ${x.v}`)].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}" style="white-space:nowrap">${esc(p.tel)}</a>`].filter(Boolean).join('<br>')}</span>${rsBadges(p)}` },
@@ -621,12 +623,20 @@ function openCase() {
   } : null, list.length ? `Appliquer` : 'Enregistrer', true);
   fm.dataset.review = 'case'; qStamp();
 }
+/** Boutons pour aligner une date de couple sur les deux fiches. */
+const uBtns = (x, Pm) => {
+  const u = x.union; if (!u) return '';
+  const short = id => esc(firstName(Pm.get(id)?.prenoms) || Pm.get(id)?.nom || '?');
+  if (u.copy) return `<button type="button" class="sm" data-q="ucopy" data-k="${esc(u.key)}">Reporter sur la fiche de ${short(u.copy === u.a ? u.b : u.a)}</button>`;
+  return ['a', 'b'].map(s => `<button type="button" class="sm" data-q="ukeep" data-k="${esc(u.key)}" data-a="${s}" title="Mettre cette date sur les deux fiches">Garder ${esc(datesText(u['d' + s]))} (${short(u[s])})</button>`).join('');
+};
 function openIncoh() {
-  const Pm = pById(), list = inconsistencies(D);
+  const Pm = pById(), list = inconsistencies(D), nCopy = list.filter(x => x.union?.copy).length;
   const txt = x => esc(x.texte).replace(/\{(\d)\}/g, (_, i) => { const p = Pm.get(x.ids[+i]); return p ? `<button type="button" class="link" data-act="ep" data-id="${esc(p.id)}">${esc(p.nom)}</button>` : '?'; });
-  const sec = (niv, titre) => { const l = list.filter(x => x.niveau === niv); return l.length ? `<h4>${titre} (${l.length})</h4><ul class="list incoh">${l.map(x => `<li class="${niv}"><span>${txt(x)}</span><span class="ltools">${x.lien ? `<button type="button" class="sm ghost" data-act="el" data-id="${esc(x.lien)}">Corriger la relation</button>` : ''}<button type="button" class="sm ghost" data-q="ign" data-k="${esc(x.key)}" title="C'est normal : ne plus le signaler">Ignorer</button></span></li>`).join('')}</ul>` : ''; };
+  const sec = (niv, titre) => { const l = list.filter(x => x.niveau === niv); return l.length ? `<h4>${titre} (${l.length})</h4><ul class="list incoh">${l.map(x => `<li class="${niv}"><span>${txt(x)}</span><span class="ltools">${uBtns(x, Pm)}${x.lien ? `<button type="button" class="sm ghost" data-act="el" data-id="${esc(x.lien)}">Corriger la relation</button>` : ''}<button type="button" class="sm ghost" data-q="ign" data-k="${esc(x.key)}" title="C'est normal : ne plus le signaler">Ignorer</button></span></li>`).join('')}</ul>` : ''; };
   modal(`<h3 class="qh">Incohérences de relations<button type="button" class="sm ghost qref" data-q="ref" title="Relancer la vérification">↻ Actualiser</button></h3>
-    <p class="note" style="margin:-6px 0 12px">Âges incompatibles entre parents et enfants, générations qui se contredisent (un parent placé au même niveau que son enfant, un frère d'un côté et un oncle de l'autre), dates impossibles. Cliquez sur un nom pour corriger la fiche.</p>
+    <p class="note" style="margin:-6px 0 12px">Âges incompatibles entre parents et enfants, générations qui se contredisent (un parent placé au même niveau que son enfant, un frère d'un côté et un oncle de l'autre), dates impossibles, dates de mariage ou de divorce différentes d'un conjoint à l'autre. Cliquez sur un nom pour corriger la fiche.</p>
+    ${nCopy > 1 ? `<p style="margin:0 0 10px"><button type="button" class="sm" data-q="ufill">Reporter les ${nCopy} dates de couple manquantes sur la fiche du conjoint</button></p>` : ''}
     ${list.length ? sec('erreur', 'Erreurs') + sec('verif', 'À vérifier') : '<p class="empty">Aucune incohérence repérée.</p>'}
     ${(D.ignores || []).some(k => k.startsWith('incoh:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unign">Signaler à nouveau les points ignorés</button></p>` : ''}`, null, 'Enregistrer', true);
   fm.dataset.review = 'inc'; qStamp();
@@ -649,6 +659,12 @@ document.addEventListener('click', e => {
   else if (q.dataset.q === 'unnd') D.ignores = D.ignores.filter(x => !x.startsWith('doublon:'));
   else if (q.dataset.q === 'ign') D.ignores = [...new Set([...D.ignores, 'incoh:' + k])];
   else if (q.dataset.q === 'unign') D.ignores = D.ignores.filter(x => !x.startsWith('incoh:'));
+  else if (q.dataset.q === 'ufill') fillMissingUnions(D);
+  else if (q.dataset.q === 'ucopy' || q.dataset.q === 'ukeep') {
+    const m = unionMismatches(D).find(x => x.key === k); if (!m) return reopenReview(again);
+    const from = q.dataset.q === 'ukeep' ? a : (m.da.length ? 'a' : 'b'), to = from === 'a' ? 'b' : 'a';
+    setUnionDates(D, m[from], m[to], m.type, m['d' + from]);
+  }
   commit();
   reopenReview(again);
 });
@@ -657,14 +673,15 @@ function commit() { save(); all(); }
 
 /**
  * Une date de mariage ou de PACS « avec » quelqu'un crée la relation de conjoints,
- * et la même date apparaît sur la fiche du conjoint.
+ * et toute date de couple (mariage, PACS, fiançailles, divorce) ajoutée, changée ou retirée
+ * est reportée sur la fiche du conjoint (unions.js).
  */
-function linkMarriages(p) {
+function linkMarriages(p, before = []) {
+  syncUnions(D, p, before);
   for (const d of p.dates || []) {
     if ((d.type !== 'mariage' && d.type !== 'pacs') || !d.avec) continue;
     const o = D.personnes.find(x => x.id === d.avec); if (!o || o.id === p.id) continue;
     if (!D.liens.some(l => l.type === 'conjoint' && ((l.a === p.id && l.b === o.id) || (l.a === o.id && l.b === p.id)))) addLink({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' });
-    if (!(o.dates || []).some(x => x.type === d.type && x.avec === p.id)) o.dates = normDates([...(o.dates || []), { type: d.type, date: d.date, avec: p.id }]);
   }
 }
 
@@ -758,7 +775,7 @@ function formPerson(p) {
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><button type="button" class="sm" id="dadd">+ Ajouter une date</button></div></div>
     <div id="dlist" class="dlist"></div>
     <fieldset class="addr"><legend>Adresse</legend><label class="f">Voie<input name="voie" value="${esc(p.voie)}" placeholder="numéro et rue, lieu-dit…" autocomplete="off"></label>
-      <div class="three"><label class="f">Code postal<input name="cp" value="${esc(p.cp)}" inputmode="numeric" autocomplete="off"></label><label class="f">Ville<input name="ville" value="${esc(p.ville)}" autocomplete="off"></label></div>
+      <div class="three adr"><label class="f">Code postal<input name="cp" value="${esc(p.cp)}" inputmode="numeric" autocomplete="off"></label><label class="f">Ville<input name="ville" value="${esc(p.ville)}" autocomplete="off"></label><label class="f">Département<input name="departement" value="${esc(p.departement)}" placeholder="déduit du code postal" autocomplete="off"></label></div>
       <div class="two"><label class="f">Région<input name="region" value="${esc(p.region)}" placeholder="déduite du code postal en France" autocomplete="off"></label><label class="f">Pays<input name="pays" value="${esc(p.pays)}" list="paysl" autocomplete="off"></label></div>
       <datalist id="paysl">${[...new Set(D.personnes.map(x => x.pays).filter(Boolean).concat(['France', 'Belgique', 'Suisse', 'Luxembourg', 'Canada', 'Espagne', 'Italie', 'Allemagne', 'Royaume-Uni', 'Portugal', 'États-Unis']))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></fieldset>
     <div class="f"><span>Réseaux sociaux et sites</span><div id="rlist" class="dlist"></div><button type="button" class="sm" id="radd" style="justify-self:start">+ Ajouter un réseau</button></div>
@@ -775,11 +792,12 @@ function formPerson(p) {
     const dates = normDates(rows.filter(r => r.type !== 'deces').map(r => ({ ...r, date: r.raw })));
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
-    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value });
+    const before = p.dates || [];
+    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value });
     p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
-    linkMarriages(p); commit();
+    linkMarriages(p, before); commit();
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
   // Autres dates : décès, mariage, PACS… (une ligne par date)
   const others = D.personnes.filter(x => x.id !== p.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
@@ -810,7 +828,7 @@ function formPerson(p) {
   rlist.addEventListener('click', ev => { const b = ev.target.closest('[data-rrm]'); if (b) b.closest('.drow').remove(); });
   rlist.addEventListener('input', ev => { const t = ev.target; if (t.dataset.k !== 'rv') return; const g = guessReseau(t.value.trim()); if (g && g !== 'site') t.closest('.drow').querySelector('[data-k=rt]').value = g; });
   // Code postal français : région et pays proposés s'ils sont vides.
-  fm.elements.cp.addEventListener('input', e => { const cp = e.target.value.trim(), f = fm.elements; if (/^\d{5}$/.test(cp) && (!f.pays.value || isFrance({ pays: f.pays.value }))) { if (!f.region.value) f.region.value = regionOfCP(cp); if (!f.pays.value) f.pays.value = 'France'; } });
+  fm.elements.cp.addEventListener('input', e => { const cp = e.target.value.trim(), f = fm.elements; if (/^\d{5}$/.test(cp) && (!f.pays.value || isFrance({ pays: f.pays.value }))) { if (!f.region.value) f.region.value = regionOfCP(cp); if (!f.departement.value) f.departement.value = deptName(deptOfCP(cp)); if (!f.pays.value) f.pays.value = 'France'; } });
   preview();
   for (const n of ['prenoms', 'nomFamille', 'surnom']) fm.elements[n].addEventListener('input', preview);
   fm.querySelector('#prm').addEventListener('click', () => { photo = ''; preview(); });
@@ -1050,7 +1068,7 @@ function importPreview(list, filename) {
     const linked = (a, b, type) => D.liens.some(l => l.type === type && ((l.a === a && l.b === b) || (type === 'conjoint' && l.a === b && l.b === a)));
     for (const r of rows) {
       const p = made.get(r.i); if (!p) continue;
-      if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p) { if (!linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } for (const d of p.dates || []) if ((d.type === 'mariage' || d.type === 'pacs') && !d.avec) d.avec = o.id; linkMarriages(p); } }
+      if (r.c.conjoint) { const o = find(r.c.conjoint); if (o && o !== p) { if (!linked(p.id, o.id, 'conjoint')) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'conjoint', libelle: '' }); nLinks++; } for (const d of p.dates || []) if ((d.type === 'mariage' || d.type === 'pacs') && !d.avec) d.avec = o.id; linkMarriages(p, null); } }
       // Beau-parent : « Autre famille » avec le libellé beau-père / belle-mère (empêche d'en faire un parent par défaut).
       for (const n of r.c.beaux || []) { const o = find(n); if (o && o !== p && !D.liens.some(l => (l.a === p.id && l.b === o.id) || (l.a === o.id && l.b === p.id))) { D.liens.push({ id: uid(), a: p.id, b: o.id, type: 'famille', libelle: o.genre === 'h' ? 'beau-père' : o.genre === 'f' ? 'belle-mère' : 'beau-parent' }); nLinks++; } }
       for (const n of r.c.parents || []) { const o = find(n); if (o && o !== p && !linked(o.id, p.id, 'parent')) { D.liens.push({ id: uid(), a: o.id, b: p.id, type: 'parent', libelle: '' }); nLinks++; } }
