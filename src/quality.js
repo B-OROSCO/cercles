@@ -1,6 +1,6 @@
 // Qualité des données : doublons, mise en forme des noms, incohérences de relations.
 // Fonctions pures, sans DOM.
-import { nameKey, normBirth, displayName, firstName, DT } from './model.js';
+import { nameKey, normBirth, displayName, firstName, DT, LT } from './model.js';
 import { unionMismatches, datesText } from './unions.js';
 
 const pk = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -220,4 +220,52 @@ export function inconsistencies(D) {
 
   const doubled = new Set(out.filter(x => x.key.startsWith('double|')).map(x => pk(...x.ids)));
   return out.filter(x => x.key.startsWith('double|') || x.key.startsWith('union|') || x.ids.length < 2 || !doubled.has(pk(...x.ids))).sort((x, y) => (x.niveau === y.niveau ? 0 : x.niveau === 'erreur' ? -1 : 1));
+}
+
+/* ---------- liens en double ---------- */
+
+const FAMILLE = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp']);
+const canDrop = l => !l._o || l._w;
+/**
+ * Liens en trop entre deux mêmes personnes :
+ * le même lien saisi deux fois (dans le même sens, ou dans l'autre sens pour un lien réciproque),
+ * « Autre famille » à côté d'un lien familial précis, « Autre » à côté de n'importe quel autre lien.
+ * Renvoie [{ key, a, b, garder: [liens], retirer: [{ lien, raison }] }].
+ * Deux liens familiaux contradictoires (parent dans les deux sens…) restent dans la revue des incohérences.
+ */
+export function duplicateLinks(D) {
+  const P = new Set(D.personnes.map(p => p.id)), ign = new Set(D.ignores || []), by = new Map();
+  for (const l of D.liens) {
+    if (!P.has(l.a) || !P.has(l.b) || l.a === l.b) continue;
+    const k = pk(l.a, l.b); if (!by.has(k)) by.set(k, []); by.get(k).push(l);
+  }
+  const out = [];
+  for (const [k, ls] of by) {
+    if (ls.length < 2 || ign.has('lien:' + k)) continue;
+    // Les liens qu'on garde de préférence : ceux qu'on ne peut pas modifier, puis ceux qui ont un libellé.
+    const order = [...ls].sort((x, y) => canDrop(x) - canDrop(y) || !!y.libelle - !!x.libelle);
+    const garder = [], retirer = [];
+    for (const l of order) {
+      const sym = LT.get(l.type)?.sym !== false;
+      const twin = garder.find(g => g.type === l.type && (sym || g.a === l.a));
+      if (twin && canDrop(l)) { retirer.push({ lien: l, raison: 'même lien en double', garde: twin }); continue; }
+      garder.push(l);
+    }
+    for (const l of [...garder]) {
+      const precis = l.type === 'famille' ? garder.find(g => FAMILLE.has(g.type)) : l.type === 'autre' ? garder.find(g => g !== l && g.type !== 'autre') : null;
+      if (precis && canDrop(l)) { garder.splice(garder.indexOf(l), 1); retirer.push({ lien: l, raison: l.type === 'famille' ? 'déjà reliés par un lien familial précis' : 'déjà reliés par un autre lien', garde: precis }); }
+    }
+    if (retirer.length) { const [a, b] = k.split('|'); out.push({ key: k, a, b, garder, retirer }); }
+  }
+  return out;
+}
+/** Retire les liens en trop des paires données (toutes si keys est vide) ; un libellé retiré passe au lien gardé du même type. */
+export function cleanLinks(D, keys) {
+  const groups = duplicateLinks(D).filter(g => !keys || keys.includes(g.key)), drop = new Set();
+  for (const g of groups) for (const r of g.retirer) {
+    drop.add(r.lien.id);
+    if (r.lien.libelle && !r.garde.libelle && r.garde.type === r.lien.type && canDrop(r.garde)) r.garde.libelle = r.lien.libelle;
+  }
+  D.liens = D.liens.filter(l => !drop.has(l.id));
+  return drop.size;
 }

@@ -404,3 +404,11 @@ fieldset.addr .f { margin-bottom: 8px; }
 .m-people li { display: flex; align-items: center; gap: 8px; }
 .map-credit { font-size: 12px; margin-top: 8px; }
 @media (max-width: 800px) { .map-wrap { grid-template-columns: 1fr; } }
+.m-verif { margin-top: 16px; }
+.m-verif summary { cursor: pointer; list-style-position: inside; }
+.m-verif summary h3 { display: inline; }
+.m-vt { width: 100%; border-collapse: collapse; font-size: 14px; }
+.m-vt th { text-align: left; font-weight: 600; color: var(--mute); padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.m-vt td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.m-why { color: var(--acc); }
+.m-why.approx { color: light-dark(#8a5a00, #e0b45c); }

@@ -2,7 +2,7 @@
 // Fond et coordonnées servis par le site lui-même (public/geo) : aucun service extérieur, aucune clé.
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
-import { geoIndex, locate } from './geo.js';
+import { geoIndex, locate, normAddress, isFrance } from './geo.js';
 
 let DATA = null; // { world, G } une fois chargé
 async function load() {
@@ -15,6 +15,21 @@ async function load() {
   return DATA;
 }
 const METRO = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-5.3, 41.2], [-5.3, 51.2], [9.7, 51.2], [9.7, 41.2], [-5.3, 41.2]]] } };
+
+/** Raison pour laquelle une adresse n'est pas (ou mal) placée, ou '' si elle l'est bien ou s'il n'y a pas d'adresse. */
+function unplaced(a, l) {
+  if (!a.voie && !a.cp && !a.ville && !a.pays) return '';
+  if (!l) {
+    if (a.pays && !isFrance(a)) return 'pays non reconnu';
+    if (!a.ville && !a.cp) return 'ville et code postal manquants';
+    if (a.cp && !/^\d{5}$/.test(a.cp)) return 'code postal non valable';
+    if (!a.cp && !a.pays) return 'code postal ou pays manquant';
+    return 'ville introuvable';
+  }
+  if (l.niveau === 'departement') return (a.ville ? 'ville absente de la base (petite commune ou faute de frappe)' : 'ville manquante') + ' : placée au centre du département';
+  if (l.niveau === 'pays' && l.pays === 'France') return a.ville ? 'ville introuvable : placée au centre de la France' : 'ville manquante : placée au centre de la France';
+  return '';
+}
 
 export function initMap(ctx) {
   const M = { vue: 'france', cer: '', sel: null };
@@ -29,10 +44,12 @@ export function initMap(ctx) {
     const D = ctx.getD(), T = ctx.tree(), { world, G } = DATA;
     const people = D.personnes.filter(p => !M.cer || ctx.inCircle(T, p, M.cer));
     // Regroupement par lieu.
-    const groups = new Map(); let sans = 0, ailleurs = 0;
+    const groups = new Map(), verif = []; let sans = 0, ailleurs = 0;
     for (const p of people) {
-      const l = locate(p, G);
-      if (!l) { if (p.ville || p.pays || p.adresse) sans++; continue; }
+      const l = locate(p, G), a = normAddress(p);
+      const why = unplaced(a, l);
+      if (why) verif.push({ p, a, why, approx: !!l });
+      if (!l) { if (why) sans++; continue; }
       let key = l.cle, nom = l.nom, ll = l.lonlat;
       if (M.vue === 'monde') { key = l.pays === 'France' ? 'pays|250' : l.cle.startsWith('pays|') ? l.cle : `pays|${l.pays}`; nom = l.pays; if (l.pays === 'France') ll = [2.4, 46.6]; }
       else if (l.pays !== 'France') { ailleurs++; continue; }
@@ -45,8 +62,9 @@ export function initMap(ctx) {
 
     box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div>
       <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
-      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')} (ville ou pays à vérifier)` : ''}. ${M.vue === 'france' ? 'Les petites communes absentes de la base sont placées au centre de leur département.' : ''} Molette ou pincement pour zoomer.</p>
+      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, <a href="#mverif">${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}</a>` : ''}. ${M.vue === 'france' ? 'Les petites communes absentes de la base sont placées au centre de leur département.' : ''} Molette ou pincement pour zoomer.</p>
       <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><aside class="map-side" id="mside"></aside></div>
+      ${verifBox(verif)}
       <p class="note map-credit">Fond de carte : Natural Earth · Villes : GeoNames (CC BY 4.0) · Départements et régions : Etalab.</p>`;
 
     const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = Math.max(420, Math.min(640, Math.round(W * 0.8)));
@@ -77,6 +95,17 @@ export function initMap(ctx) {
     side(list, groups);
     box.querySelectorAll('[data-mv]').forEach(b => { b.onclick = () => { M.vue = b.dataset.mv; M.sel = null; render(); }; });
     $('#mcer').onchange = e => { M.cer = e.target.value; render(); };
+  }
+
+  /** Adresses à vérifier : non localisées, ou placées seulement au centre du département ou du pays. */
+  function verifBox(verif) {
+    if (!verif.length) return '';
+    const nb = verif.filter(v => !v.approx).length;
+    verif.sort((x, y) => x.approx - y.approx || x.p.nom.localeCompare(y.p.nom, 'fr'));
+    return `<details class="box m-verif" id="mverif" ${verif.length <= 12 ? 'open' : ''}><summary><h3>Adresses à vérifier (${verif.length})</h3></summary>
+      <p class="note" style="margin:0 0 8px">${nb ? ctx.plural(nb, 'adresse n\'est pas placée', 'adresses ne sont pas placées') + ' sur la carte' : 'Toutes les adresses sont sur la carte'}${verif.length - nb ? `, ${ctx.plural(verif.length - nb, 'autre est placée approximativement', 'autres sont placées approximativement')}` : ''}. Cliquez sur un nom pour corriger la fiche : vérifiez l'orthographe de la ville et le code postal, ou indiquez le pays.</p>
+      <table class="m-vt"><thead><tr><th>Personne</th><th>Adresse</th><th>Problème</th></tr></thead><tbody>${verif.map(v => `<tr><td><button type="button" class="link" data-act="ep" data-id="${esc(v.p.id)}">${esc(v.p.nom)}</button></td>
+        <td class="note">${esc([v.a.voie, [v.a.cp, v.a.ville].filter(Boolean).join(' '), v.a.pays].filter(Boolean).join(', '))}</td><td><span class="m-why ${v.approx ? 'approx' : ''}">${esc(v.why)}</span></td></tr>`).join('')}</tbody></table></details>`;
   }
 
   /** Panneau : personnes du lieu choisi, sinon le classement des lieux. */

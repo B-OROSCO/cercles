@@ -12,7 +12,7 @@ import { deducedPairs, confirmLink, pairKey } from './review.js';
 import { RESEAUX, RS, normReseaux, guessReseau, reseauURL, reseauText } from './social.js';
 import { initMap } from './map.js';
 import { normAddress, regionOfCP, isFrance, deptName, deptOfCP } from './geo.js';
-import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies } from './quality.js';
+import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies, duplicateLinks, cleanLinks } from './quality.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -589,6 +589,8 @@ function renderQuality() {
   const err = n[2].filter(x => x.niveau === 'erreur').length;
   $('#qdup').textContent = n[0] ? `Doublons possibles (${n[0]})` : 'Aucun doublon repéré';
   $('#qcase').textContent = n[1] ? `Mettre en forme les noms (${n[1]})` : 'Noms déjà en forme';
+  const nl = duplicateLinks(D).reduce((t, g) => t + g.retirer.length, 0);
+  $('#qlnk').textContent = nl ? `Liens en double (${nl})` : 'Aucun lien en double';
   $('#qinc').textContent = n[2].length ? `Incohérences (${err ? `${err} erreur${err > 1 ? 's' : ''}, ` : ''}${n[2].length - err} à vérifier)` : 'Aucune incohérence';
 }
 const pLine = (p, Pm) => {
@@ -644,7 +646,21 @@ function openIncoh() {
 $('#qref').addEventListener('click', e => { renderQuality(); const b = e.currentTarget; b.textContent = '✓ À jour'; setTimeout(() => { b.textContent = '↻ Actualiser'; }, 1500); });
 /** Heure de la dernière vérification, affichée sous le titre de la revue. */
 function qStamp() { fm.querySelector('h3.qh')?.insertAdjacentHTML('afterend', `<p class="note qstamp">Vérifié à ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}. Après une correction, vous revenez ici et la liste est recalculée.</p>`); }
-const reopenReview = r => (r === 'dup' ? openDup() : r === 'inc' ? openIncoh() : r === 'case' ? openCase() : null);
+const reopenReview = r => (r === 'dup' ? openDup() : r === 'inc' ? openIncoh() : r === 'case' ? openCase() : r === 'lnk' ? openLinks() : null);
+/** Revue des liens en double : on montre ce qui est gardé et ce qui serait retiré, rien n'est supprimé sans clic. */
+function openLinks() {
+  const Pm = pById(), list = duplicateLinks(D), n = list.reduce((t, g) => t + g.retirer.length, 0);
+  const nm = id => `<button type="button" class="link" data-act="ep" data-id="${esc(id)}">${esc(Pm.get(id)?.nom || '?')}</button>`;
+  const line = l => `${nm(l.a)} ${esc(roleOf(l, l.a))} ${nm(l.b)}${l.libelle ? ` <span class="note">(${esc(l.libelle)})</span>` : ''}`;
+  modal(`<h3 class="qh">Liens en double<button type="button" class="sm ghost qref" data-q="ref" title="Relancer la vérification">↻ Actualiser</button></h3>
+    <p class="note" style="margin:-6px 0 12px">Même relation saisie deux fois entre deux personnes (dans un sens ou dans l'autre), ou lien vague (« Autre famille », « Autre ») à côté d'un lien plus précis. Le libellé d'un lien retiré est repris par celui qui est gardé. Les relations contradictoires (parent dans les deux sens…) sont dans la revue des incohérences.</p>
+    ${n > 1 ? `<p style="margin:0 0 10px"><button type="button" class="sm pri" data-q="lclean">Retirer les ${n} liens en trop</button></p>` : ''}
+    ${list.length ? `<ul class="list incoh">${list.map(g => `<li class="verif"><span><b>Gardé</b> : ${g.garder.map(line).join(' ; ')}<br>${g.retirer.map(x => `<b>Retiré</b> : ${line(x.lien)} <span class="note">— ${esc(x.raison)}</span>`).join('<br>')}</span>
+      <span class="ltools"><button type="button" class="sm" data-q="lclean" data-k="${esc(g.key)}">Retirer ${g.retirer.length > 1 ? `ces ${g.retirer.length} liens` : 'ce lien'}</button><button type="button" class="sm ghost" data-q="lign" data-k="${esc(g.key)}" title="Ces liens sont voulus : ne plus les signaler">Garder tels quels</button></span></li>`).join('')}</ul>`
+    : '<p class="empty">Aucun lien en double.</p>'}
+    ${(D.ignores || []).some(k => k.startsWith('lien:')) ? `<p class="note" style="margin-top:12px"><button type="button" class="sm ghost" data-q="unlign">Signaler à nouveau les liens gardés tels quels</button></p>` : ''}`, null, 'Enregistrer', true);
+  fm.dataset.review = 'lnk'; qStamp();
+}
 // Fiche ou relation ouverte depuis une revue : à la fermeture (enregistrée ou non), on revient à la revue, recalculée.
 let backTo = null;
 document.addEventListener('click', e => {
@@ -660,6 +676,9 @@ document.addEventListener('click', e => {
   else if (q.dataset.q === 'ign') D.ignores = [...new Set([...D.ignores, 'incoh:' + k])];
   else if (q.dataset.q === 'unign') D.ignores = D.ignores.filter(x => !x.startsWith('incoh:'));
   else if (q.dataset.q === 'ufill') fillMissingUnions(D);
+  else if (q.dataset.q === 'lclean') cleanLinks(D, k ? [k] : null);
+  else if (q.dataset.q === 'lign') D.ignores = [...new Set([...D.ignores, 'lien:' + k])];
+  else if (q.dataset.q === 'unlign') D.ignores = D.ignores.filter(x => !x.startsWith('lien:'));
   else if (q.dataset.q === 'ucopy' || q.dataset.q === 'ukeep') {
     const m = unionMismatches(D).find(x => x.key === k); if (!m) return reopenReview(again);
     const from = q.dataset.q === 'ukeep' ? a : (m.da.length ? 'a' : 'b'), to = from === 'a' ? 'b' : 'a';
@@ -1084,7 +1103,7 @@ function alertBoxOk(msg) { modal(`<h3>Import terminé</h3><p>${esc(msg)}</p>`, n
 /* ---------- actions ---------- */
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const id = b.dataset.id, a = b.dataset.act;
-  if (!ov.hidden && ['dup', 'inc'].includes(fm.dataset.review) && ['ep', 'el'].includes(a)) backTo = fm.dataset.review;
+  if (!ov.hidden && ['dup', 'inc', 'lnk'].includes(fm.dataset.review) && ['ep', 'el'].includes(a)) backTo = fm.dataset.review;
   const P = () => D.personnes.find(x => x.id === id), E = () => D.evenements.find(x => x.id === id);
   ({
     np: () => formPerson(), ne: () => formEvent(), nc: () => formCircle(), nl: () => formLink(null, id),
@@ -1098,7 +1117,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
-    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(),
+    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },

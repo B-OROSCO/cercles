@@ -71,3 +71,32 @@ describe('incohérences', () => {
     expect(inconsistencies(data({ personnes: ps, liens: [L('m', 'k', 'parent')], ignores: r.map(x => 'incoh:' + x.key) }))).toEqual([]);
   });
 });
+
+import { duplicateLinks, cleanLinks } from '../src/quality.js';
+describe('liens en double', () => {
+  const base = () => ({ personnes: ['a', 'b', 'c'].map(id => ({ id, nom: id.toUpperCase(), dates: [] })), ignores: [], liens: [
+    { id: '1', a: 'a', b: 'b', type: 'conjoint', libelle: '' },
+    { id: '2', a: 'b', b: 'a', type: 'conjoint', libelle: 'mariés' },
+    { id: '3', a: 'a', b: 'b', type: 'famille', libelle: '' },
+    { id: '4', a: 'a', b: 'c', type: 'parent', libelle: '' },
+    { id: '5', a: 'c', b: 'a', type: 'parent', libelle: '' }, // contradiction : laissée aux incohérences
+    { id: '6', a: 'b', b: 'c', type: 'ami', libelle: '' },
+    { id: '7', a: 'b', b: 'c', type: 'collegue', libelle: '' },
+  ] });
+  it('repère les doublons et les liens vagues redondants', () => {
+    const g = duplicateLinks(base());
+    expect(g).toHaveLength(1);
+    expect(g[0].garder.map(l => l.id)).toEqual(['2']);
+    expect(g[0].retirer.map(x => x.lien.id).sort()).toEqual(['1', '3']);
+  });
+  it('retire les liens en trop et respecte « garder tels quels »', () => {
+    const D = base(); expect(cleanLinks(D)).toBe(2);
+    expect(D.liens.map(l => l.id)).toEqual(['2', '4', '5', '6', '7']);
+    const E = base(); E.ignores = ['lien:a|b']; expect(duplicateLinks(E)).toEqual([]);
+  });
+  it('ne retire pas un lien partagé en lecture seule', () => {
+    const D = base(); D.liens[0]._o = 9; D.liens[1]._o = 9;
+    const g = duplicateLinks(D)[0];
+    expect(g.retirer.map(x => x.lien.id)).toEqual(['3']);
+  });
+});
