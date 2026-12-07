@@ -1,7 +1,9 @@
 <?php
 // API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
+// |hist|undo|backups|backup_get|restore|reminders|reminders_set|ics|cron
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/suivi.php';
 
 $a = $_GET['a'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -10,11 +12,15 @@ if ($a === 'invitation' && cx_installed()) { try { invitation_info(); } catch (T
 if ($a === 'session') {
     if (!cx_installed()) cx_json(['installed' => false, 'user' => null]);
     try { $u = cx_user(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); }
+    // Rappels par e-mail de la semaine (une fois par semaine, au premier passage).
+    if ($u) { try { cx_reminders_run(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); } }
     cx_json(['installed' => true, 'user' => $u, 'contact' => $u ? cx_contact() : null]);
 }
 if (!cx_installed()) cx_fail('Application non installée.', 503);
+// Agenda iCal et tâche planifiée : sans connexion, protégés par un jeton.
+if ($a === 'ics' || $a === 'cron') { try { $a === 'ics' ? ics() : cron(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 // Lecture seule en GET ; tout ce qui modifie passe par POST, avec l'en-tête de l'application.
-const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup'];
+const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup', 'hist', 'backups', 'backup_get', 'reminders'];
 if (!in_array($a, CX_GET, true) && $method !== 'POST') cx_fail('Méthode non autorisée.', 405);
 if ($method !== 'GET') cx_require_app_header();
 
@@ -38,6 +44,13 @@ try {
         case 'admin_users': admin_users(cx_require_admin()); break;
         case 'admin_user': admin_user(cx_require_admin()); break;
         case 'backup': backup(cx_require_admin()); break;
+        case 'hist': hist(cx_require_user()); break;
+        case 'undo': undo(cx_require_user()); break;
+        case 'backups': backups(cx_require_user()); break;
+        case 'backup_get': backup_get(cx_require_user()); break;
+        case 'restore': restore(cx_require_user()); break;
+        case 'reminders': reminders(cx_require_user()); break;
+        case 'reminders_set': reminders_set(cx_require_user()); break;
         default: cx_fail('Action inconnue.', 404);
     }
 } catch (Throwable $e) {
@@ -75,13 +88,15 @@ function login(): void {
         $db->prepare('UPDATE cx_users SET pass = ? WHERE id = ?')->execute([password_hash((string)$b['password'], PASSWORD_DEFAULT), $u['id']]);
     }
     cx_login_session((int)$u['id']);
-    try { cx_cleanup(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); }
+    try { cx_cleanup(); cx_hist_cleanup(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); }
     cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 
 /** Toutes les données de l'utilisateur, au format de l'application. */
 function data(array $u): void {
     $db = cx_db();
+    // Sauvegarde du jour (si les données ont changé depuis la dernière).
+    try { cx_user_backup((int)$u['id']); } catch (Throwable $e) { error_log('cercles: sauvegarde ' . $e->getMessage()); }
     $out = ['cercles' => [], 'personnes' => [], 'evenements' => [], 'liens' => [], 'masques' => [], 'rejets' => [], 'ignores' => []];
     $st = $db->prepare('SELECT coll, data FROM cx_items WHERE owner_id = ?');
     $st->execute([$u['id']]);
@@ -141,7 +156,10 @@ function sync(array $u): void {
             }
             $json = json_encode($o, JSON_UNESCAPED_UNICODE);
             if (strlen($json) > 4000000) { $refus[] = ['coll' => $c, 'id' => $o['id']]; continue; }
+            $prev = cx_item($owner, $c, $o['id']);
+            if ($prev !== null && json_decode($prev, true) == $o) continue; // rien de changé
             $up->execute([$owner, $c, $o['id'], $json, cx_time()]); $n++;
+            cx_hist($owner, $me, $c, $o['id'], $prev === null ? 'ajout' : 'modification', $prev, $json);
         }
         foreach (($b['delete'][$c] ?? []) as $d) {
             $id = is_array($d) ? ($d['id'] ?? null) : $d;
@@ -152,7 +170,9 @@ function sync(array $u): void {
                 $old = $view[$owner]['items'][$c][$id] ?? null;
                 if (!$old || !$old[1] || !cx_shared_delete_ok($view[$owner], $c, $old[0])) { $refus[] = ['coll' => $c, 'id' => $id]; continue; }
             }
+            $prev = cx_item($owner, $c, $id);
             $del->execute([$owner, $c, $id]); $n++;
+            if ($prev !== null) cx_hist($owner, $me, $c, $id, 'suppression', $prev, null);
             if ($c === 'cercles' && $owner === $me) $delShares->execute([$me, $id]);
         }
     }

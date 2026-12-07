@@ -9,7 +9,7 @@ ini_set('display_errors', '0');
 const CX_COLLS = ['cercles', 'personnes', 'evenements', 'liens'];
 const CX_MAX_FILE = 25 * 1024 * 1024;
 const CX_QUOTA = 500 * 1024 * 1024;   // pièces jointes par compte
-const CX_SCHEMA = 3;
+const CX_SCHEMA = 4;
 const CX_IDLE = 4 * 3600;             // déconnexion après 4 h sans activité
 const CX_MAX_SESSION = 7 * 86400;     // et au plus tard 7 jours après la connexion
 const CX_INVITE_KEEP = 180 * 86400;   // invitation jamais acceptée : compte supprimé 6 mois après
@@ -245,11 +245,32 @@ function cx_schema(bool $pg): array {
             ip VARCHAR(45) NOT NULL,
             tried $ts NOT NULL
         )$end",
+        // Historique des modifications (avant / après), gardé 90 jours.
+        "CREATE TABLE IF NOT EXISTS cx_hist (
+            id $id,
+            owner_id INT NOT NULL,
+            user_id INT NOT NULL,
+            coll VARCHAR(20) NOT NULL,
+            item_id VARCHAR(40) NOT NULL,
+            action VARCHAR(16) NOT NULL,
+            avant $text NULL,
+            apres $text NULL,
+            quand $ts NOT NULL" . ($pg ? '' : ',
+            INDEX cx_hist_owner (owner_id, id)') . "
+        )$end",
+        // Réglages de rappels : jeton d'abonnement iCal, e-mail hebdomadaire.
+        "CREATE TABLE IF NOT EXISTS cx_tokens (
+            user_id INT NOT NULL,
+            kind VARCHAR(10) NOT NULL,
+            token VARCHAR(64) NOT NULL,
+            PRIMARY KEY (user_id, kind)
+        )$end",
     ];
     // Index à part (PostgreSQL n'accepte pas INDEX dans CREATE TABLE ; MariaDB accepte IF NOT EXISTS ici).
     $sql[] = 'CREATE INDEX IF NOT EXISTS cx_shares_user ON cx_shares (user_id)';
     $sql[] = 'CREATE INDEX IF NOT EXISTS cx_attempts_ip ON cx_attempts (ip, tried)';
-    if (!$pg) array_splice($sql, -2); // MySQL 5.7/8 ne connaît pas CREATE INDEX IF NOT EXISTS : on s'en passe.
+    $sql[] = 'CREATE INDEX IF NOT EXISTS cx_hist_owner ON cx_hist (owner_id, id)';
+    if (!$pg) array_splice($sql, -3); // MySQL 5.7/8 ne connaît pas CREATE INDEX IF NOT EXISTS : on s'en passe.
     return $sql;
 }
 
@@ -359,11 +380,15 @@ function cx_delete_account(int $id): void {
     $f->execute([$id]);
     $paths = $f->fetchAll(PDO::FETCH_COLUMN);
     $db->beginTransaction();
-    foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
+    foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_hist WHERE owner_id = ?', 'DELETE FROM cx_tokens WHERE user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
         $db->prepare($sql)->execute(substr_count($sql, '?') === 2 ? [$id, $id] : [$id]);
     }
     $db->commit();
     foreach ($paths as $p) @unlink(cx_data_dir() . "/$p");
+    // Sauvegardes automatiques du compte.
+    $dir = cx_data_dir() . "/sauvegardes/u$id";
+    foreach (glob("$dir/*") ?: [] as $f) @unlink($f);
+    @rmdir($dir);
 }
 
 /**

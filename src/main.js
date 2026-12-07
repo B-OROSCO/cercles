@@ -16,6 +16,7 @@ import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies, d
 import { psort, setPsort, personOptions, psortToggle, resortSelects, sortPeople, personLabel } from './psort.js';
 import { timeline, KINDS, typeName } from './timeline.js';
 import { shortestPath } from './path.js';
+import { icsCalendar } from './ics.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -483,6 +484,88 @@ function printChrono() {
   const years = new Map(); for (const it of CH.recent ? [...list].reverse() : list) { if (!years.has(it.annee)) years.set(it.annee, []); years.get(it.annee).push(it); }
   const quoi = [CH.cer && `cercle ${CT().order.find(c => c.id === CH.cer)?.nom || 'sans cercle'}`, CH.personne && P.get(CH.personne)?.nom].filter(Boolean).join(' · ');
   printPage(`<article class="pchrono"><h1>Chronologie${quoi ? ` · ${esc(quoi)}` : ''}</h1>${[...years].map(([y, its]) => `<section><h2>${y}</h2><ul>${its.map(it => `<li><span class="tl-d">${esc(dayText(it.date).replace(/ \d{4}$/, ''))}</span> ${chronoText(it, who, P)}</li>`).join('')}</ul></section>`).join('')}</article>`, { title: 'Chronologie' });
+}
+
+/* ---------- rappels, sauvegardes automatiques et historique (onglet Données) ---------- */
+function download(name, text, type) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const fdt = s => { if (!s) return ''; const d = new Date(s.replace(' ', 'T')); return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+let RAP = null;
+async function renderSuivi() {
+  const el = $('#suivi'); if (!el) return;
+  const local = !S.remote;
+  const off = what => `<p class="note">${what} fonctionne avec un compte sur le serveur. Dans ce navigateur, utilisez « Télécharger la sauvegarde complète » ci-dessous.</p>`;
+  el.innerHTML = `<div class="grid2" style="margin-top:20px">
+    <div class="box" id="s-rap"><h3>Rappels d'anniversaires</h3>
+      <p class="note" style="margin:0 0 10px">Anniversaires de naissance, de mariage et de PACS (sans divorce enregistré), pour ne plus en oublier.</p>
+      <div class="btns"><button type="button" data-act="icsdl">Télécharger le calendrier (.ics)</button></div>
+      <p class="note">À importer une fois dans Google Agenda, Apple Calendrier ou Outlook ; chaque anniversaire revient tous les ans, avec un rappel la veille.</p>
+      <div id="s-rap2">${local ? '<p class="note">L\'abonnement d\'agenda (mis à jour tout seul) et les e-mails hebdomadaires fonctionnent avec un compte sur le serveur.</p>' : '<p class="note">Chargement…</p>'}</div></div>
+    <div class="box" id="s-sauv"><h3>Sauvegardes automatiques</h3>${local ? off('La sauvegarde automatique') : '<p class="note">Chargement…</p>'}</div>
+  </div>
+  <div class="box" style="margin-top:20px"><h3>Historique des modifications</h3>
+    ${local ? off('L\'historique') : `<p class="note" style="margin:0 0 10px">Qui a changé quoi et quand (vous, ou les personnes à qui vous avez partagé un cercle), sur les 90 derniers jours. Chaque modification peut être annulée.</p><div class="btns"><button type="button" data-act="hist">Voir l'historique</button></div>`}</div>`;
+  if (local) return;
+  try {
+    const [r, b] = await Promise.all([api('reminders'), api('backups')]);
+    RAP = r; rapBox(); sauvBox(b.liste);
+  } catch (e) { $('#s-rap2').innerHTML = $('#s-sauv').innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
+}
+function rapBox() {
+  const r = RAP, el = $('#s-rap2'); if (!el || !r) return;
+  el.innerHTML = `<fieldset><legend>Abonnement d'agenda</legend>${r.ics
+    ? `<p class="note" style="margin:0 0 6px">Ajoutez cette adresse dans votre agenda (« S'abonner à un agenda » ou « À partir de l'URL ») : il se met à jour tout seul. Gardez-la pour vous : elle donne accès aux noms et dates d'anniversaire.</p>
+       <input readonly value="${esc(r.ics)}" id="s-ics" aria-label="Adresse d'abonnement"><div class="btns"><button type="button" class="sm" data-act="icscopy">Copier</button><button type="button" class="sm ghost danger" data-act="icsdel">Supprimer ce lien</button></div>`
+    : `<p class="note" style="margin:0 0 6px">Un lien privé que votre agenda relit régulièrement : les nouveaux anniversaires y apparaissent d'eux-mêmes.</p><button type="button" class="sm" data-act="icsnew">Créer le lien d'abonnement</button>`}</fieldset>
+    <label class="ck" style="margin-top:10px"><input type="checkbox" id="s-mail" ${r.mail ? 'checked' : ''}>Recevoir chaque semaine, par e-mail à ${esc(S.user.email)}, les anniversaires des 7 jours à venir</label>
+    ${r.cron ? `<details class="note" style="margin-top:8px"><summary>Administrateur : envoi garanti chaque lundi</summary><p>Les e-mails partent à la première ouverture de l'application dans la semaine. Pour qu'ils partent même si personne ne l'ouvre, créez dans l'espace client LWS une tâche planifiée (« Tâches Cron ») hebdomadaire, le lundi à 7 h, qui appelle cette adresse :</p><input readonly value="${esc(r.cron)}" aria-label="Adresse de la tâche planifiée"></details>` : ''}`;
+  for (const i of el.querySelectorAll('input[readonly]')) i.addEventListener('focus', () => i.select());
+  $('#s-mail').onchange = async e => { try { RAP = await api('reminders_set', { mail: e.target.checked }); rapBox(); } catch (err) { alertMsg(err.message); } };
+}
+function sauvBox(list) {
+  const el = $('#s-sauv'); if (!el) return;
+  const n = x => [x.n.personnes && plural(x.n.personnes, 'personne', 'personnes'), x.n.cercles && plural(x.n.cercles, 'cercle', 'cercles'), x.n.evenements && plural(x.n.evenements, 'évènement', 'évènements'), x.n.liens && plural(x.n.liens, 'lien', 'liens')].filter(Boolean).join(', ');
+  el.innerHTML = `<h3>Sauvegardes automatiques</h3><p class="note" style="margin:0 0 10px">Une copie de vos données est faite sur le serveur chaque jour où vous ouvrez l'application, si quelque chose a changé. Les 30 dernières sont gardées. Les images et documents joints n'en font pas partie.</p>
+    ${list.length ? `<ul class="list sauv">${list.map(x => `<li><span><b>${esc(fdt(x.quand))}</b>${x.tag ? ' <span class="note">(avant une restauration)</span>' : ''}<br><span class="note">${esc(n(x))} · ${fmtSize(x.taille)}</span></span><span class="ltools"><a class="sm btnlink" href="api/index.php?a=backup_get&amp;cle=${encodeURIComponent(x.cle)}" download>Télécharger</a><button type="button" class="sm" data-act="restore" data-id="${esc(x.cle)}">Restaurer</button></span></li>`).join('')}</ul>`
+      : '<p class="empty">Pas encore de sauvegarde : la première sera faite au prochain chargement de l\'application.</p>'}`;
+}
+const alertMsg = m => modal(`<h3>Erreur</h3><p>${esc(m)}</p>`, null, 'Fermer');
+async function icsAct(kind) {
+  if (kind === 'icsdl') { download('anniversaires-cercles.ics', icsCalendar(D.personnes), 'text/calendar;charset=utf-8'); return; }
+  if (kind === 'icscopy') { const i = $('#s-ics'); i.select(); try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); } const b = document.querySelector('[data-act=icscopy]'); b.textContent = '✓ Copié'; setTimeout(() => { b.textContent = 'Copier'; }, 1500); return; }
+  try { RAP = await api('reminders_set', { ics: kind === 'icsnew' ? 'creer' : 'supprimer' }); rapBox(); } catch (e) { alertMsg(e.message); }
+}
+function doRestore(cle) {
+  ask(`Remettre vos données dans l'état de cette sauvegarde ? Vos données actuelles seront d'abord sauvegardées, vous pourrez donc revenir en arrière.`, async () => {
+    try { await flush(); await api('restore', { cle }); location.reload(); } catch (e) { alertMsg(e.message); }
+  }, 'Restaurer');
+}
+/* Historique */
+const HCOLL = { personnes: 'de la fiche', cercles: 'du cercle', evenements: 'de l\'évènement', liens: 'du lien' };
+const HACT = { ajout: 'Ajout', modification: 'Modification', suppression: 'Suppression', annulation: 'Annulation', restauration: 'Restauration' };
+const HFIELD = { nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
+async function openHist(page = 0) {
+  let r; try { await flush(); r = await api(`hist&page=${page}`); } catch (e) { alertMsg(e.message); return; }
+  const Pm = pById(), who = x => (x.par ? esc(x.par) : 'vous');
+  const label = x => {
+    if (x.action === 'restauration') return 'd\'une sauvegarde';
+    const o = x.apres?.nom !== undefined || x.apres?.a ? x.apres : x.avant;
+    if (x.coll === 'liens') { const l = { a: o.a, b: o.b, type: o.type }; return `${HCOLL.liens} ${esc(Pm.get(o.a)?.nom || '?')} ${esc(roleOf(l, o.a))} ${esc(Pm.get(o.b)?.nom || '?')}`; }
+    const nom = x.coll === 'personnes' && Pm.get(x.item) ? Pm.get(x.item).nom : o?.nom;
+    return `${HCOLL[x.coll] || ''} <b>${esc(nom || '?')}</b>${x.avant?.nom && x.apres?.nom && x.avant.nom !== x.apres.nom ? ` <span class="note">(${esc(x.avant.nom)} → ${esc(x.apres.nom)})</span>` : ''}`;
+  };
+  const fields = x => (x.champs.length ? `<br><span class="note">${esc([...new Set(x.champs.map(k => HFIELD[k] || k))].join(', '))}</span>` : '');
+  modal(`<h3>Historique des modifications</h3><p class="note" style="margin:-6px 0 10px">Les 90 derniers jours, de la plus récente à la plus ancienne. « Annuler » remet l'élément tel qu'il était avant cette modification (un ajout annulé est supprimé).</p>
+    ${r.liste.length ? `<table class="hist"><thead><tr><th>Quand</th><th>Qui</th><th>Quoi</th><th></th></tr></thead><tbody>${r.liste.map(x => `<tr><td class="nw note">${esc(fdt(x.quand))}</td><td class="note">${who(x)}</td><td><b class="h-${x.action}">${HACT[x.action] || esc(x.action)}</b> ${label(x)}${fields(x)}</td><td>${x.coll ? `<button type="button" class="sm ghost" data-act="undo" data-id="${x.id}">Annuler</button>` : ''}</td></tr>`).join('')}</tbody></table>
+      <div class="btns" style="margin-top:8px">${page ? `<button type="button" class="sm" data-act="histp" data-id="${page - 1}">← Plus récentes</button>` : ''}${r.suite ? `<button type="button" class="sm" data-act="histp" data-id="${page + 1}">Plus anciennes →</button>` : ''}</div>`
+      : '<p class="empty">Aucune modification enregistrée pour l\'instant.</p>'}`, null, 'Fermer', true);
+}
+function doUndo(id) {
+  ask('Annuler cette modification ? L\'élément reprend la version d\'avant ; cette annulation apparaîtra elle-même dans l\'historique.', async () => {
+    try { await flush(); await api('undo', { id: +id }); location.reload(); } catch (e) { alertMsg(e.message); }
+  }, 'Annuler la modification');
 }
 
 function renderAnniv() {
@@ -1214,7 +1297,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
-    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
+    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), icsdl: () => icsAct('icsdl'), icscopy: () => icsAct('icscopy'), icsnew: () => icsAct('icsnew'), icsdel: () => icsAct('icsdel'), restore: () => doRestore(id), hist: () => openHist(0), histp: () => openHist(+id), undo: () => doUndo(id), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
@@ -1506,7 +1589,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
 const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Tri des listes de personnes (prénom / nom), pour toutes les listes ouvertes et les suivantes.
 document.addEventListener('click', e => {

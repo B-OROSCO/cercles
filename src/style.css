@@ -485,3 +485,12 @@ body.fs-lock { overflow: hidden; }
   .print-foot { margin-top: 16pt; font-size: 8pt; color: #777; }
   .ava { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+/* Sauvegardes et historique */
+.btnlink { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; min-height: 32px; font-size: 14px; color: inherit; text-decoration: none; }
+.sauv li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+#s-rap fieldset input[readonly], .m-cron input { width: 100%; font-size: 13px; }
+table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.hist th { text-align: left; color: var(--mute); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+table.hist td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.h-suppression { color: var(--acc); }
+.h-annulation, .h-restauration { color: light-dark(#8a5a00, #e0b45c); }
