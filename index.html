@@ -18,7 +18,7 @@
     <div class="stats" id="stats"></div>
   </div>
   <nav id="nav">
-    <a href="#graphe">Graphe</a><a href="#relations">Relations</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#cercles">Cercles</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
+    <a href="#graphe">Graphe</a><a href="#relations">Relations</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
     <span id="acct" hidden></span>
   </nav>
 </header>
@@ -57,6 +57,11 @@
   <div id="anniv"></div>
 </section>
 
+<section class="view wrap" id="v-carte" hidden>
+  <div class="bar"><h2>Carte</h2></div>
+  <div id="carte"></div>
+</section>
+
 <section class="view wrap" id="v-personnes" hidden>
   <div class="bar"><h2>Personnes</h2><div style="display:flex;gap:10px;flex-wrap:wrap"><input id="qp" placeholder="Rechercher…" aria-label="Rechercher une personne"><button data-act="imc">Importer des contacts</button><button class="pri" data-act="np">Ajouter une personne</button></div></div>
   <div id="bday"></div>
@@ -84,6 +89,7 @@
 <section class="view wrap" id="v-cercles" hidden>
   <div class="bar"><h2>Cercles</h2><button class="pri" data-act="nc">Ajouter un cercle</button></div>
   <p class="note" style="margin:-8px 0 16px">Une personne peut appartenir à plusieurs cercles : sa couleur principale vient du premier, le contour du second.</p>
+  <div class="btns" id="cfold" style="margin:0 0 8px"></div>
   <div id="tc"></div>
 </section>
 

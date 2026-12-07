@@ -10,6 +10,8 @@ import { dataTable } from './table.js';
 import { kpis } from './kpi.js';
 import { deducedPairs, confirmLink, pairKey } from './review.js';
 import { RESEAUX, RS, normReseaux, guessReseau, reseauURL, reseauText } from './social.js';
+import { initMap } from './map.js';
+import { normAddress, regionOfCP, isFrance } from './geo.js';
 import { casedNames, casingChanges, duplicates, mergePersons, inconsistencies } from './quality.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -318,16 +320,14 @@ function applyBulk() {
   commit();
 }
 
-/** Ville d'une adresse française : ce qui suit le code postal, sinon la dernière partie. */
-const cityOf = a => { a = String(a || ''); const m = a.match(/\b\d{5}\s+([^,]+)/); return (m ? m[1] : a.includes(',') ? a.split(',').pop() : '').trim(); };
 const rsBadges = p => (p.reseaux || []).length ? `<span class="rs">${p.reseaux.map(x => { const u = reseauURL(x), r = RS.get(x.type); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(r?.nom || '')} : ${esc(reseauText(x))}">${esc(r?.court || 'www')}</a>` : ''; }).join('')}</span>` : '';
 /** Export CSV des personnes affichées, avec les mêmes colonnes que l'import (on peut le réimporter). */
 function peopleCSV(list) {
   const P = pById(), C = cById(), nets = RESEAUX.filter(r => list.some(p => (p.reseaux || []).some(x => x.type === r.id)));
   const conj = id => D.liens.filter(l => l.type === 'conjoint' && (l.a === id || l.b === id)).map(l => P.get(l.a === id ? l.b : l.a)?.nom).filter(Boolean).join(' et ');
   const par = id => D.liens.filter(l => l.type === 'parent' && l.b === id).map(l => P.get(l.a)?.nom).filter(Boolean).join(' et ');
-  const head = ['Genre', 'Prénom', 'Nom', 'Nom de naissance', 'Surnom', 'Date de naissance', 'Décès', 'Date de mariage', 'Conjoint', 'Parents', 'Adresse', 'Téléphone', 'E-mail', ...nets.map(r => r.nom), 'Groupes', 'Note'];
-  const rows = list.map(p => [GENRE[p.genre] || '', p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, birthField(p.naissance), birthField(p.deces), birthField((p.dates || []).find(d => d.type === 'mariage')?.date || ''), conj(p.id), par(p.id), p.adresse, p.tel, p.email,
+  const head = ['Genre', 'Prénom', 'Nom', 'Nom de naissance', 'Surnom', 'Date de naissance', 'Décès', 'Date de mariage', 'Conjoint', 'Parents', 'Voie', 'Code postal', 'Ville', 'Région', 'Pays', 'Téléphone', 'E-mail', ...nets.map(r => r.nom), 'Groupes', 'Note'];
+  const rows = list.map(p => [GENRE[p.genre] || '', p.prenoms, p.nomFamille, p.nomNaissance, p.surnom, birthField(p.naissance), birthField(p.deces), birthField((p.dates || []).find(d => d.type === 'mariage')?.date || ''), conj(p.id), par(p.id), p.voie, p.cp, p.ville, p.region, p.pays, p.tel, p.email,
     ...nets.map(r => (p.reseaux || []).filter(x => x.type === r.id).map(reseauURL).join(' ')), p.cercles.map(c => C.get(c)?.nom).filter(Boolean).join(', '), p.note]);
   const q = v => { v = String(v ?? ''); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const blob = new Blob(['\ufeff' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
@@ -352,11 +352,14 @@ function renderPeople() {
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
     ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
-    { label: 'Âge', num: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
-    { label: 'Ville', get: p => cityOf(p.adresse), html: p => `<span class="note">${esc(cityOf(p.adresse))}</span>` },
+    { label: 'Âge', num: true, range: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
+    { label: 'Ville', get: p => p.ville, html: p => `<span class="note">${esc(p.ville)}</span>` },
+    { label: 'Code postal', hide: true, cls: 'nw', get: p => p.cp, html: p => `<span class="note">${esc(p.cp)}</span>` },
+    { label: 'Région', hide: true, choices: true, emptyLabel: 'Non renseignée', get: p => p.region, html: p => `<span class="note">${esc(p.region)}</span>` },
+    { label: 'Pays', hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.pays, html: p => `<span class="note">${esc(p.pays)}</span>` },
     { label: 'Contact', get: p => [p.email, p.tel, ...(p.reseaux || []).map(x => `${RS.get(x.type)?.nom} ${x.v}`)].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}" style="white-space:nowrap">${esc(p.tel)}</a>`].filter(Boolean).join('<br>')}</span>${rsBadges(p)}` },
     { label: 'Réseaux', hide: true, choices: true, emptyLabel: 'Aucun', get: p => (p.reseaux || []).map(x => RS.get(x.type)?.nom).filter(Boolean).join(', '), html: p => rsBadges(p) },
-    { label: 'Adresse', hide: true, get: p => p.adresse, html: p => `<span class="note">${esc(p.adresse)}</span>` },
+    { label: 'Voie', hide: true, get: p => p.voie, html: p => `<span class="note">${esc(p.voie)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', hide: true, num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
   ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches ou importez vos contacts.',
@@ -478,17 +481,31 @@ function openEvent(id) {
     <div class="btns"><button type="button" class="pri" data-act="ee" data-id="${esc(e.id)}">Modifier</button><button type="button" data-act="evgraph" data-id="${esc(e.id)}">Voir dans le graphe</button><button type="button" class="ghost danger" data-act="de" data-id="${esc(e.id)}">Supprimer</button></div>`, null);
   hydrateFiles(fm);
 }
+/** Sous-cercles repliés (gardé dans le navigateur). */
+const FOLD = new Set((() => { try { return JSON.parse(localStorage.getItem('cercles-plies')) || []; } catch { return []; } })());
+const saveFold = () => localStorage.setItem('cercles-plies', JSON.stringify([...FOLD]));
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-fold]'); if (!b) return;
+  const v = b.dataset.fold, T = CT();
+  if (v === '_all') T.order.forEach(c => { if (T.kids(c.id).length) FOLD.add(c.id); });
+  else if (v === '_none') FOLD.clear();
+  else FOLD.has(v) ? FOLD.delete(v) : FOLD.add(v);
+  saveFold(); renderCircles();
+});
 function renderCircles() {
   const T = CT(), C = cById();
+  const parents = T.order.filter(c => T.kids(c.id).length);
+  $('#cfold').innerHTML = parents.length ? `<button type="button" class="sm" data-fold="_none" ${FOLD.size ? '' : 'disabled'}>Tout déplier</button><button type="button" class="sm" data-fold="_all" ${parents.every(c => FOLD.has(c.id)) ? 'disabled' : ''}>Tout plier</button>` : '';
+  const shownCircles = T.order.filter(c => !T.anc(c.id).some(a => FOLD.has(a)));
   // Les comptes incluent les sous-cercles : un sur-cercle réunit tous leurs membres.
   dataTable($('#tc'), [
-    { label: 'Cercle', get: c => c.nom, html: c => `<span style="display:inline-block;margin-left:${T.depth(c.id) * 24}px">${T.depth(c.id) ? '<span class="note" aria-hidden="true">└ </span>' : ''}<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></span>` },
+    { label: 'Cercle', get: c => c.nom, html: c => `<span style="display:inline-block;margin-left:${T.depth(c.id) * 24}px">${T.kids(c.id).length ? `<button type="button" class="fold" data-fold="${esc(c.id)}" aria-expanded="${!FOLD.has(c.id)}" title="${FOLD.has(c.id) ? 'Déplier' : 'Plier'} les sous-cercles">${FOLD.has(c.id) ? '▸' : '▾'}</button>` : '<span class="fold-sp"></span>'}${T.depth(c.id) ? '<span class="note" aria-hidden="true">└ </span>' : ''}<span class="chip" style="font-size:15px"><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</span></span>` },
     { label: 'Sur-cercle', get: c => C.get(T.parent(c.id))?.nom || '', html: c => { const p = C.get(T.parent(c.id)); return p ? `<span class="note">${esc(p.nom)}</span>` : ''; } },
     { label: 'Sous-cercles', num: true, cls: 'n', get: c => T.desc(c.id).size - 1 },
     { label: 'Personnes', num: true, cls: 'n', get: c => D.personnes.filter(p => inCircle(T, p, c.id)).length, html: c => { const n = D.personnes.filter(p => inCircle(T, p, c.id)).length; return n ? `<button type="button" class="link" data-act="cmembers" data-id="${esc(c.id)}" title="Voir les personnes de ce cercle">${n}</button>` : '0'; } },
     { label: 'Évènements', num: true, cls: 'n', get: c => { const d = T.desc(c.id); return D.evenements.filter(e => d.has(e.cercle)).length; } },
     ...(S.remote ? [{ label: 'Partage', get: c => shareText(c), html: c => shareHTML(c) }] : []),
-  ], T.order, { key: 'cercles2', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="cmembers" data-id="${esc(c.id)}">Personnes</button> ` + (c._o
+  ], shownCircles, { key: 'cercles2', empty: 'Aucun cercle.', actions: c => `<button class="sm" data-act="cmembers" data-id="${esc(c.id)}">Personnes</button> ` + (c._o
     ? (c._w ? `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>` : '')
     : `<button class="sm" data-act="ec" data-id="${esc(c.id)}">Modifier</button>${S.remote ? ` <button class="sm" data-act="share" data-id="${esc(c.id)}">Partager</button>` : ''} <button class="sm ghost" data-act="dc" data-id="${esc(c.id)}">Supprimer</button>`) });
 }
@@ -635,7 +652,7 @@ document.addEventListener('click', e => {
   commit();
   reopenReview(again);
 });
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); }
+function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
 function commit() { save(); all(); }
 
 /**
@@ -740,7 +757,10 @@ function formPerson(p) {
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><button type="button" class="sm" id="dadd">+ Ajouter une date</button></div></div>
     <div id="dlist" class="dlist"></div>
-    <label class="f">Adresse<input name="adresse" value="${esc(p.adresse)}"></label>
+    <fieldset class="addr"><legend>Adresse</legend><label class="f">Voie<input name="voie" value="${esc(p.voie)}" placeholder="numéro et rue, lieu-dit…" autocomplete="off"></label>
+      <div class="three"><label class="f">Code postal<input name="cp" value="${esc(p.cp)}" inputmode="numeric" autocomplete="off"></label><label class="f">Ville<input name="ville" value="${esc(p.ville)}" autocomplete="off"></label></div>
+      <div class="two"><label class="f">Région<input name="region" value="${esc(p.region)}" placeholder="déduite du code postal en France" autocomplete="off"></label><label class="f">Pays<input name="pays" value="${esc(p.pays)}" list="paysl" autocomplete="off"></label></div>
+      <datalist id="paysl">${[...new Set(D.personnes.map(x => x.pays).filter(Boolean).concat(['France', 'Belgique', 'Suisse', 'Luxembourg', 'Canada', 'Espagne', 'Italie', 'Allemagne', 'Royaume-Uni', 'Portugal', 'États-Unis']))].map(x => `<option value="${esc(x)}">`).join('')}</datalist></fieldset>
     <div class="f"><span>Réseaux sociaux et sites</span><div id="rlist" class="dlist"></div><button type="button" class="sm" id="radd" style="justify-self:start">+ Ajouter un réseau</button></div>
     <label class="f">Note<textarea name="note" rows="2">${esc(p.note)}</textarea></label><p class="msg" id="err"></p>`,
   f => {
@@ -755,7 +775,7 @@ function formPerson(p) {
     const dates = normDates(rows.filter(r => r.type !== 'deces').map(r => ({ ...r, date: r.raw })));
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
-    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, adresse: f.adresse.value.trim(), photo, genre: f.genre.value });
+    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value });
     p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
@@ -789,6 +809,8 @@ function formPerson(p) {
   fm.querySelector('#radd').addEventListener('click', () => { rlist.insertAdjacentHTML('beforeend', rRow({ type: 'facebook', v: '' })); rlist.lastElementChild.querySelector('[data-k=rv]').focus(); });
   rlist.addEventListener('click', ev => { const b = ev.target.closest('[data-rrm]'); if (b) b.closest('.drow').remove(); });
   rlist.addEventListener('input', ev => { const t = ev.target; if (t.dataset.k !== 'rv') return; const g = guessReseau(t.value.trim()); if (g && g !== 'site') t.closest('.drow').querySelector('[data-k=rt]').value = g; });
+  // Code postal français : région et pays proposés s'ils sont vides.
+  fm.elements.cp.addEventListener('input', e => { const cp = e.target.value.trim(), f = fm.elements; if (/^\d{5}$/.test(cp) && (!f.pays.value || isFrance({ pays: f.pays.value }))) { if (!f.region.value) f.region.value = regionOfCP(cp); if (!f.pays.value) f.pays.value = 'France'; } });
   preview();
   for (const n of ['prenoms', 'nomFamille', 'surnom']) fm.elements[n].addEventListener('input', preview);
   fm.querySelector('#prm').addEventListener('click', () => { photo = ''; preview(); });
@@ -1003,7 +1025,8 @@ function importPreview(list, filename) {
       const cer = [f.cer.value, ...c.categories.map(x => Cname.get(nameKey(x))?.id)].filter(Boolean);
       if (act === 'merge') {
         const p = r.dup;
-        for (const k of ['surnom', 'nomNaissance', 'genre', 'email', 'tel', 'naissance', 'deces', 'adresse']) if (!p[k] && c[k]) p[k] = k === 'naissance' || k === 'deces' ? normBirth(c[k]) : c[k];
+        for (const k of ['surnom', 'nomNaissance', 'genre', 'email', 'tel', 'naissance', 'deces']) if (!p[k] && c[k]) p[k] = k === 'naissance' || k === 'deces' ? normBirth(c[k]) : c[k];
+        if (!p.adresse && (c.adresse || c.ville)) Object.assign(p, normAddress(c)); // adresse du fichier seulement si la fiche n'en a pas
         for (const d of c.dates || []) if (!(p.dates || []).some(x => x.type === d.type)) p.dates = normDates([...(p.dates || []), d]);
         if (!p.photo && photo) p.photo = photo;
         if (c.reseaux?.length) p.reseaux = normReseaux([...(p.reseaux || []), ...c.reseaux]);
@@ -1346,9 +1369,10 @@ if (S.remote) {
 document.addEventListener('click', e => { if (e.target.closest('[data-act=privacy]')) modal(privacyHTML({ remote: S.remote, contact: S.contact }), null); });
 
 /* ---------- navigation ---------- */
+const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
 const REL = initRelations({ kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
-const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); }
+const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') renderQuality(); if (view === 'anniversaires') renderAnniv(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', route);
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

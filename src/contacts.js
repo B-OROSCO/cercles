@@ -52,7 +52,10 @@ const COLS = {
   death: /(deces|death|deathdate|date of death)/,
   mariage: /^(anniversary|wedding anniversary|wedding|date de mariage|mariage)$/,
   birth: /(birthday|date of birth|naissance|anniversaire|birth date)/,
-  adresse: /(address|adresse|street|rue)/,
+  adresse: /(address|adresse|street|rue|voie)/,
+  cp: /^(code postal|cp|zip|zip code|postal code|(home|business|other|address \d+) (postal code|zip))$/,
+  region: /^(region|state|province|etat|(home|business|other|address \d+) (region|state))$/,
+  pays: /^(pays|country|country region|(home|business|other|address \d+) country( region)?)$/,
   city: /^(home city|city|ville|address 1 city|business city)$/,
   note: /^(notes?|commentaires?|remarques?)$/,
   genre: /^(gender|genre|sexe|civilite|title|titre|name prefix)$/,
@@ -68,6 +71,7 @@ function mapHeader(header) {
     // On ignore les colonnes « type » / « label » des exports Google (ex. « E-mail 1 - Type »).
     if (/ (type|label)$/.test(k) && !COLS.groups.test(k.replace(/ (type|label)$/, ''))) return;
     if (COLS.city.test(k)) { (m.city ??= []).push(i); return; }
+    for (const f of ['cp', 'region', 'pays']) if (COLS[f].test(k)) { (m[f] ??= []).push(i); return; }
     // Une colonne par réseau : « Facebook », « LinkedIn », « Twitter / X »…
     const rs = RESEAUX.find(r => r.id !== 'site' && (k === r.id || k === key(r.nom) || k.replace(/ (url|value|profil|profile|lien)$/, '') === r.id || (r.id === 'x' && /^(twitter|x twitter|twitter x)$/.test(k))));
     if (rs) { (m['rs:' + rs.id] ??= []).push(i); return; }
@@ -78,7 +82,7 @@ function mapHeader(header) {
   });
   // Google : si une adresse « formatée » existe, on ne garde qu'elle.
   const fmt = (m.adresse || []).filter(i => / formatted$/.test(key(header[i])));
-  if (fmt.length) { m.adresse = fmt; delete m.city; }
+  if (fmt.length) { m.adresse = fmt; delete m.city; delete m.cp; delete m.region; delete m.pays; }
   // « Nom » seul (sans colonne prénom) désigne le nom complet.
   if (m.last && !m.first && !m.full) { m.full = m.last; delete m.last; }
   return m;
@@ -107,7 +111,7 @@ export function parseCSV(text) {
     c.parents = (m.parents || []).flatMap(i => (r[i] || '').split(/\s*(?:;|\+|\bet\b|&)\s*/)).map(x => x.trim()).filter(Boolean);
     c.beaux = (m.beaux || []).flatMap(i => (r[i] || '').split(/\s*(?:;|\+|\bet\b|&)\s*/)).map(x => x.trim()).filter(Boolean);
     { const m2 = normBirth(pick(r, 'mariage')); if (m2) c.dates = [{ type: 'mariage', date: m2 }]; }
-    c.adresse = [pick(r, 'adresse', ', '), pick(r, 'city')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
+    c.adresse = [pick(r, 'adresse', ', '), [pick(r, 'cp'), pick(r, 'city')].filter(Boolean).join(' '), pick(r, 'region'), pick(r, 'pays')].filter(Boolean).join(', ').replace(/\s*\n\s*/g, ', ');
     c.note = pick(r, 'note', '\n');
     c.reseaux = normReseaux([
       ...Object.keys(m).filter(f => f.startsWith('rs:')).flatMap(f => m[f].flatMap(i => (r[i] || '').split(/\s*(?::::|;|\s)\s*/)).filter(Boolean).map(v => ({ type: f.slice(3), v }))),
@@ -181,7 +185,7 @@ export function parseVCard(text) {
       case 'X-MAIDENNAME': c.nomNaissance = unesc(value).trim(); break;
       case 'DEATHDATE': c.deces = normBirth(value.replace(/T.*$/, '')); break;
       case 'BDAY': c.naissance = normBirth(value.replace(/T.*$/, '')); break;
-      case 'ADR': if (!c.adresse || isPref) { const [, ext, rue, ville, region, cp, pays] = splitEsc(value, ';'); c.adresse = [ext, rue, [cp, ville].filter(s => s && s.trim()).join(' '), region, pays].map(s => (s || '').replace(/\s*\n\s*/g, ', ').trim()).filter(Boolean).join(', '); } break;
+      case 'ADR': if (!c.adresse || isPref) { const [, ext, rue, ville, region, cp, pays] = splitEsc(value, ';'); const t = s => (s || '').replace(/\s*\n\s*/g, ', ').trim(); Object.assign(c, { voie: [ext, rue].map(t).filter(Boolean).join(', '), cp: t(cp), ville: t(ville), region: t(region), pays: t(pays) }); c.adresse = [c.voie, [c.cp, c.ville].filter(Boolean).join(' '), c.region, c.pays].filter(Boolean).join(', '); } break;
       case 'GENDER': case 'X-GENDER': c.genre = normGenre(value.split(';')[0]); break;
       case 'NOTE': c.note = unesc(value).trim(); break;
       case 'CATEGORIES': c.categories.push(...splitEsc(value, ',').map(s => s.trim()).filter(Boolean)); break;

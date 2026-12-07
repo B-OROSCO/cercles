@@ -1,5 +1,6 @@
 // Modèle de données, données d'exemple et migration des anciens exports.
 import { normReseaux } from './social.js';
+import { normAddress } from './geo.js';
 
 export const KEY = 'cercles-relations-v1';
 
@@ -179,7 +180,7 @@ export function normPerson(p) {
     cercles: (Array.isArray(p.cercles) ? p.cercles : []).map(String),
     note: S(p.note), photo: photoOk(p.photo),
     email: S(p.email).trim(), tel: S(p.tel).trim(),
-    naissance: normBirth(p.naissance), deces: normBirth(p.deces), adresse: S(p.adresse).trim(),
+    naissance: normBirth(p.naissance), deces: normBirth(p.deces), ...normAddress(p),
     genre: normGenre(p.genre),
     dates: normDates(p.dates),
     reseaux: normReseaux(p.reseaux),
