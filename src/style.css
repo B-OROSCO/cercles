@@ -91,7 +91,8 @@ nav a[aria-current]{background:var(--bg);color:var(--ink)}
 .dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .dates input,.box select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:14px}
 .lk{stroke:light-dark(#9aa3b2,#5a6273);stroke-opacity:.55}
-.lk.rel{stroke:var(--acc);stroke-dasharray:5 4;stroke-opacity:.8}
+.lk.rel{stroke-opacity:.85}
+.lk.ded{stroke-dasharray:3 4;stroke-opacity:.8}
 .lk.pe{stroke-opacity:.35}
 .nd{cursor:pointer}
 .nd text{font:500 13px Inter,sans-serif;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}

@@ -18,7 +18,7 @@
   <div class="nrow">
     <button type="button" class="nmenu" id="nmenu" aria-expanded="false" aria-controls="nav">☰ <span id="ncur">Graphe</span></button>
     <nav id="nav">
-      <a href="#graphe">Graphe</a><a href="#relations">Relations</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
+      <a href="#graphe">Graphe</a><a href="#arbre">Arbre</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
     </nav>
     <button type="button" class="hfold" data-fold="top" data-on="⌃" data-off="⌄" data-t-on="Réduire le bandeau" data-t-off="Agrandir le bandeau" title="Réduire le bandeau" aria-label="Réduire ou agrandir le bandeau">⌃</button>
   </div>
@@ -32,22 +32,22 @@
       <div class="figbar">
         <input id="find" list="names" placeholder="Trouver une personne…" aria-label="Trouver une personne">
         <datalist id="names"></datalist>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="sm" data-act="path">Chemin entre deux personnes</button><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
       </div>
       <div class="fig" id="fig"><svg id="g" role="img" aria-label="Graphe des connexions"></svg></div>
-      <p class="note" style="margin-top:8px">Épaisseur d'un trait = nombre d'évènements partagés. Pointillés = lien direct (parenté, couple…). Cliquez une personne pour voir sa fiche ; glissez pour déplacer, molette pour zoomer.</p>
+      <p class="note" style="margin-top:8px">Trait gris : évènements partagés (plus il est épais, plus il y en a). Trait de couleur : lien direct (couleur du type, flèche du parent vers l'enfant). Pointillés : parenté déduite. Cliquez une personne pour voir sa fiche ; glissez pour déplacer, molette pour zoomer.</p>
     </div>
     <div class="side sr side-p"><button type="button" class="srail" data-fold="panel" data-on="›" data-off="‹ Fiche" data-t-on="Réduire « Fiche » sur le côté" data-t-off="Afficher « Fiche »" title="Réduire « Fiche » sur le côté" aria-controls="panel">›</button><aside class="panel foldable" id="panel"></aside></div>
     <div class="side sl side-f"><button type="button" class="srail" data-fold="filters" data-on="‹" data-off="Filtres ›" data-t-on="Réduire « Filtres » sur le côté" data-t-off="Afficher « Filtres »" title="Réduire « Filtres » sur le côté" aria-controls="filters">‹</button><aside class="filters foldable" id="filters"></aside></div>
   </div>
 </section>
 
-<section class="view" id="v-relations" hidden>
+<section class="view" id="v-arbre" hidden>
   <div class="rwrap fsbox" id="rwrap">
     <div class="rmain">
       <div class="rtop"><div class="rtools" id="rtools"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-self:start"><button type="button" class="sm" data-fold="rlegend" data-on="Masquer les options" data-off="Options">Masquer les options</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div></div>
       <div id="rlegend" class="rlegend"></div>
-      <div class="fig" id="rfig"><svg id="rg" role="img" aria-label="Graphe des relations"></svg></div>
+      <div class="fig" id="rfig"><svg id="rg" role="img" aria-label="Arbre familial"></svg></div>
     </div>
     <div class="side sr"><button type="button" class="srail" data-fold="rpanel" data-on="›" data-off="‹ Fiche" data-t-on="Réduire « Fiche » sur le côté" data-t-off="Afficher « Fiche »" title="Réduire « Fiche » sur le côté" aria-controls="rpanel">›</button><aside id="rpanel" class="foldable"></aside></div>
   </div>
@@ -72,7 +72,7 @@
   <div id="bday"></div>
   <div id="pbulk" class="bulk" hidden></div>
   <div id="tp"></div>
-  <p class="note" style="margin-top:12px">Cliquez sur un nom pour ouvrir la fiche. Les liens entre personnes se gèrent dans l'onglet <a href="#relations">Relations</a> ou depuis la fiche ; l'import de contacts est dans l'onglet <a href="#donnees">Données</a>.</p>
+  <p class="note" style="margin-top:12px">Cliquez sur un nom pour ouvrir la fiche. Les liens entre personnes s'affichent dans le <a href="#graphe">Graphe</a> et se gèrent depuis la fiche ; l'import de contacts est dans l'onglet <a href="#donnees">Données</a>.</p>
 </section>
 
 <section class="view wrap" id="v-evenements" hidden>
