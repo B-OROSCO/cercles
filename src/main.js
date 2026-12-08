@@ -377,6 +377,13 @@ function peopleCSV(list) {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `personnes-${today()}.csv` });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+/** Modification en ligne d'un champ de fiche depuis un tableau (double-clic sur la cellule). */
+const canEdit = x => !x._o || x._w;
+const pEdit = (k, type = 'text', options) => ({ type, options, can: canEdit, value: p => p[k] || '', set: (p, v) => {
+  const q = normPerson({ ...p, [k]: v, ...(['ville', 'cp', 'pays'].includes(k) ? { departement: '', region: '' } : {}) });
+  Object.assign(p, q, casedNames(q));
+} });
+const eEdit = (k, type = 'text', options) => ({ type, options, can: canEdit, value: e => e[k] || '', set: (e, v) => { if (k === 'date' && !v) return; e[k] = String(v).trim(); } });
 function renderPeople() {
   const C = cById(), q = $('#qp').value.trim().toLowerCase(), pm = pairs(D.evenements, () => true), cnt = new Map(), ev = new Map();
   for (const v of pm.values()) { cnt.set(v.a, (cnt.get(v.a) || 0) + 1); cnt.set(v.b, (cnt.get(v.b) || 0) + 1); }
@@ -389,25 +396,25 @@ function renderPeople() {
   const bAge = p => ageOf(p);
   dataTable($('#tp'), [
     { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
-    { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
-    { label: 'Genre', choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
+    { label: 'Prénoms', edit: pEdit('prenoms'), get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
+    { label: 'Genre', edit: pEdit('genre', 'select', [['', 'Non précisé'], ['h', 'Homme'], ['f', 'Femme']]), choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
     { label: 'Visibilité', choices: true, w: 70, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite, false, !p._o || p._w ? p.id : null) },
-    { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
+    { label: 'Surnom', edit: pEdit('surnom'), hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', range: 'date', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
     ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', range: 'date', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
     { label: 'Âge', num: true, range: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
-    { label: 'Ville', get: p => p.ville, html: p => `<span class="note">${esc(p.ville)}</span>` },
-    { label: 'Code postal', hide: true, cls: 'nw', get: p => p.cp, html: p => `<span class="note">${esc(p.cp)}</span>` },
+    { label: 'Ville', edit: pEdit('ville'), get: p => p.ville, html: p => `<span class="note">${esc(p.ville)}</span>` },
+    { label: 'Code postal', edit: pEdit('cp'), hide: true, cls: 'nw', get: p => p.cp, html: p => `<span class="note">${esc(p.cp)}</span>` },
     { label: 'Département', hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.departement, html: p => `<span class="note">${esc(p.departement)}</span>` },
     { label: 'Région', hide: true, choices: true, emptyLabel: 'Non renseignée', get: p => p.region, html: p => `<span class="note">${esc(p.region)}</span>` },
-    { label: 'Pays', hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.pays, html: p => `<span class="note">${esc(p.pays)}</span>` },
+    { label: 'Pays', edit: pEdit('pays'), hide: true, choices: true, emptyLabel: 'Non renseigné', get: p => p.pays, html: p => `<span class="note">${esc(p.pays)}</span>` },
     { label: 'Contact', get: p => [p.email, p.tel, ...(p.reseaux || []).map(x => `${RS.get(x.type)?.nom} ${x.v}`)].filter(Boolean).join(' '), html: p => `<span class="note">${[p.email && `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`, p.tel && `<a href="tel:${esc(p.tel.replace(/[^\d+]/g, ''))}" style="white-space:nowrap">${esc(p.tel)}</a>`].filter(Boolean).join('<br>')}</span>${rsBadges(p)}` },
     { label: 'Réseaux', hide: true, choices: true, emptyLabel: 'Aucun', get: p => (p.reseaux || []).map(x => RS.get(x.type)?.nom).filter(Boolean).join(', '), html: p => rsBadges(p) },
-    { label: 'Voie', hide: true, get: p => p.voie, html: p => `<span class="note">${esc(p.voie)}</span>` },
+    { label: 'Voie', edit: pEdit('voie'), hide: true, get: p => p.voie, html: p => `<span class="note">${esc(p.voie)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
     { label: 'Croisées', hide: true, num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
-  ], rows, { key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches, ou importez vos contacts depuis l\'onglet <a href="#donnees">Données</a>.',
+  ], rows, { onEdit: () => commit(), key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches, ou importez vos contacts depuis l\'onglet <a href="#donnees">Données</a>.',
     actions: p => `<span class="pact"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm ghost" data-act="show" data-id="${esc(p.id)}" title="Voir dans le graphe">Graphe</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}" title="Supprimer ${esc(p.nom)}" aria-label="Supprimer ${esc(p.nom)}">✕</button></span>` });
   renderBulk();
 }
@@ -651,14 +658,14 @@ function renderEvents() {
 function renderList() {
   const C = cById(), P = pById(), q = $('#qe').value.trim();
   dataTable($('#te'), [
-    { label: 'Date', cls: 'd', range: 'date', get: e => e.date, html: e => esc(fdate(e.date)) },
-    { label: 'Type', get: e => ET.get(e.type)?.nom || '', html: e => `${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')}` },
+    { label: 'Date', edit: eEdit('date', 'date'), cls: 'd', range: 'date', get: e => e.date, html: e => esc(fdate(e.date)) },
+    { label: 'Type', edit: eEdit('type', 'select', EVENT_TYPES.map(t => [t.id, t.nom])), get: e => ET.get(e.type)?.nom || '', html: e => `${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')}` },
     { label: 'Évènement', get: e => e.titre, html: e => `<button class="link" data-act="oe" data-id="${esc(e.id)}">${esc(e.titre)}</button>${e.fichiers.length ? `<div class="note">${plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')}</div>` : ''}` },
-    { label: 'Lieu', get: e => e.lieu },
+    { label: 'Lieu', edit: eEdit('lieu'), get: e => e.lieu },
     { label: 'Cercle', get: e => C.get(e.cercle)?.nom || '', html: e => (C.has(e.cercle) ? `<span class="chip"><i class="dot" style="background:${col(C.get(e.cercle).couleur)}"></i>${esc(C.get(e.cercle).nom)}</span>` : '') },
     { label: 'Nb', num: true, range: true, cls: 'n', w: 70, get: e => e.participants.length },
     { label: 'Participants', get: e => e.participants.map(id => P.get(id)?.nom || '?').join(', '), html: e => `<span class="note">${esc(e.participants.map(id => P.get(id)?.nom || '?').join(', '))}</span>` },
-  ], eventsShown(), { key: 'evenements', sort: { i: 0, dir: -1 }, empty: q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…',
+  ], eventsShown(), { onEdit: () => commit(), key: 'evenements', sort: { i: 0, dir: -1 }, empty: q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…',
     actions: e => `<button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button>` });
 }
 /** Éléments du calendrier pour l'année y : évènements filtrés et anniversaires. */

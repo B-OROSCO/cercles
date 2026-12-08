@@ -647,3 +647,18 @@ html.compact .list li { padding-block: 5px; }
 html.compact .wrap { padding-top: 16px; }
 html.compact button.sm, html.compact .sm { min-height: 30px; }
 html.compact .chip { padding: 1px 8px; font-size: 12px; }
+
+/* vues enregistrées des tableaux */
+.dt-views { position: relative; }
+.dt-views summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; min-height: 36px; display: inline-flex; align-items: center; font-size: 14px; }
+.dt-views summary::-webkit-details-marker { display: none; }
+.dt-views[open] .dt-menu { position: absolute; right: 0; z-index: 20; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .15); min-width: 240px; }
+.dt-vrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; }
+.dt-vrow .sm { min-height: 28px; padding: 0 8px; }
+.dt-vnew { display: flex; gap: 6px; margin-top: 8px; }
+.dt-vnew input { flex: 1; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 0 8px; font-size: 14px; }
+
+/* modification en ligne */
+td.dt-ed { cursor: cell; }
+td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
+.dt-edin { width: 100%; min-height: 32px; border: 2px solid var(--acc); border-radius: 6px; background: var(--bg); padding: 0 6px; font-size: 14px; }
