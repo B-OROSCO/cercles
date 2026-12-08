@@ -662,3 +662,16 @@ html.compact .chip { padding: 1px 8px; font-size: 12px; }
 td.dt-ed { cursor: cell; }
 td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 .dt-edin { width: 100%; min-height: 32px; border: 2px solid var(--acc); border-radius: 6px; background: var(--bg); padding: 0 6px; font-size: 14px; }
+
+/* recherche globale */
+#ks { position: fixed; inset: 0; z-index: 950; background: rgb(10 14 20 / .45); display: grid; justify-items: center; align-items: start; padding: 10vh 16px 16px; }
+#ks[hidden] { display: none; }
+.ks-in { width: min(640px, 100%); background: var(--bg); border-radius: 14px; box-shadow: 0 20px 60px rgb(0 0 0 / .35); padding: 10px; }
+#ks-q { width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; font-size: 17px; background: var(--bg); }
+#ks-l { list-style: none; margin: 8px 0 0; padding: 0; max-height: 55vh; overflow: auto; }
+#ks-l li[data-ki] { display: flex; align-items: baseline; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+#ks-l li[aria-selected="true"], #ks-l li[data-ki]:hover { background: var(--panel); }
+#ks-l small { color: var(--mute); margin-left: auto; }
+.ks-k { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); width: 6.5em; }
+.ks-none { padding: 10px; }
+.ks-h { margin: 8px 4px 0; font-size: 12px; }
