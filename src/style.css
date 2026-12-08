@@ -611,3 +611,10 @@ th:hover .dt-fb, .dt-fb:focus-visible, .dt-fb[aria-expanded="true"] { opacity: 1
 .dt-rl { display: grid; grid-template-columns: 3em 1fr; align-items: center; gap: 6px; font-size: 13px; color: var(--mute); }
 .dt-pa { display: flex; justify-content: flex-end; }
 .dt-clr:empty { display: none; }
+
+/* fiche : sous-cercles repliés sous leur cercle parent */
+.cn-n { min-height: 28px; padding: 0 8px; margin-left: -4px; font-size: 12px; color: var(--mute); border-radius: 99px; }
+.cn-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex-basis: 100%; padding-left: 12px; border-left: 2px solid var(--line); }
+.cn-sub[hidden] { display: none; }
+.cn-item { display: inline-flex; align-items: center; gap: 4px; }
+.cn-path { font-size: 12px; color: var(--mute); white-space: nowrap; }

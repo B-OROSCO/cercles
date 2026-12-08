@@ -107,10 +107,29 @@ export function geoIndex(villes, pays, centres) {
     const s = dsum.get(d) || [0, 0, 0]; s[0] += lon; s[1] += lat; s[2]++; dsum.set(d, s);
   }
   const dept = new Map([...dsum].map(([d, [x, y, n]]) => [d, [x / n, y / n]]));
-  const country = new Map();
-  for (const [num, a2, names] of pays) for (const n of [a2, ...names]) country.set(foldPlace(n), num);
-  return { fr, byName, byCP, dept, country, centres };
+  const country = new Map(), a2 = new Map();
+  for (const [num, code, names] of pays) { a2.set(num, code); for (const n of [code, ...names]) country.set(foldPlace(n), num); }
+  return { fr, byName, byCP, dept, country, a2, centres, eu: null };
 }
+
+/** Ajoute les villes d'Europe (hors France) à l'index : [[codePays, nom, lat, lon]], des plus peuplées aux moins peuplées. */
+export function addEurope(G, villes) {
+  const eu = new Map();
+  for (const [c, nom, lat, lon] of villes) { const k = `${c}|${foldPlace(nom)}`; if (!eu.has(k)) eu.set(k, { ll: [lon, lat], nom, n: foldPlace(nom), c }); }
+  G.eu = eu; return G;
+}
+/** Noms français de villes européennes, vers le nom GeoNames (plié). */
+const EXONYMES = {
+  londres: 'london', edimbourg: 'edinburgh', douvres: 'dover', cantorbery: 'canterbury', bruxelles: 'brussels', anvers: 'antwerpen', gand: 'gent', bruges: 'brugge',
+  louvain: 'leuven', malines: 'mechelen', courtrai: 'kortrijk', ypres: 'ieper', ostende: 'oostende', 'la haye': 'the hague', bale: 'basel', berne: 'bern', lucerne: 'luzern',
+  'saint gall': 'saint gallen', cologne: 'koln', 'aix la chapelle': 'aachen', mayence: 'mainz', treves: 'trier', francfort: 'frankfurt am main', 'francfort sur le main': 'frankfurt am main',
+  hambourg: 'hamburg', nuremberg: 'nurnberg', sarrebruck: 'saarbrucken', 'fribourg en brisgau': 'freiburg', constance: 'konstanz', brunswick: 'braunschweig', vienne: 'vienna',
+  varsovie: 'warsaw', cracovie: 'krakow', dantzig: 'gdansk', venise: 'venice', genes: 'genoa', livourne: 'livorno', padoue: 'padova', verone: 'verona', sienne: 'siena', pise: 'pisa',
+  bologne: 'bologna', mantoue: 'mantova', barcelone: 'barcelona', saragosse: 'zaragoza', seville: 'sevilla', cordoue: 'cordoba', grenade: 'granada', tolede: 'toledo',
+  lisbonne: 'lisbon', athenes: 'athens', salonique: 'thessaloniki', nicosie: 'nicosia', 'la valette': 'valletta', moscou: 'moscow', 'saint petersbourg': 'saint petersburg',
+  kiev: 'kyiv', copenhague: 'copenhagen', bucarest: 'bucharest', 'saint jacques de compostelle': 'santiago de compostela',
+};
+const EX_PAYS = { es: { valence: 'valencia' }, it: { naples: 'naples', florence: 'florence', turin: 'turin', milan: 'milan', rome: 'rome' } };
 /** Centre approximatif de la France métropolitaine (pour la vue Monde). */
 const FR_CENTRE = [2.4, 46.6];
 
@@ -143,6 +162,12 @@ export function locate(p, G) {
     if (v) { const nom = /\p{Lu}/u.test(v.nom) ? v.nom : placeCase(v.nom); return { niveau: 'nomseul', cle: `fr|${v.d}|${v.n}`, nom, lonlat: v.ll, pays: 'France', commune: nom }; }
   }
   const num = a.pays ? G.country.get(foldPlace(a.pays)) : (isFrance(a) ? '250' : '');
+  // Ville d'Europe hors France (quand les villes européennes sont chargées).
+  if (G.eu && num && num !== '250' && a.ville) {
+    const c = G.a2.get(num), n = foldPlace(a.ville), alt = EX_PAYS[c?.toLowerCase()]?.[n] || EXONYMES[n];
+    const v = G.eu.get(`${c}|${n}`) || (alt && G.eu.get(`${c}|${alt}`));
+    if (v) return { niveau: 'ville', cle: `eu|${c}|${v.n}`, nom: a.ville, lonlat: v.ll, pays: a.pays, commune: v.nom }; // nom tel que saisi (« Bruxelles » plutôt que « Brussels »)
+  }
   if (num === '250') return { niveau: 'pays', cle: 'pays|250', nom: 'France', lonlat: FR_CENTRE, pays: 'France' };
   if (num && G.centres.has(num)) return { niveau: 'pays', cle: `pays|${num}`, nom: a.pays, lonlat: G.centres.get(num), pays: a.pays };
   return null;

@@ -222,6 +222,25 @@ function factsHTML(p) {
   if (p.adresse) rows.push(['Adresse', esc(p.adresse)]);
   return rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : '';
 }
+/**
+ * Cercles d'une fiche, regroupés sous leur cercle de plus haut niveau : les sous-cercles sont repliés
+ * derrière le cercle parent (« Famille ▸ 2 ») et se déplient d'un clic.
+ */
+function nestedChips(p, chip) {
+  const T = CT(), C = cById(), groups = new Map();
+  for (const c of p.cercles.filter(x => C.has(x))) { const r = [c, ...T.anc(c)].pop(); if (!groups.has(r)) groups.set(r, new Set()); groups.get(r).add(c); }
+  const rank = new Map(T.order.map((c, i) => [c.id, i]));
+  return [...groups].sort(([a], [b]) => rank.get(a) - rank.get(b)).map(([r, cs]) => {
+    const sub = [...cs].filter(c => c !== r).sort((a, b) => rank.get(a) - rank.get(b));
+    if (!sub.length) return chip(r);
+    return `${chip(r)}<button type="button" class="cn-n" data-cnest="${sub.length}" aria-expanded="false" title="Afficher les sous-cercles de ${esc(C.get(r).nom)}">▸ ${sub.length}</button><span class="cn-sub" hidden>${sub.map(c => `<span class="cn-item">${T.anc(c).slice(0, -1).reverse().map(a => `<span class="cn-path">${esc(C.get(a).nom)} ›</span>`).join('')}${chip(c)}</span>`).join('')}</span>`;
+  }).join('');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-cnest]'); if (!b) return;
+  const sub = b.nextElementSibling, open = sub.hidden; sub.hidden = !open;
+  b.setAttribute('aria-expanded', String(open)); b.textContent = `${open ? '▾' : '▸'} ${b.dataset.cnest}`;
+});
 function panel() {
   const P = $('#panel'); if (!V) { P.innerHTML = ''; return; }
   const C = V.C, chip = id => (C.has(id) ? `<span class="chip"><i class="dot" style="background:${col(C.get(id).couleur)}"></i>${esc(C.get(id).nom)}</span>` : '');
@@ -233,7 +252,7 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''} ${visBadge(p.visibilite, false, !p._o || p._w ? p.id : null)}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''} ${visBadge(p.visibilite, false, !p._o || p._w ? p.id : null)}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${nestedChips(p, chip) || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button><button class="sm" data-rtree="${esc(p.id)}">Arbre</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>

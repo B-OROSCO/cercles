@@ -103,3 +103,17 @@ describe('pays', () => {
     for (const [x, y] of [['FRANCE', 'France'], ['ÉTATS-UNIS', 'États-Unis'], ["côte d'ivoire", "Côte d'Ivoire"], ['USA', 'USA'], ['royaume-uni', 'Royaume-Uni'], ['TRINITÉ-ET-TOBAGO', 'Trinité-et-Tobago']]) expect(normAddress({ pays: x }).pays).toBe(y);
   });
 });
+
+import { addEurope } from '../src/geo.js';
+describe('villes d’Europe', () => {
+  const G = addEurope(geoIndex([], [['056', 'BE', ['Belgique', 'Belgium']], ['276', 'DE', ['Allemagne', 'Germany']]], new Map([['056', [4.6, 50.6]], ['276', [10, 51]]])),
+    [['BE', 'Brussels', 50.85, 4.349], ['DE', 'Köln', 50.933, 6.95], ['BE', 'Liège', 50.633, 5.567]]);
+  it('place une ville européenne, y compris sous son nom français', () => {
+    expect(locate({ ville: 'Bruxelles', pays: 'Belgique' }, G)).toMatchObject({ niveau: 'ville', nom: 'Bruxelles', commune: 'Brussels', lonlat: [4.349, 50.85] });
+    expect(locate({ ville: 'Cologne', pays: 'Allemagne' }, G)).toMatchObject({ niveau: 'ville', commune: 'Köln' });
+    expect(locate({ ville: 'LIEGE', pays: 'Belgique' }, G)).toMatchObject({ niveau: 'ville', nom: 'Liege', commune: 'Liège' });
+  });
+  it('se replie sur le centre du pays pour une ville inconnue', () => {
+    expect(locate({ ville: 'Nullepart', pays: 'Belgique' }, G)).toMatchObject({ niveau: 'pays', lonlat: [4.6, 50.6] });
+  });
+});

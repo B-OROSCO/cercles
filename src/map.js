@@ -1,10 +1,10 @@
-// Carte des personnes par ville (France) et par pays (Monde).
+// Carte des personnes par ville (France, Europe) et par pays (Monde).
 // Fond et coordonnées servis par le site lui-même (public/geo) : aucun service extérieur, aucune clé.
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
 import { syncFold } from './fold.js';
 import { dataTable } from './table.js';
-import { geoIndex, locate, normAddress, isFrance } from './geo.js';
+import { geoIndex, addEurope, locate, normAddress, isFrance } from './geo.js';
 
 let DATA = null; // { world, G } une fois chargé
 async function load() {
@@ -16,6 +16,14 @@ async function load() {
   DATA = { world, G: geoIndex(villes, pays, centres) };
   return DATA;
 }
+/** Villes d'Europe hors France : chargées à la première ouverture de la vue Europe. */
+async function loadEurope() {
+  if (DATA.G.eu) return;
+  const r = await fetch('geo/europe-villes.json'); if (!r.ok) throw new Error('europe');
+  addEurope(DATA.G, await r.json());
+}
+const inEurope = ([lon, lat]) => lon > -25 && lon < 45 && lat > 34 && lat < 72;
+const EUROPE = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-11, 35], [-11, 60], [-11, 71], [32, 71], [32, 60], [32, 35], [-11, 35]]] } };
 const METRO = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-5.3, 41.2], [-5.3, 51.2], [9.7, 51.2], [9.7, 41.2], [-5.3, 41.2]]] } };
 
 /** Raison pour laquelle une adresse n'est pas (ou mal) placée, ou '' si elle l'est bien ou s'il n'y a pas d'adresse. */
@@ -46,6 +54,10 @@ export function initMap(ctx) {
       box.innerHTML = '<p class="note">Chargement de la carte…</p>';
       try { await load(); } catch { box.innerHTML = '<p class="msg">La carte n\'a pas pu être chargée. Rechargez la page.</p>'; return; }
     }
+    if (M.vue === 'europe' && !DATA.G.eu) {
+      box.innerHTML = '<p class="note">Chargement des villes d\'Europe…</p>';
+      try { await loadEurope(); } catch { M.vue = 'france'; }
+    }
     const D = ctx.getD(), T = ctx.tree(), { world, G } = DATA;
     const people = D.personnes.filter(p => !M.cer || ctx.inCircle(T, p, M.cer));
     // Regroupement par lieu.
@@ -57,6 +69,7 @@ export function initMap(ctx) {
       if (!l) { if (why) sans++; continue; }
       let key = l.cle, nom = l.nom, ll = l.lonlat;
       if (M.vue === 'monde') { key = l.pays === 'France' ? 'pays|250' : l.cle.startsWith('pays|') ? l.cle : `pays|${l.pays}`; nom = l.pays; if (l.pays === 'France') ll = [2.4, 46.6]; }
+      else if (M.vue === 'europe') { if (!inEurope(l.lonlat)) { ailleurs++; continue; } }
       else if (l.pays !== 'France') { ailleurs++; continue; }
       if (!groups.has(key)) groups.set(key, { key, nom, ll, niveau: l.niveau, ps: [] });
       groups.get(key).ps.push(p);
@@ -65,12 +78,12 @@ export function initMap(ctx) {
     const placed = list.reduce((n, g) => n + g.ps.length, 0);
     if (M.sel && !groups.has(M.sel)) M.sel = null;
 
-    box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div><button type="button" class="sm fsb" data-fs>${box.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button>
+    box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="europe" aria-pressed="${M.vue === 'europe'}">Europe, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div><button type="button" class="sm fsb" data-fs>${box.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button>
       <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
-      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
+      <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vues Europe et Monde)` : M.vue === 'europe' && ailleurs ? `, ${ctx.plural(ailleurs, 'hors d\'Europe', 'hors d\'Europe')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
       <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><div class="side sr map-sidebox"><button type="button" class="srail" data-fold="mside" data-on="›" data-off="‹ Lieux" data-t-on="Réduire « Lieux » sur le côté" data-t-off="Afficher « Lieux »" title="Réduire « Lieux » sur le côté" aria-controls="mside">›</button><aside class="map-side" id="mside"></aside></div></div>
       ${verifBox(verif)}
-      <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0).</p>`;
+      <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0) · Villes d'Europe : GeoNames (CC BY 4.0).</p>`;
 
     syncFold(box);
     if (verif.length) dataTable(box.querySelector('#mvt'), [
@@ -79,16 +92,17 @@ export function initMap(ctx) {
       { label: 'Problème', choices: true, get: v => v.why, html: v => `<span class="m-why ${v.approx ? 'approx' : ''}">${esc(v.why)}</span>` },
     ], verif, { key: 'carte-verif', empty: '' });
     box.querySelector('[data-mverif]')?.addEventListener('click', () => { const v = box.querySelector('#mverif'); v.open = true; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(400, Math.min(Math.round(W * (M.vue === 'france' ? 0.9 : 0.6)), window.innerHeight - 120));
+    const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(400, Math.min(Math.round(W * (M.vue === 'france' ? 0.9 : M.vue === 'europe' ? 0.8 : 0.6)), window.innerHeight - 120));
     M.h = H;
     const svg = d3.select('#msvg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
     const proj = M.vue === 'france'
       ? d3.geoConicConformal().parallels([44, 49]).rotate([-3, 0]).fitExtent([[10, 10], [W - 10, H - 10]], METRO)
+      : M.vue === 'europe' ? d3.geoConicConformal().parallels([40, 62]).rotate([-10, 0]).fitExtent([[10, 10], [W - 10, H - 10]], EUROPE)
       : d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], { type: 'Sphere' });
     const path = d3.geoPath(proj), g = svg.append('g');
     if (M.vue === 'monde') g.append('path').attr('class', 'm-sphere').attr('d', path({ type: 'Sphere' }));
     g.append('g').selectAll('path').data(world.features).join('path').attr('class', d => `m-land${d.id === '250' ? ' fr' : ''}`).attr('d', path);
-    const max = d3.max(list, d => d.ps.length) || 1, r = d3.scaleSqrt().domain([1, max]).range([M.vue === 'france' ? 5 : 6, M.vue === 'france' ? 26 : 30]);
+    const max = d3.max(list, d => d.ps.length) || 1, r = d3.scaleSqrt().domain([1, max]).range([M.vue === 'monde' ? 6 : 5, M.vue === 'monde' ? 30 : 26]);
     const pts = list.map(d => ({ ...d, xy: proj(d.ll) })).filter(d => d.xy && d.xy[0] > -50 && d.xy[0] < W + 50 && d.xy[1] > -50 && d.xy[1] < H + 50);
     const dots = g.append('g').selectAll('g').data(pts).join('g').attr('class', d => `m-dot${d.key === M.sel ? ' on' : ''}`).attr('transform', d => `translate(${d.xy})`).attr('tabindex', 0).attr('role', 'button')
       .attr('aria-label', d => `${d.nom} : ${ctx.plural(d.ps.length, 'personne', 'personnes')}`);
@@ -130,7 +144,7 @@ export function initMap(ctx) {
       el.querySelector('[data-mback]').onclick = () => { M.sel = null; document.querySelectorAll('.m-dot.on').forEach(x => x.classList.remove('on')); side(list, groups); };
       return;
     }
-    el.innerHTML = `<div class="box"><h3>${M.vue === 'france' ? 'Villes' : 'Pays'}</h3>${list.length ? `<ol class="m-rank" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${list.slice(0, 300).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 300 ? `<p class="note">… et ${list.length - 300} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
+    el.innerHTML = `<div class="box"><h3>${M.vue === 'monde' ? 'Pays' : 'Villes'}</h3>${list.length ? `<ol class="m-rank" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${list.slice(0, 300).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 300 ? `<p class="note">… et ${list.length - 300} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
     el.querySelectorAll('[data-mk]').forEach(b => { b.onclick = () => { M.sel = b.dataset.mk; document.querySelectorAll('.m-dot').forEach(x => x.classList.toggle('on', d3.select(x).datum().key === M.sel)); side(list, groups); }; });
   }
   // La carte suit la largeur de la fenêtre.
