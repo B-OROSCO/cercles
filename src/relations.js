@@ -132,8 +132,11 @@ export function initRelations(ctx) {
     setTimeout(() => {
       const fig = $('#rfig'), W = fig.clientWidth, H = fig.clientHeight, b = root.node().getBBox();
       if (!b.width) return;
-      const k = Math.min(1.2, .9 * Math.min(W / b.width, H / b.height));
-      svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.scale(k).translate(-(b.x + b.width / 2), -(b.y + b.height / 2)));
+      // La personne centrale est au milieu ; l'échelle laisse voir tout l'arbre autour d'elle.
+      const r = root.select('.card.root').datum?.(), cx = r ? r.X : b.x + b.width / 2, cy = r ? r.Y : b.y + b.height / 2;
+      const hw = Math.max(cx - b.x, b.x + b.width - cx, 1), hh = Math.max(cy - b.y, b.y + b.height - cy, 1);
+      const k = Math.min(1.2, .92 * Math.min(W / (2 * hw), H / (2 * hh)));
+      svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.scale(k).translate(-cx, -cy));
     }, delay);
   }
 

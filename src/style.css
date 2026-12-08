@@ -597,6 +597,7 @@ table.dt.dt-fixed .dt-sort { max-width: 100%; overflow: hidden; text-overflow: e
   .dt-rz { display: none; }
   table.stack.dt.dt-fixed { table-layout: auto; }
   table.stack.dt.dt-fixed col { width: auto !important; }
+  table.stack.dt.dt-fixed { min-width: 0 !important; }
 }
 /* le tableau suit la largeur disponible : en dessous de 640 px, chaque ligne devient une fiche */
 .dtw { container: dtw / inline-size; position: relative; }
@@ -618,3 +619,14 @@ th:hover .dt-fb, .dt-fb:focus-visible, .dt-fb[aria-expanded="true"] { opacity: 1
 .cn-sub[hidden] { display: none; }
 .cn-item { display: inline-flex; align-items: center; gap: 4px; }
 .cn-path { font-size: 12px; color: var(--mute); white-space: nowrap; }
+
+/* taille du tableau et ajustement des largeurs */
+.dt-sized { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+.dt-sized table.dt thead th { position: sticky; top: 0; background: var(--bg); z-index: 2; }
+.dt-szgrip { display: block; box-sizing: border-box; width: 18px; height: 18px; padding: 0; margin: 2px 0 0; cursor: nwse-resize; touch-action: none; opacity: .5;
+  background: linear-gradient(135deg, transparent 0 45%, var(--mute) 45% 52%, transparent 52% 65%, var(--mute) 65% 72%, transparent 72%); }
+.dt-szgrip:hover { opacity: 1; }
+table.dt.dt-measure { table-layout: auto !important; width: max-content !important; }
+table.dt.dt-measure col { width: auto !important; }
+table.dt.dt-measure td, table.dt.dt-measure th { white-space: nowrap; }
+@container dtw (max-width: 640px) { .dt-szgrip, [data-dtfit] { display: none; } }

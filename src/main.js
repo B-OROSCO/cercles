@@ -393,8 +393,8 @@ function renderPeople() {
     { label: 'Visibilité', choices: true, w: 70, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite, false, !p._o || p._w ? p.id : null) },
     { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
-    { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
-    ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
+    { label: 'Naissance', range: 'date', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
+    ...(D.personnes.some(p => p.deces) ? [{ label: 'Décès', range: 'date', get: p => normBirth(p.deces), cls: 'd', text: p => `${birthField(p.deces)} ${p.deces ? 'décédé décédée †' : ''}`, html: p => (p.deces ? `<span class="note">† ${esc(birthField(p.deces))}</span>` : '') }] : []),
     { label: 'Âge', num: true, range: true, cls: 'n', get: p => bAge(p) ?? '', html: p => { const a = bAge(p); return a == null ? '' : p.deces ? `<span class="note" title="âge au décès">${a}</span>` : String(a); } },
     { label: 'Ville', get: p => p.ville, html: p => `<span class="note">${esc(p.ville)}</span>` },
     { label: 'Code postal', hide: true, cls: 'nw', get: p => p.cp, html: p => `<span class="note">${esc(p.cp)}</span>` },
@@ -602,7 +602,7 @@ async function openHist(page = 0) {
   const ht = fm.querySelector('#histt'); if (!ht) return;
   const plain = h => h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   dataTable(ht, [
-    { label: 'Quand', get: x => x.quand, text: x => fdt(x.quand), html: x => `<span class="nw note">${esc(fdt(x.quand))}</span>` },
+    { label: 'Quand', range: 'date', get: x => x.quand, text: x => fdt(x.quand), html: x => `<span class="nw note">${esc(fdt(x.quand))}</span>` },
     { label: 'Qui', get: x => plain(who(x)), html: x => `<span class="note">${who(x)}</span>` },
     { label: 'Quoi', get: x => `${HACT[x.action] || x.action} ${plain(label(x))}`, html: x => `<b class="h-${esc(x.action)}">${HACT[x.action] || esc(x.action)}</b> ${label(x)}${fields(x)}` },
   ], r.liste, { key: 'historique', sort: { i: 0, dir: -1 }, empty: '', actions: x => (x.coll ? `<button type="button" class="sm ghost" data-act="undo" data-id="${x.id}">Annuler</button>` : '') });
@@ -1366,7 +1366,13 @@ $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('inp
 $('#te-type').addEventListener('change', e => { EV.type = e.target.value; renderEvents(); });
 for (const b of document.querySelectorAll('[data-vue]')) b.addEventListener('click', () => { EV.vue = b.dataset.vue; renderEvents(); });
 $('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); const p = D.personnes.find(x => x.nom.toLowerCase() === v || personLabel(x, 'nom').toLowerCase() === v || personLabel(x, 'prenom').toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p && V?.byId.has(p.id)) focusNode(p.id); });
-$('#fit').addEventListener('click', () => svg && svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity));
+/** Recentrer : la personne (ou l'évènement) de la fiche au milieu, sinon tout le graphe. */
+function centerGraph(ms = 500) {
+  if (!svg) return;
+  const n = sel && V?.byId.get(sel), k = d3.zoomTransform(svg.node()).k;
+  svg.transition().duration(ms).call(zoom.transform, n && n.x != null ? d3.zoomIdentity.scale(Math.max(k, 1)).translate(-n.x, -n.y) : d3.zoomIdentity);
+}
+$('#fit').addEventListener('click', () => centerGraph());
 $('#reheat').addEventListener('click', () => { pos.clear(); drawGraph(); });
 
 /* ---------- données ---------- */
@@ -1667,7 +1673,15 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
 const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
+// Personne sélectionnée, gardée d'un onglet à l'autre (fiche du graphe, personne centrale de l'arbre, chronologie).
+let CUR = null;
+function keepPerson(from) {
+  if (from === 'graphe' && sel && !sel.startsWith('ev:')) CUR = sel;
+  else if (from === 'arbre' && REL.state.root) CUR = REL.state.root;
+  else if (from === 'chronologie' && CH.personne) CUR = CH.personne;
+}
+function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); keepPerson(view); view = VIEWS.includes(h) ? h : 'graphe';
+  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') sel = CUR; else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Niveaux de visibilité affichés dans les graphes (communs au graphe et aux relations).
 document.addEventListener('click', e => {
