@@ -20,8 +20,18 @@ export function visIcon(v, size = 16) {
     : v === 'haute' ? '<path d="M12 1.5v2.2M4.6 3.8l1.4 1.7M19.4 3.8L18 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' : '';
   return `<svg class="visi vis-${v}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${eye}${pupil}${extra}</svg>`;
 }
-/** Pastille (icône + libellé) pour la fiche ou un tableau. */
-export const visBadge = (v, label = true) => `<span class="visbadge vis-${normVis(v)}" title="Visibilité ${visName(v).toLowerCase()}">${visIcon(v)}${label ? ` ${visName(v)}` : ''}</span>`;
+/** Cycle au clic sur la fiche : standard → haute → basse → standard. */
+const CYCLE = { standard: 'haute', haute: 'basse', basse: 'standard' };
+export const nextVis = v => CYCLE[normVis(v)];
+/**
+ * Pastille (icône + libellé) pour la fiche ou un tableau.
+ * Avec `id`, c'est un bouton : un clic passe la personne au niveau suivant du cycle.
+ */
+export const visBadge = (v, label = true, id = null) => {
+  const inner = `${visIcon(v)}${label ? ` ${visName(v)}` : ''}`, cur = visName(v).toLowerCase();
+  return id ? `<button type="button" class="visbadge visbtn vis-${normVis(v)}" data-viscyc="${String(id).replace(/[&<>"']/g, '')}" title="Visibilité ${cur} : cliquer pour passer en ${visName(nextVis(v)).toLowerCase()}" aria-label="Visibilité ${cur}, changer">${inner}</button>`
+    : `<span class="visbadge vis-${normVis(v)}" title="Visibilité ${cur}">${inner}</span>`;
+};
 
 const KEY = 'cercles-visibilites-affichees';
 let shown = (() => { try { const a = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(a)) return new Set(a.filter(x => VIS_IDS.includes(x))); } catch { /* ignoré */ } return new Set(VIS_IDS); })();

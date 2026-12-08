@@ -18,7 +18,7 @@ import { timeline, KINDS, typeName } from './timeline.js';
 import { shortestPath } from './path.js';
 import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
-import { VIS, visOf, visBadge, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
+import { VIS, visOf, visBadge, nextVis, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -224,7 +224,7 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''} ${visBadge(p.visibilite, false)}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''} ${visBadge(p.visibilite, false, !p._o || p._w ? p.id : null)}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
@@ -563,9 +563,16 @@ async function openHist(page = 0) {
   };
   const fields = x => (x.champs.length ? `<br><span class="note">${esc([...new Set(x.champs.map(k => HFIELD[k] || k))].join(', '))}</span>` : '');
   modal(`<h3>Historique des modifications</h3><p class="note" style="margin:-6px 0 10px">Les 90 derniers jours, de la plus récente à la plus ancienne. « Annuler » remet l'élément tel qu'il était avant cette modification (un ajout annulé est supprimé).</p>
-    ${r.liste.length ? `<table class="hist"><thead><tr><th>Quand</th><th>Qui</th><th>Quoi</th><th></th></tr></thead><tbody>${r.liste.map(x => `<tr><td class="nw note">${esc(fdt(x.quand))}</td><td class="note">${who(x)}</td><td><b class="h-${x.action}">${HACT[x.action] || esc(x.action)}</b> ${label(x)}${fields(x)}</td><td>${x.coll ? `<button type="button" class="sm ghost" data-act="undo" data-id="${x.id}">Annuler</button>` : ''}</td></tr>`).join('')}</tbody></table>
+    ${r.liste.length ? `<div id="histt" class="hist"></div>
       <div class="btns" style="margin-top:8px">${page ? `<button type="button" class="sm" data-act="histp" data-id="${page - 1}">← Plus récentes</button>` : ''}${r.suite ? `<button type="button" class="sm" data-act="histp" data-id="${page + 1}">Plus anciennes →</button>` : ''}</div>`
       : '<p class="empty">Aucune modification enregistrée pour l\'instant.</p>'}`, null, 'Fermer', true);
+  const ht = fm.querySelector('#histt'); if (!ht) return;
+  const plain = h => h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  dataTable(ht, [
+    { label: 'Quand', get: x => x.quand, text: x => fdt(x.quand), html: x => `<span class="nw note">${esc(fdt(x.quand))}</span>` },
+    { label: 'Qui', get: x => plain(who(x)), html: x => `<span class="note">${who(x)}</span>` },
+    { label: 'Quoi', get: x => `${HACT[x.action] || x.action} ${plain(label(x))}`, html: x => `<b class="h-${esc(x.action)}">${HACT[x.action] || esc(x.action)}</b> ${label(x)}${fields(x)}` },
+  ], r.liste, { key: 'historique', sort: { i: 0, dir: -1 }, empty: '', actions: x => (x.coll ? `<button type="button" class="sm ghost" data-act="undo" data-id="${x.id}">Annuler</button>` : '') });
 }
 function doUndo(id) {
   ask('Annuler cette modification ? L\'élément reprend la version d\'avant ; cette annulation apparaîtra elle-même dans l\'historique.', async () => {
@@ -873,6 +880,13 @@ document.addEventListener('click', e => {
 });
 function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 function commit() { save(); all(); }
+// Pastille de visibilité de la fiche : un clic fait standard → haute → basse → standard.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-viscyc]'); if (!b) return;
+  const p = D.personnes.find(x => x.id === b.dataset.viscyc); if (!p || (p._o && !p._w)) return;
+  p.visibilite = nextVis(p.visibilite); commit();
+  document.querySelector(`[data-viscyc="${CSS.escape(p.id)}"]`)?.focus();
+});
 
 /**
  * Une date de mariage ou de PACS « avec » quelqu'un crée la relation de conjoints,

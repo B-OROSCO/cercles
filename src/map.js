@@ -2,6 +2,8 @@
 // Fond et coordonnées servis par le site lui-même (public/geo) : aucun service extérieur, aucune clé.
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
+import { syncFold } from './fold.js';
+import { dataTable } from './table.js';
 import { geoIndex, locate, normAddress, isFrance } from './geo.js';
 
 let DATA = null; // { world, G } une fois chargé
@@ -66,10 +68,16 @@ export function initMap(ctx) {
     box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div><button type="button" class="sm fsb" data-fs>${box.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button>
       <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
       <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
-      <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><aside class="map-side" id="mside"></aside></div>
+      <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><div class="side sr map-sidebox"><button type="button" class="srail" data-fold="mside" data-on="›" data-off="‹ Lieux" data-t-on="Réduire « Lieux » sur le côté" data-t-off="Afficher « Lieux »" title="Réduire « Lieux » sur le côté" aria-controls="mside">›</button><aside class="map-side" id="mside"></aside></div></div>
       ${verifBox(verif)}
       <p class="note map-credit">Fond de carte : Natural Earth · Communes : IGN Admin Express et Etalab (Licence Ouverte), GeoNames (CC BY 4.0).</p>`;
 
+    syncFold(box);
+    if (verif.length) dataTable(box.querySelector('#mvt'), [
+      { label: 'Personne', get: v => v.p.nom, html: v => `<button type="button" class="link" data-act="ep" data-id="${esc(v.p.id)}">${esc(v.p.nom)}</button>` },
+      { label: 'Adresse', cls: 'note', get: v => [v.a.voie, [v.a.cp, v.a.ville].filter(Boolean).join(' '), v.a.pays].filter(Boolean).join(', ') },
+      { label: 'Problème', choices: true, get: v => v.why, html: v => `<span class="m-why ${v.approx ? 'approx' : ''}">${esc(v.why)}</span>` },
+    ], verif, { key: 'carte-verif', empty: '' });
     box.querySelector('[data-mverif]')?.addEventListener('click', () => { const v = box.querySelector('#mverif'); v.open = true; v.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     const wrap = box.querySelector('.map-svg'), W = wrap.clientWidth || 800, H = box.classList.contains('fs-on') ? Math.max(360, window.innerHeight - Math.round(wrap.getBoundingClientRect().top) - 24) : Math.max(400, Math.min(Math.round(W * (M.vue === 'france' ? 0.9 : 0.6)), window.innerHeight - 120));
     M.h = H;
@@ -109,8 +117,7 @@ export function initMap(ctx) {
     verif.sort((x, y) => x.approx - y.approx || x.p.nom.localeCompare(y.p.nom, 'fr'));
     return `<details class="box m-verif" id="mverif" ${verif.length <= 12 ? 'open' : ''}><summary><h3>Adresses à vérifier (${verif.length})</h3></summary>
       <p class="note" style="margin:0 0 8px">${nb ? ctx.plural(nb, 'adresse n\'est pas placée', 'adresses ne sont pas placées') + ' sur la carte' : 'Toutes les adresses sont sur la carte'}${verif.length - nb ? `, ${ctx.plural(verif.length - nb, 'autre est placée approximativement', 'autres sont placées approximativement')}` : ''}. Cliquez sur un nom pour corriger la fiche : vérifiez l'orthographe de la ville et le code postal, ou indiquez le pays.</p>
-      <table class="m-vt"><thead><tr><th>Personne</th><th>Adresse</th><th>Problème</th></tr></thead><tbody>${verif.map(v => `<tr><td><button type="button" class="link" data-act="ep" data-id="${esc(v.p.id)}">${esc(v.p.nom)}</button></td>
-        <td class="note">${esc([v.a.voie, [v.a.cp, v.a.ville].filter(Boolean).join(' '), v.a.pays].filter(Boolean).join(', '))}</td><td><span class="m-why ${v.approx ? 'approx' : ''}">${esc(v.why)}</span></td></tr>`).join('')}</tbody></table></details>`;
+      <div class="m-vt" id="mvt"></div></details>`;
   }
 
   /** Panneau : personnes du lieu choisi, sinon le classement des lieux. */
