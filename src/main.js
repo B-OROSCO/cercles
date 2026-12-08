@@ -371,7 +371,7 @@ function renderPeople() {
     { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
     { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
     { label: 'Genre', choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
-    { label: 'Visibilité', choices: true, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite) },
+    { label: 'Visibilité', choices: true, w: 70, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite, false, !p._o || p._w ? p.id : null) },
     { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
@@ -631,12 +631,12 @@ function renderEvents() {
 function renderList() {
   const C = cById(), P = pById(), q = $('#qe').value.trim();
   dataTable($('#te'), [
-    { label: 'Date', cls: 'd', get: e => e.date, text: e => `${fdate(e.date)} ${e.date}`, html: e => esc(fdate(e.date)) },
+    { label: 'Date', cls: 'd', range: 'date', get: e => e.date, html: e => esc(fdate(e.date)) },
     { label: 'Type', get: e => ET.get(e.type)?.nom || '', html: e => `${evIcon(e)} ${esc(ET.get(e.type)?.nom || '')}` },
     { label: 'Évènement', get: e => e.titre, html: e => `<button class="link" data-act="oe" data-id="${esc(e.id)}">${esc(e.titre)}</button>${e.fichiers.length ? `<div class="note">${plural(e.fichiers.length, 'pièce jointe', 'pièces jointes')}</div>` : ''}` },
     { label: 'Lieu', get: e => e.lieu },
     { label: 'Cercle', get: e => C.get(e.cercle)?.nom || '', html: e => (C.has(e.cercle) ? `<span class="chip"><i class="dot" style="background:${col(C.get(e.cercle).couleur)}"></i>${esc(C.get(e.cercle).nom)}</span>` : '') },
-    { label: 'Nb', num: true, cls: 'n', get: e => e.participants.length },
+    { label: 'Nb', num: true, range: true, cls: 'n', w: 70, get: e => e.participants.length },
     { label: 'Participants', get: e => e.participants.map(id => P.get(id)?.nom || '?').join(', '), html: e => `<span class="note">${esc(e.participants.map(id => P.get(id)?.nom || '?').join(', '))}</span>` },
   ], eventsShown(), { key: 'evenements', sort: { i: 0, dir: -1 }, empty: q || EV.type ? 'Aucun résultat.' : 'Aucun évènement. Ajoutez un repas, un mariage, une réunion…',
     actions: e => `<button class="sm" data-act="ee" data-id="${esc(e.id)}">Modifier</button> <button class="sm ghost" data-act="de" data-id="${esc(e.id)}">Supprimer</button>` });

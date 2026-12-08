@@ -1,8 +1,8 @@
 // Tableaux triables et filtrables par colonne, à la manière d'AG Grid :
-// largeur des colonnes ajustable en tirant le bord droit des titres, ordre par glisser-déposer
-// (titres du tableau ou menu « Colonnes »), colonnes masquables ; tout est gardé dans le navigateur.
-// Un clic sur l'en-tête trie (croissant, puis décroissant) ; la ligne sous l'en-tête filtre chaque colonne.
-// Pour une colonne numérique, le filtre accepte aussi « >3 », « <=2 » ou « =0 ».
+// un clic sur le titre trie (croissant, puis décroissant) ; l'entonnoir du titre ouvre le filtre de la colonne ;
+// largeur ajustable en tirant le bord droit d'un titre (le tableau occupe toujours la largeur disponible) ;
+// ordre par glisser-déposer (titres ou menu « Colonnes ») ; colonnes masquables. Tout est gardé dans le navigateur.
+// Pour une colonne numérique, le filtre accepte aussi « >3 », « <=2 » ou « =0 », ou une tranche min–max.
 
 const fold = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const STATE = new Map();
@@ -27,86 +27,141 @@ export function compare(a, b) {
 /** Trie et filtre des lignes selon l'état { sort: { i, dir }, f: { i: texte } }. */
 export const EMPTY = '\u2205';
 /** Filtre d'une colonne à choix : valeur exacte, ou « ∅ » pour les cases vides. */
+/** Tranche de dates « AAAA-MM-JJ..AAAA-MM-JJ » (bornes comprises, l'une ou l'autre peut manquer). */
+export function matchDateRange(v, f) {
+  f = String(f || ''); if (!f.replace('..', '').trim()) return true;
+  const [a, b] = f.split('..'); v = String(v || '').slice(0, 10); if (!v) return false;
+  return (!a || v >= a) && (!b || v <= b);
+}
 const matchChoice = (v, f) => !f || (f === EMPTY ? !String(v ?? '').trim() : fold(v) === fold(f));
 export function applyTable(cols, rows, st) {
-  let out = rows.filter(r => cols.every((c, i) => c.nofilter || (c.choices ? matchChoice(c.get(r), st.f[i]) : matchFilter((c.text || c.get)(r), st.f[i], c.num))));
+  const ok = (c, i, r) => c.nofilter || (c.choices ? matchChoice(c.get(r), st.f[i]) : c.range === 'date' ? matchDateRange(c.get(r), st.f[i]) : matchFilter((c.text || c.get)(r), st.f[i], c.num || !!c.range));
+  let out = rows.filter(r => cols.every((c, i) => ok(c, i, r)));
   if (st.sort) { const c = cols[st.sort.i], d = st.sort.dir; out = out.map((r, k) => [r, k]).sort((x, y) => compare(c.get(x[0]), c.get(y[0])) * d || x[1] - y[1]).map(x => x[0]); }
   return out;
+}
+
+const FUNNEL = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z" fill="currentColor"/></svg>';
+let OPEN = null; // menu ou filtre ouvert : { el, close }
+// Un clic ailleurs ou Échap ferme le menu « Colonnes » ou le filtre ouvert.
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', e => { if (OPEN && !e.target.closest('.dt-pop, .dt-cols, [data-dtfb]')) OPEN.close(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && OPEN) { const b = OPEN.back; OPEN.close(); b?.focus(); } });
 }
 
 /**
  * Affiche un tableau dans `el`.
  * cols : [{ label, get(row) (valeur de tri), text(row) (texte filtré, par défaut get), html(row), cls, num, nosort, nofilter,
- *          choices (filtre par liste des valeurs présentes ; emptyLabel pour les cases vides) }]
- * cols[].hide : colonne masquée par défaut (menu « Colonnes », choix gardé dans le navigateur).
- * opts.columns : false pour retirer le menu « Colonnes » (il est présent par défaut).
- * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut, columns, count: [singulier, pluriel], csv(lignes affichées),
- *          select: { set (Set d'ids cochés), id(row), onChange() } pour une colonne de cases à cocher }
+ *          choices (filtre par liste des valeurs présentes ; emptyLabel pour les cases vides),
+ *          range (true : nombres min–max ; 'date' : dates du… au…), hide (masquée par défaut), w (largeur de départ en px) }]
+ * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut, count: [singulier, pluriel], csv(lignes affichées),
+ *          columns (false pour retirer le menu « Colonnes »), select: { set (Set d'ids cochés), id(row), onChange() } pour une colonne de cases à cocher }
  */
 export function dataTable(el, cols, rows, opts) {
   const useCols = opts.columns !== false;
   if (!STATE.has(opts.key)) STATE.set(opts.key, { sort: opts.sort || null, f: {} });
   const st = STATE.get(opts.key);
+  if (OPEN?.el === el) OPEN.close(true);
   if (!rows.length) { el.innerHTML = `<div class="empty">${opts.empty}</div>`; return; }
+  el.classList.add('dtw');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const arrow = i => (st.sort?.i === i ? (st.sort.dir > 0 ? ' ▲' : ' ▼') : '');
   const aria = i => (st.sort?.i === i ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none');
   const sel = opts.select;
+  const base = opts.key.replace(/-sd$/, '');
+  const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignoré */ } };
   let shown = [];
   // Colonnes masquées (par libellé, pour survivre à l'ajout d'une colonne).
-  const hk = 'dt-hide-' + opts.key.replace(/-sd$/, '');
-  let hidden;
-  try { hidden = new Set(JSON.parse(localStorage.getItem(hk))); } catch { hidden = null; }
+  const hk = 'dt-hide-' + base;
+  let hidden = new Set(load(hk) || []);
   if (!useCols) hidden = new Set(); else if (!localStorage.getItem(hk)) hidden = new Set(cols.filter(c => c.hide).map(c => c.label));
-  // Ordre des colonnes choisi (par libellé ; une colonne nouvelle se place à la fin), menu « Colonnes » ou glisser-déposer des titres.
-  const ok = 'dt-order-' + opts.key.replace(/-sd$/, '');
-  let order = [];
-  if (useCols) try { order = JSON.parse(localStorage.getItem(ok)) || []; } catch { order = []; }
+  // Ordre choisi (par libellé ; une colonne nouvelle se place à la fin).
+  const ok = 'dt-order-' + base;
+  const order = (useCols && load(ok)) || [];
   const pos = (c, i) => { const k = order.indexOf(c.label); return k < 0 ? 1000 + i : k; };
   const ordered = cols.map((c, i) => [c, i]).sort((x, y) => pos(...x) - pos(...y));
-  const saveOrder = labels => { localStorage.setItem(ok, JSON.stringify(labels)); el.dataset.colsOpen = el.querySelector('.dt-cols')?.open ? '1' : ''; dataTable(el, cols, rows, opts); };
   const vis = ordered.filter(([c]) => !hidden.has(c.label));
-  // Largeurs choisies (px, par libellé ; « \u0000cb » et « \u0000a » pour les cases à cocher et les actions).
-  const wk = 'dt-w-' + opts.key.replace(/-sd$/, '');
-  let W = {};
-  try { W = JSON.parse(localStorage.getItem(wk)) || {}; } catch { W = {}; }
-  const colKeys = [...(sel ? ['\u0000cb'] : []), ...vis.map(([c]) => c.label), ...(opts.actions ? ['\u0000a'] : [])];
-  const fixed = vis.some(([c]) => W[c.label]);
-  const wOf = k => W[k] || (k === '\u0000cb' ? 44 : k === '\u0000a' ? 140 : 150);
-  const colgroup = `<colgroup>${colKeys.map(k => `<col${fixed ? ` style="width:${wOf(k)}px"` : ''}>`).join('')}</colgroup>`;
-  const tableW = fixed ? colKeys.reduce((n, k) => n + wOf(k), 0) : 0;
   for (const [i, f] of Object.entries(st.f)) if (f && hidden.has(cols[i]?.label)) delete st.f[i];
   if (st.sort && hidden.has(cols[st.sort.i]?.label)) st.sort = null;
-  const countText = () => opts.count ? (shown.length === rows.length ? `${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}` : `${shown.length} sur ${rows.length} ${rows.length > 1 ? opts.count[1] : opts.count[0]}`) : '';
-  const choiceSelect = (c, i) => {
-    const vals = [...new Set(rows.map(r => String(c.get(r) ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
-    const hasEmpty = rows.some(r => !String(c.get(r) ?? '').trim()), cur = st.f[i] || '';
-    return `<select data-dtf="${i}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}"><option value="">${esc(c.label)} : tous</option>${vals.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}${hasEmpty ? `<option value="${EMPTY}" ${cur === EMPTY ? 'selected' : ''}>${esc(c.emptyLabel || '(vide)')}</option>` : ''}</select>`;
+  // Largeurs choisies (px, par libellé ; « \u0000cb » et « \u0000a » pour les cases à cocher et les actions).
+  // Elles se lisent en proportions : le tableau garde toujours la largeur disponible.
+  const wk = 'dt-w-' + base, W = load(wk) || {};
+  const colKeys = [...(sel ? ['\u0000cb'] : []), ...vis.map(([c]) => c.label), ...(opts.actions ? ['\u0000a'] : [])];
+  const fixed = vis.some(([c]) => W[c.label]);
+  const wOf = k => W[k] || (k === '\u0000cb' ? 44 : k === '\u0000a' ? 140 : cols.find(c => c.label === k)?.w || 150);
+  const sumW = colKeys.reduce((n, k) => n + wOf(k), 0);
+  const colgroup = `<colgroup>${colKeys.map(k => `<col${fixed ? ` style="width:${(wOf(k) / sumW * 100).toFixed(3)}%"` : ''}>`).join('')}</colgroup>`;
+  const noun = n => (n > 1 ? opts.count[1] : opts.count[0]);
+  const countText = () => opts.count ? (shown.length === rows.length ? `${rows.length} ${noun(rows.length)}` : `${shown.length} sur ${rows.length} ${noun(rows.length)}`) : '';
+  const nf = () => Object.values(st.f).filter(Boolean).length;
+  const clearBtn = () => (nf() ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : '');
+
+  /* ---------- filtre d'une colonne (fenêtre sous l'entonnoir) ---------- */
+  const filterHTML = i => {
+    const c = cols[i], cur = st.f[i] || '';
+    if (c.choices) {
+      const vals = [...new Set(rows.map(r => String(c.get(r) ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const hasEmpty = rows.some(r => !String(c.get(r) ?? '').trim());
+      return `<select data-dtf="${i}" aria-label="Filtrer ${esc(c.label)}"><option value="">Tous</option>${vals.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(v)}</option>`).join('')}${hasEmpty ? `<option value="${EMPTY}" ${cur === EMPTY ? 'selected' : ''}>${esc(c.emptyLabel || '(vide)')}</option>` : ''}</select>`;
+    }
+    if (c.range === 'date') { const [a = '', b = ''] = cur.split('..'); return `<label class="dt-rl">Du<input type="date" data-dtr="${i}" data-side="0" value="${esc(a)}"></label><label class="dt-rl">au<input type="date" data-dtr="${i}" data-side="1" value="${esc(b)}"></label>`; }
+    if (c.range) { const [a = '', b = ''] = cur.split('-'); return `<label class="dt-rl">Min<input data-dtr="${i}" data-side="0" value="${esc(a)}" inputmode="numeric"></label><label class="dt-rl">Max<input data-dtr="${i}" data-side="1" value="${esc(b)}" inputmode="numeric"></label>`; }
+    return `<input data-dtf="${i}" value="${esc(cur)}" placeholder="Contient…${c.num ? ' (>2, =0…)' : ''}" aria-label="Filtrer ${esc(c.label)}">`;
   };
-  const rangeInputs = (c, i) => { const [a = '', b = ''] = String(st.f[i] || '').split('-'); return `<span class="dt-range"><input data-dtr="${i}" data-side="0" value="${esc(a)}" inputmode="numeric" placeholder="min" aria-label="${esc(c.label)} minimum" title="${esc(c.label)} minimum"><input data-dtr="${i}" data-side="1" value="${esc(b)}" inputmode="numeric" placeholder="max" aria-label="${esc(c.label)} maximum" title="${esc(c.label)} maximum"></span>`; };
+  const openFilter = btn => {
+    const i = +btn.dataset.dtfb, was = OPEN?.i === i && OPEN.el === el;
+    OPEN?.close(); if (was) return;
+    const pop = document.createElement('div');
+    pop.className = 'dt-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filtre ' + cols[i].label);
+    pop.innerHTML = `<div class="dt-pf">${filterHTML(i)}</div><div class="dt-pa"><button type="button" class="sm ghost" data-dtfx="${i}">Effacer</button></div>`;
+    el.append(pop);
+    const r = btn.closest('th').getBoundingClientRect(), o = el.getBoundingClientRect();
+    pop.style.top = `${r.bottom - o.top + 4}px`;
+    pop.style.left = `${Math.max(0, Math.min(r.left - o.left, el.clientWidth - pop.offsetWidth))}px`;
+    btn.setAttribute('aria-expanded', 'true');
+    OPEN = { el, i, back: btn, close: () => { pop.remove(); btn.setAttribute('aria-expanded', 'false'); OPEN = null; } };
+    pop.querySelector('input, select')?.focus();
+  };
+  // Après une saisie : corps, compteur, entonnoirs et « Effacer les filtres », sans toucher au champ en cours.
+  const refresh = () => {
+    el.querySelector('tbody').innerHTML = body();
+    const cn = el.querySelector('.dt-n'); if (cn) cn.textContent = countText();
+    for (const b of el.querySelectorAll('[data-dtfb]')) b.classList.toggle('on', !!st.f[b.dataset.dtfb]);
+    const cl = el.querySelector('.dt-clr'); if (cl) cl.innerHTML = clearBtn();
+    if (sel) syncAll();
+  };
+
   const body = () => {
     shown = applyTable(cols, rows, st);
     return shown.length ? shown.map(r => `<tr${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${vis.map(([c]) => `<td class="${c.cls || ''}" data-l="${esc(c.label)}">${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`).join('')
-      : `<tr><td colspan="${vis.length + (opts.actions ? 1 : 0) + (sel ? 1 : 0)}" class="note dt-none">Aucune ligne ne correspond aux filtres.</td></tr>`;
+      : `<tr><td colspan="${colKeys.length}" class="note dt-none">Aucune ligne ne correspond aux filtres.</td></tr>`;
   };
-  const nf = Object.values(st.f).filter(Boolean).length;
   const tbody = body();
-  const tb = useCols || opts.count || opts.csv ? `<div class="dt-bar"><span class="note dt-n">${countText()}</span>${opts.csv ? '<button type="button" class="sm" data-dtcsv>Exporter en CSV</button>' : ''}${useCols ? `<details class="dt-cols"><summary>Colonnes</summary><div class="dt-menu"><p class="note dt-mh">Cochez les colonnes à afficher. Glissez une ligne (⠿) ou un titre du tableau pour changer l'ordre ; tirez le bord droit d'un titre pour la largeur.</p>${ordered.map(([c], k) => `<div class="dt-mrow" draggable="true" data-dtml="${esc(c.label)}"><span class="dt-grip" aria-hidden="true" title="Glisser pour déplacer">⠿</span><label><input type="checkbox" data-dtcol="${esc(c.label)}" ${hidden.has(c.label) ? '' : 'checked'}>${esc(c.label)}</label><span class="dt-mv"><button type="button" class="sm ghost" data-dtmv="${esc(c.label)}" data-d="-1" ${k ? '' : 'disabled'} aria-label="Monter ${esc(c.label)}" title="Plus à gauche">↑</button><button type="button" class="sm ghost" data-dtmv="${esc(c.label)}" data-d="1" ${k < ordered.length - 1 ? '' : 'disabled'} aria-label="Descendre ${esc(c.label)}" title="Plus à droite">↓</button></span></div>`).join('')}<div class="dt-mfoot">${order.length ? '<button type="button" class="sm ghost" data-dtreset>Ordre par défaut</button>' : ''}${fixed ? '<button type="button" class="sm ghost" data-dtwreset>Largeurs automatiques</button>' : ''}</div></div></details>` : ''}</div>` : '';
-  el.innerHTML = tb + `<div class="dt-scroll"><table class="stack dt${fixed ? ' dt-fixed' : ''}"${fixed ? ` style="width:${tableW}px"` : ''}>${colgroup}<thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}"${useCols ? ` draggable="true" data-dtl="${esc(c.label)}" title="Glisser pour déplacer la colonne"` : ''}>${c.nosort ? esc(c.label) : `<button type="button" class="dt-sort" data-dts="${i}">${esc(c.label)}${arrow(i)}</button>`}<span class="dt-rz" title="Tirer pour ajuster la largeur ; double-clic : largeurs automatiques" aria-hidden="true"></span></th>`).join('')}${opts.actions ? '<th></th>' : ''}</tr>
-    <tr class="dt-f">${sel ? '<td class="cb"></td>' : ''}${vis.map(([c, i]) => `<td class="${c.cls || ''}">${c.nofilter ? '' : c.choices ? choiceSelect(c, i) : c.range ? rangeInputs(c, i) : `<input data-dtf="${i}" value="${esc(st.f[i] || '')}" placeholder="${esc(c.label)}${c.num ? ' (>2, =0…)' : '…'}" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">`}</td>`).join('')}${opts.actions ? `<td class="a">${nf ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : ''}</td>` : ''}</tr></thead><tbody>${tbody}</tbody></table></div>`;
-  if (useCols && el.dataset.colsOpen) { el.querySelector('.dt-cols').open = true; delete el.dataset.colsOpen; }
+  const menu = useCols ? `<details class="dt-cols"><summary>Colonnes</summary><div class="dt-menu"><p class="note dt-mh">Cochez les colonnes à afficher, glissez-les pour changer l'ordre.</p>${ordered.map(([c]) => `<div class="dt-mrow" draggable="true" data-dtml="${esc(c.label)}"><span class="dt-grip" aria-hidden="true">⠿</span><label><input type="checkbox" data-dtcol="${esc(c.label)}" ${hidden.has(c.label) ? '' : 'checked'}>${esc(c.label)}</label></div>`).join('')}<div class="dt-mfoot">${order.length ? '<button type="button" class="sm ghost" data-dtreset>Ordre par défaut</button>' : ''}${fixed ? '<button type="button" class="sm ghost" data-dtwreset>Largeurs automatiques</button>' : ''}</div></div></details>` : '';
+  const bar = `<div class="dt-bar"><span class="note dt-n">${countText()}</span><span class="dt-clr">${clearBtn()}</span>${opts.csv ? '<button type="button" class="sm" data-dtcsv>Exporter en CSV</button>' : ''}${menu}</div>`;
+  const th = ([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}"${useCols ? ` draggable="true" data-dtl="${esc(c.label)}"` : ''}><span class="dt-th">${c.nosort ? `<span class="dt-lab">${esc(c.label)}</span>` : `<button type="button" class="dt-sort" data-dts="${i}" title="Trier ; glisser pour déplacer la colonne">${esc(c.label)}${arrow(i)}</button>`}${c.nofilter ? '' : `<button type="button" class="dt-fb${st.f[i] ? ' on' : ''}" data-dtfb="${i}" aria-expanded="false" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">${FUNNEL}</button>`}</span><span class="dt-rz" title="Tirer pour ajuster la largeur ; double-clic : largeurs automatiques" aria-hidden="true"></span></th>`;
+  el.innerHTML = bar + `<div class="dt-scroll"><table class="stack dt${fixed ? ' dt-fixed' : ''}">${colgroup}<thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(th).join('')}${opts.actions ? '<th class="a"></th>' : ''}</tr></thead><tbody>${tbody}</tbody></table></div>`;
+  const det = el.querySelector('.dt-cols');
+  if (det) {
+    if (el.dataset.colsOpen) { det.open = true; delete el.dataset.colsOpen; }
+    const sync = () => { if (det.open) { if (OPEN && OPEN.det !== det) OPEN.close(); OPEN = { el, det, back: det.querySelector('summary'), close: keep => { if (!keep) det.open = false; if (OPEN?.det === det) OPEN = null; } }; } else if (OPEN?.det === det) OPEN = null; };
+    det.addEventListener('toggle', sync); sync();
+  }
   const redraw = () => dataTable(el, cols, rows, opts);
-  const syncAll = () => {
+  const keepMenu = () => { el.dataset.colsOpen = det?.open ? '1' : ''; };
+  const saveOrder = labels => { store(ok, labels); keepMenu(); redraw(); };
+  function syncAll() {
     const all = el.querySelector('[data-dtall]'); if (!all) return;
     const n = shown.filter(r => sel.set.has(sel.id(r))).length;
     all.checked = n > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length;
-  };
+  }
   if (sel) syncAll();
   el.onchange = e => {
     const c = e.target;
     if (c.matches('[data-dtcol]')) {
       c.checked ? hidden.delete(c.dataset.dtcol) : hidden.add(c.dataset.dtcol);
-      localStorage.setItem(hk, JSON.stringify([...hidden])); el.dataset.colsOpen = '1'; redraw(); return;
+      store(hk, [...hidden]); el.dataset.colsOpen = '1'; redraw(); return;
     }
     if (!sel) return;
     if (c.dataset.dtsel !== undefined) { c.checked ? sel.set.add(c.dataset.dtsel) : sel.set.delete(c.dataset.dtsel); c.closest('tr').classList.toggle('picked', c.checked); }
@@ -115,40 +170,35 @@ export function dataTable(el, cols, rows, opts) {
     syncAll(); sel.onChange();
   };
   el.onclick = e => {
+    if (el.dataset.rz) return;
     if (e.target.closest('[data-dtcsv]')) { opts.csv(shown); return; }
+    const fb = e.target.closest('[data-dtfb]'); if (fb) { openFilter(fb); return; }
     const s = e.target.closest('[data-dts]');
-    if (s) { const i = +s.dataset.dts; st.sort = st.sort?.i === i ? (st.sort.dir > 0 ? { i, dir: -1 } : null) : { i, dir: 1 }; redraw(); el.querySelector(`[data-dts="${i}"]`)?.focus(); }
-    if (e.target.closest('[data-dtclear]')) { st.f = {}; redraw(); }
-    const mv = e.target.closest('[data-dtmv]');
-    if (mv) {
-      const L = ordered.map(([c]) => c.label), k = L.indexOf(mv.dataset.dtmv), j = k + +mv.dataset.d;
-      if (j < 0 || j >= L.length) return;
-      [L[k], L[j]] = [L[j], L[k]]; saveOrder(L);
-      el.querySelector(`[data-dtmv="${CSS.escape(mv.dataset.dtmv)}"][data-d="${mv.dataset.d}"]`)?.focus();
-    }
-    if (e.target.closest('[data-dtreset]')) { localStorage.removeItem(ok); el.dataset.colsOpen = '1'; redraw(); }
-    if (e.target.closest('[data-dtwreset]')) { localStorage.removeItem(wk); el.dataset.colsOpen = '1'; redraw(); }
+    if (s) { const i = +s.dataset.dts; st.sort = st.sort?.i === i ? (st.sort.dir > 0 ? { i, dir: -1 } : null) : { i, dir: 1 }; redraw(); el.querySelector(`[data-dts="${i}"]`)?.focus(); return; }
+    const fx = e.target.closest('[data-dtfx]'); if (fx) { delete st.f[fx.dataset.dtfx]; OPEN?.close(); refresh(); return; }
+    if (e.target.closest('[data-dtclear]')) { st.f = {}; OPEN?.close(); refresh(); return; }
+    if (e.target.closest('[data-dtreset]')) { store(ok, null); el.dataset.colsOpen = '1'; redraw(); }
+    if (e.target.closest('[data-dtwreset]')) { store(wk, null); el.dataset.colsOpen = '1'; redraw(); }
   };
-  el.ondblclick = e => { if (e.target.closest('.dt-rz')) { localStorage.removeItem(wk); redraw(); } };
-  // Largeur : on tire le bord droit d'un titre. Au premier ajustement, toutes les largeurs affichées sont figées.
+  el.ondblclick = e => { if (e.target.closest('.dt-rz')) { store(wk, null); redraw(); } };
+  // Largeur : on tire le bord droit d'un titre ; la colonne voisine cède (ou reprend) la place, le total ne change pas.
   el.onpointerdown = e => {
     const h = e.target.closest('.dt-rz'); if (!h || e.button > 0) return;
     e.preventDefault(); el.dataset.rz = '1';
     const table = h.closest('table'), ths = [...table.querySelectorAll('tr.dt-h > th')], cg = [...table.querySelectorAll('colgroup > col')];
-    if (!table.classList.contains('dt-fixed')) {
-      const ws = ths.map(th => Math.round(th.getBoundingClientRect().width));
-      cg.forEach((c, k) => { c.style.width = ws[k] + 'px'; });
-      table.classList.add('dt-fixed');
-    }
-    const total = () => cg.reduce((n, c) => n + parseFloat(c.style.width), 0);
-    table.style.width = total() + 'px';
-    const k = ths.indexOf(h.closest('th')), w0 = parseFloat(cg[k].style.width), x0 = e.clientX;
-    const move = ev => { cg[k].style.width = Math.max(48, Math.round(w0 + ev.clientX - x0)) + 'px'; table.style.width = total() + 'px'; };
+    const ws = ths.map(t => t.getBoundingClientRect().width);
+    cg.forEach((c, k) => { c.style.width = ws[k] + 'px'; });
+    table.classList.add('dt-fixed');
+    const k = ths.indexOf(h.closest('th')), n = k + 1 < ths.length ? k + 1 : k - 1, x0 = e.clientX;
+    const move = ev => {
+      const d = Math.max(40 - ws[k], Math.min(ws[n] - 40, ev.clientX - x0));
+      cg[k].style.width = ws[k] + d + 'px'; cg[n].style.width = ws[n] - d + 'px';
+    };
     const up = () => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       const nw = {}; colKeys.forEach((key, j) => { nw[key] = Math.round(parseFloat(cg[j].style.width)); });
-      try { localStorage.setItem(wk, JSON.stringify(nw)); } catch { /* ignoré */ }
-      setTimeout(() => { delete el.dataset.rz; });
+      store(wk, nw);
+      setTimeout(() => { delete el.dataset.rz; redraw(); });
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   };
@@ -169,19 +219,18 @@ export function dataTable(el, cols, rows, opts) {
   el.ondrop = e => {
     const t = e.target.closest?.(DRAG), from = e.dataTransfer.getData('text/x-dt-col'); if (!t || !from || from === lab(t)) return;
     e.preventDefault();
-    if (t.matches('.dt-mrow')) el.dataset.colsOpen = '1';
     const L = ordered.map(([c]) => c.label), at = L.indexOf(lab(t)), was = L.indexOf(from);
     L.splice(was, 1); L.splice(L.indexOf(lab(t)) + (was < at ? 1 : 0), 0, from); saveOrder(L);
   };
   el.oninput = e => {
     const r = e.target.closest('[data-dtr]');
-    if (r) { const i = r.dataset.dtr, [a, b] = [...el.querySelectorAll(`[data-dtr="${i}"]`)].map(x => x.value.replace(/[^\d.,]/g, '')); st.f[i] = a || b ? `${a}-${b}` : ''; }
-    const f = r || e.target.closest('[data-dtf]'); if (!f) return;
-    if (!r) st.f[f.dataset.dtf] = f.value;
-    el.querySelector('tbody').innerHTML = body(); // on garde le champ et le curseur en place
-    const cn = el.querySelector('.dt-n'); if (cn) cn.textContent = countText();
-    if (sel) syncAll();
-    const c = el.querySelector('.dt-f td.a'); const n = Object.values(st.f).filter(Boolean).length;
-    if (c) c.innerHTML = n ? '<button type="button" class="sm ghost" data-dtclear>Effacer les filtres</button>' : '';
+    if (r) {
+      const i = r.dataset.dtr, date = cols[i].range === 'date', [a, b] = [...el.querySelectorAll(`[data-dtr="${i}"]`)].map(x => (date ? x.value : x.value.replace(/[^\d.,]/g, '')));
+      st.f[i] = a || b ? (date ? `${a}..${b}` : `${a}-${b}`) : '';
+    } else {
+      const f = e.target.closest('[data-dtf]'); if (!f) return;
+      st.f[f.dataset.dtf] = f.value;
+    }
+    refresh();
   };
 }

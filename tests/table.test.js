@@ -24,3 +24,18 @@ describe('tableaux', () => {
     expect(applyTable(cols, rows, { sort: { i: 0, dir: 1 }, f: {} }).map(r => r.n)).toEqual(['a', 'b', 'c']);
   });
 });
+
+import { matchDateRange } from '../src/table.js';
+describe('tranches', () => {
+  it('filtre les dates du… au…', () => {
+    expect(matchDateRange('2026-05-10', '2026-05-01..2026-05-31')).toBe(true);
+    expect(matchDateRange('2026-06-01', '2026-05-01..2026-05-31')).toBe(false);
+    expect(matchDateRange('2026-06-01', '2026-05-01..')).toBe(true);
+    expect(matchDateRange('', '..2026-05-31')).toBe(false);
+    expect(matchDateRange('', '')).toBe(true);
+  });
+  it('filtre un nombre entre min et max', () => {
+    const cols = [{ get: r => r.k, range: true }];
+    expect(applyTable(cols, [{ k: 1 }, { k: 4 }, { k: 9 }], { f: { 0: '2-5' } }).map(r => r.k)).toEqual([4]);
+  });
+});
