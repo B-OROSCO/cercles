@@ -26,7 +26,8 @@ export function familyDegree(E, id) {
 /**
  * Place la famille de `rootId` sur `up` générations au-dessus et `down` en dessous.
  * opts.mode : 'famille' (tous les liens), 'asc' (ascendance seule), 'desc' (descendance et conjoints),
- *   'lignee' (ascendants et descendants propres de la personne : ni frères et sœurs, ni oncles, ni cousins).
+ *   'lignee' (ascendants et descendants propres de la personne : ni frères et sœurs, ni oncles, ni cousins),
+ *   'choix' (opts.asc, opts.desc, opts.lat : ascendants, descendants, collatéraux).
  * opts.hidden : personnes masquées (et ce qui n'est joignable qu'à travers elles) ; opts.allies : false pour masquer les conjoints par alliance.
  * Renvoie { nodes: [{ id, gen, x }], couples: [[a, b]], filiations: [{ parents: [ids], child }], fratries: [[a, b]] }.
  * x est un rang (0, 1, 2…) centré sur 0 ; à multiplier par l'écart voulu.
@@ -34,14 +35,32 @@ export function familyDegree(E, id) {
 export function familyLayout(D, rootId, up = 3, down = 3, opts = {}) {
   const E = familyEdges(D);
   const mode = opts.mode || 'famille', hidden = opts.hidden || new Set(), allies = opts.allies !== false;
-  const gen = new Map([[rootId, 0]]), q = [rootId], terminal = new Set();
+  const gen = new Map([[rootId, 0]]), q = [rootId], terminal = new Set(), kind = new Map([[rootId, 'line']]);
   while (q.length) {
     const x = q.shift(), g = gen.get(x);
     if (terminal.has(x)) continue; // conjoint ajouté pour la lisibilité : on ne remonte pas sa propre famille
-    const visit = (y, gy, stop = false) => {
+    const visit = (y, gy, stop = false, k = '') => {
       if (gen.has(y) || hidden.has(y) || gy < -up || gy > down) return;
-      gen.set(y, gy); q.push(y); if (stop) terminal.add(y);
+      gen.set(y, gy); q.push(y); if (stop) terminal.add(y); if (k) kind.set(y, k);
     };
+    if (mode === 'choix') {
+      // Ligne directe (ascendants si opts.asc, descendants si opts.desc) ; avec opts.lat, les collatéraux :
+      // frères et sœurs de chaque personne de la ligne, puis leur descendance (oncles, cousins, neveux…).
+      const lat = kind.get(x) === 'lat';
+      if (!lat && g <= 0 && opts.asc) for (const p of E.parentsOf.get(x) || []) visit(p, g - 1, false, 'line');
+      if (!lat && g >= 0 && opts.desc) for (const c of E.childrenOf.get(x) || []) visit(c, g + 1, false, 'line');
+      if (opts.lat) {
+        if (!lat) {
+          const sib = new Set(E.sibs.get(x) || []);
+          for (const p of E.parentsOf.get(x) || []) for (const c of E.childrenOf.get(p) || []) sib.add(c);
+          sib.delete(x);
+          for (const y of sib) visit(y, g, false, 'lat');
+        }
+        if (lat) for (const c of E.childrenOf.get(x) || []) visit(c, g + 1, false, 'lat');
+      }
+      if (allies) for (const s of E.spouses.get(x) || []) visit(s, g, true);
+      continue;
+    }
     if (mode === 'lignee') {
       // On ne remonte que depuis la racine et ses ascendants, on ne descend que depuis la racine et ses descendants.
       if (g <= 0) for (const p of E.parentsOf.get(x) || []) visit(p, g - 1);

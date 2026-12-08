@@ -23,7 +23,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 /** Options d'une liste de personnes (marquées data-p pour pouvoir les retrier sur place). */
 export const personOptions = (list, selected, mode = psort()) => sortPeople(list, mode).map(p => `<option value="${esc(p.id)}" data-p ${p.id === selected ? 'selected' : ''}>${esc(personLabel(p, mode))}</option>`).join('');
 /** Petit bouton qui bascule le tri de toutes les listes de personnes. */
-export const psortToggle = () => `<button type="button" class="sm ghost ptog" data-ptri title="Changer l'ordre des listes de personnes">${psort() === 'nom' ? 'Trié par nom · trier par prénom' : 'Trié par prénom · trier par nom'}</button>`;
+export const psortToggle = () => `<button type="button" class="sm ghost ptog" data-ptri title="${psort() === 'nom' ? 'Listes triées par nom : cliquer pour trier par prénom' : 'Listes triées par prénom : cliquer pour trier par nom'}">⇅ ${psort() === 'nom' ? 'NOM Prénom' : 'Prénom NOM'}</button>`;
 /** Retrie sur place toutes les listes de personnes de `root` (valeur choisie conservée). */
 export function resortSelects(root, byId, mode = psort()) {
   for (const s of root.querySelectorAll('select.psel')) {

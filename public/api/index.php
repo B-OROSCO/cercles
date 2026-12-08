@@ -413,8 +413,12 @@ function invite(array $admin): void {
     cx_json(['id' => $uid, 'token' => $t]);
 }
 function admin_users(array $admin): void {
-    $rows = cx_db()->query('SELECT id, email, role, personne_id, created, CASE WHEN invite_token IS NULL THEN 0 ELSE 1 END AS invite, invite_expires FROM cx_users ORDER BY email')->fetchAll();
-    cx_json(['users' => array_map(fn($r) => ['id' => (int)$r['id'], 'email' => $r['email'], 'role' => $r['role'], 'personne_id' => $r['personne_id'], 'created' => $r['created'], 'invite' => (bool)$r['invite'], 'expires' => $r['invite_expires']], $rows)]);
+    $rows = cx_db()->query("SELECT u.id, u.email, u.role, u.personne_id, u.created, CASE WHEN u.invite_token IS NULL THEN 0 ELSE 1 END AS invite, u.invite_expires,
+        CASE WHEN u.pass LIKE '!%' THEN 0 ELSE 1 END AS active,
+        (SELECT MAX(h.quand) FROM cx_hist h WHERE h.user_id = u.id) AS last,
+        (SELECT COUNT(*) FROM cx_items i WHERE i.owner_id = u.id AND i.coll = 'personnes') AS n
+        FROM cx_users u ORDER BY u.email")->fetchAll();
+    cx_json(['now' => cx_time(), 'users' => array_map(fn($r) => ['id' => (int)$r['id'], 'email' => $r['email'], 'role' => $r['role'], 'personne_id' => $r['personne_id'], 'created' => $r['created'], 'invite' => (bool)$r['invite'], 'expires' => $r['invite_expires'], 'active' => (bool)$r['active'], 'last' => $r['last'], 'n' => (int)$r['n']], $rows)]);
 }
 /** { id, action: 'lien' (nouveau lien, sert aussi à réinitialiser le mot de passe) | 'supprimer' | 'role', role } */
 function admin_user(array $admin): void {

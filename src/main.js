@@ -17,6 +17,8 @@ import { psort, setPsort, personOptions, psortToggle, resortSelects, sortPeople,
 import { timeline, KINDS, typeName } from './timeline.js';
 import { shortestPath } from './path.js';
 import { icsCalendar } from './ics.js';
+import { initFold } from './fold.js';
+import { VIS, visOf, visBadge, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
 
@@ -79,7 +81,7 @@ let V = null, sim = null, sel = null, zoom = null, svg = null, root = null; cons
 function compute() {
   const C = cById();
   const prim = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || '';
-  const persons = D.personnes.filter(p => { const cs = p.cercles.filter(c => C.has(c)); return cs.length ? cs.some(c => F.cer.has(c)) : F.cer.has('_'); });
+  const persons = D.personnes.filter(p => visVisible(p)).filter(p => { const cs = p.cercles.filter(c => C.has(c)); return cs.length ? cs.some(c => F.cer.has(c)) : F.cer.has('_'); });
   const pid = new Set(persons.map(p => p.id));
   const evs = D.evenements.filter(e => (!F.ev || F.ev.has(e.id)) && (!F.type || e.type === F.type) && (!F.from || e.date >= F.from) && (!F.to || e.date <= F.to));
   let nodes = persons.map(p => ({ id: p.id, k: 'p', label: p.nom, ref: p, c: prim(p), c2: p.cercles.filter(c => C.has(c) && c !== prim(p))[0] || '' }));
@@ -90,7 +92,7 @@ function compute() {
   const deg = new Map(), score = new Map();
   for (const l of links) { for (const x of [l.source, l.target]) { deg.set(x, (deg.get(x) || 0) + 1); score.set(x, (score.get(x) || 0) + (l.t === 'co' ? l.w : l.t === 'rel' ? 1 : 0)); } }
   if (F.iso) nodes = nodes.filter(n => deg.get(n.id));
-  for (const n of nodes) { n.deg = deg.get(n.id) || 0; n.score = score.get(n.id) || 0; n.r = n.k === 'e' ? 9 : (n.ref.photo ? 11 : 7) + Math.sqrt(n.score) * 2.6; const o = pos.get(n.id); if (o) { n.x = o.x; n.y = o.y; } }
+  for (const n of nodes) { n.deg = deg.get(n.id) || 0; n.score = score.get(n.id) || 0; n.r = n.k === 'e' ? 9 : (n.ref.photo ? 11 : 7) + Math.sqrt(n.score) * 2.6 + (visOf(n.ref) === 'haute' ? 4 : 0); const o = pos.get(n.id); if (o) { n.x = o.x; n.y = o.y; } }
   const ids = new Set(nodes.map(n => n.id));
   return { nodes, links: links.filter(l => ids.has(l.source) && ids.has(l.target)), byId: new Map(nodes.map(n => [n.id, n])), evs, C };
 }
@@ -222,7 +224,7 @@ function panel() {
     const Pm = pById();
     const rel = D.liens.filter(l => l.a === p.id || l.b === p.id).map(l => ({ l, o: Pm.get(l.a === p.id ? l.b : l.a) })).filter(x => x.o);
     const evs = V.evs.filter(e => e.participants.includes(p.id));
-    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
+    P.innerHTML = `<div class="box"><div class="who">${avatar(p, 64, C)}<div><h2>${esc(p.nom)}${p.deces ? ' <span class="note">†</span>' : ''}${p.id === moiId() ? ' <span class="moi">vous</span>' : ''} ${visBadge(p.visibilite, false)}</h2>${p._o ? `<p class="note" style="margin:-2px 0 6px">${esc(sharedBy(p))}</p>` : ''}${p.surnom || p.prenoms !== firstName(p.prenoms) || p.nomNaissance ? `<p class="note" style="margin:-2px 0 6px">${[p.surnom && `« ${esc(p.surnom)} »`, p.prenoms !== firstName(p.prenoms) && `${esc(p.prenoms)} ${esc(p.nomFamille.toUpperCase())}`, p.nomNaissance && esc(birthNameText(p))].filter(Boolean).join(' · ')}</p>` : ''}<div class="chips">${p.cercles.map(chip).join('') || '<span class="note">Aucun cercle</span>'}</div></div></div>
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
@@ -257,6 +259,7 @@ function filters() {
   $('#filters').innerHTML = `<div class="btns" style="margin:0 0 14px"><button class="sm" data-act="freset">Réinitialiser les filtres</button></div>
   <div class="box"><h3>Cercles</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button></div>${(T => T.order.map(c => `<label class="ck" style="margin-left:${T.depth(c.id) * 18}px"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join(''))(CT())}
     <label class="ck"><input type="checkbox" data-f="cer" value="_" ${F.cer.has('_') ? 'checked' : ''}><i class="dot" style="background:#8a90a0"></i>Sans cercle</label></div>
+  <div class="box"><h3>Visibilité</h3>${visFilter()}<p class="note" style="margin:6px 0 0">Niveaux affichés : cliquez un œil pour montrer ou cacher ces personnes.</p></div>
   <div class="box"><h3>Affichage</h3>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="p" ${F.mode === 'p' ? 'checked' : ''}>Personnes reliées entre elles</label>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="b" ${F.mode === 'b' ? 'checked' : ''}>Personnes et évènements</label>
@@ -286,7 +289,7 @@ const GENRE = { h: 'Homme', f: 'Femme' };
 const SELP = new Set();
 const BULK = [
   ['cer+', 'Ajouter au cercle'], ['cer-', 'Retirer du cercle'], ['ev+', 'Ajouter à l\'évènement'], ['ev-', 'Retirer de l\'évènement'],
-  ['cernew', 'Créer un cercle avec elles'], ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['del', 'Supprimer'],
+  ['cernew', 'Créer un cercle avec elles'], ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['vis', 'Définir la visibilité'], ['del', 'Supprimer'],
 ];
 let bulkAct = 'cer+', bulkMsg = '';
 function renderBulk() {
@@ -295,7 +298,7 @@ function renderBulk() {
   el.hidden = !n && !bulkMsg;
   if (!n) { el.innerHTML = bulkMsg ? `<span class="ok">${esc(bulkMsg)}</span>` : ''; bulkMsg = ''; return; }
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
-  const targets = bulkAct === 'cer+' || bulkAct === 'cer-' ? (T => T.order.map(c => [c.id, indent(T, c) + c.nom]))(CT()) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : [];
+  const targets = bulkAct === 'cer+' || bulkAct === 'cer-' ? (T => T.order.map(c => [c.id, indent(T, c) + c.nom]))(CT()) : bulkAct.startsWith('ev') && bulkAct !== 'evnew' ? evs.map(e => [e.id, `${fdate(e.date)} · ${e.titre}`]) : bulkAct === 'genre' ? [['h', 'Homme'], ['f', 'Femme'], ['', 'Non précisé']] : bulkAct === 'vis' ? VIS.map(v => [v.id, v.nom]) : [];
   el.innerHTML = `<b>${plural(n, 'personne sélectionnée', 'personnes sélectionnées')}</b>
     <select id="bact" aria-label="Action">${BULK.map(([v, l]) => `<option value="${v}" ${v === bulkAct ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${targets.length ? `<select id="btarget" aria-label="Cible">${targets.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>` : bulkAct === 'cer+' || bulkAct === 'cer-' || (bulkAct.startsWith('ev') && bulkAct !== 'evnew') ? '<span class="note">rien à choisir</span>' : ''}
@@ -322,6 +325,7 @@ function applyBulk() {
   if (bulkAct === 'ev+' && E) { for (const id of ids) if (!E.participants.includes(id)) { E.participants.push(id); k++; } bulkMsg = `${plural(k, 'participant ajouté', 'participants ajoutés')} à « ${E.titre} ».`; }
   if (bulkAct === 'ev-' && E) { const s = new Set(ids); k = E.participants.filter(x => s.has(x)).length; E.participants = E.participants.filter(x => !s.has(x)); bulkMsg = `${plural(k, 'participant retiré', 'participants retirés')} de « ${E.titre} ».`; }
   if (bulkAct === 'genre') { for (const id of ids) { P.get(id).genre = t; k++; } bulkMsg = `Genre défini pour ${plural(k, 'personne', 'personnes')}.`; }
+  if (bulkAct === 'vis') { for (const id of ids) { P.get(id).visibilite = t; k++; } bulkMsg = `Visibilité « ${VIS.find(v => v.id === t)?.nom} » pour ${plural(k, 'personne', 'personnes')}.`; }
   commit();
 }
 
@@ -353,6 +357,7 @@ function renderPeople() {
     { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
     { label: 'Prénoms', get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
     { label: 'Genre', choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
+    { label: 'Visibilité', choices: true, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite) },
     { label: 'Surnom', hide: true, get: p => p.surnom, cls: 'nw', html: p => (p.surnom ? `« ${esc(p.surnom)} »` : '') },
     { label: 'Cercles', get: p => cerNames(p).join(', '), html: p => `<div class="chips">${p.cercles.filter(c => C.has(c)).map(c => `<span class="chip"><i class="dot" style="background:${col(C.get(c).couleur)}"></i>${esc(C.get(c).nom)}</span>`).join('')}</div>` },
     { label: 'Naissance', get: p => { const b = normBirth(p.naissance); return b.startsWith('--') ? '9999' + b.slice(1) : b; }, cls: 'd', text: p => `${birthField(p.naissance)} ${birthText(p.naissance)}`, html: p => `<span class="note">${esc(birthField(p.naissance))}</span>` },
@@ -545,7 +550,7 @@ function doRestore(cle) {
 /* Historique */
 const HCOLL = { personnes: 'de la fiche', cercles: 'du cercle', evenements: 'de l\'évènement', liens: 'du lien' };
 const HACT = { ajout: 'Ajout', modification: 'Modification', suppression: 'Suppression', annulation: 'Annulation', restauration: 'Restauration' };
-const HFIELD = { nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
+const HFIELD = { visibilite: 'visibilité', nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
 async function openHist(page = 0) {
   let r; try { await flush(); r = await api(`hist&page=${page}`); } catch (e) { alertMsg(e.message); return; }
   const Pm = pById(), who = x => (x.par ? esc(x.par) : 'vous');
@@ -968,7 +973,7 @@ function formPerson(p) {
     <div class="photo-edit"><span id="pv"></span><div class="btns" style="margin:0"><label class="sm" style="display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:0 10px;cursor:pointer;font-size:14px;min-height:36px">Choisir une photo<input type="file" id="ph" accept="image/*" hidden></label><button type="button" class="sm ghost" id="prm">Retirer</button></div></div>
     <div class="two"><label class="f">Nom de famille<input name="nomFamille" value="${esc(p.nomFamille)}" autocomplete="off"></label><label class="f">Prénoms<input name="prenoms" value="${esc(p.prenoms)}" autocomplete="off" placeholder="ex. Claire, Marie, Louise"></label></div>
     <div class="two"><label class="f">Nom de naissance<input name="nomNaissance" value="${esc(p.nomNaissance)}" autocomplete="off" placeholder="si différent, ex. nom de jeune fille"></label><label class="f">Surnom<input name="surnom" value="${esc(p.surnom)}" autocomplete="off" placeholder="facultatif"></label></div>
-    <div class="two"><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label><span></span></div>
+    <div class="two"><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label><div class="f"><span>Visibilité dans les graphes</span>${visPicker(p.visibilite)}</div></div>
     <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm" id="dadd">+ Ajouter une date</button>${psortToggle()}</span></div></div>
@@ -992,7 +997,7 @@ function formPerson(p) {
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
     const before = p.dates || [];
-    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value });
+    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value, visibilite: fm.querySelector('[name=visibilite]:checked')?.value || 'standard' });
     p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
@@ -1054,7 +1059,7 @@ function formEvent(e, date, preset) {
     <fieldset><legend>Participants (<span id="pc"></span>)</legend>
       <div class="pick-tools">
         <input id="ps" type="search" placeholder="Rechercher par prénom ou nom…" aria-label="Rechercher une personne" autocomplete="off">
-        <label>Trier par <select id="ptri"><option value="prenom">prénom</option><option value="famille" ${st.tri === 'famille' ? 'selected' : ''}>nom</option></select></label>
+        <label>Ordre <select id="ptri"><option value="prenom">Prénom NOM</option><option value="famille" ${st.tri === 'famille' ? 'selected' : ''}>NOM Prénom</option></select></label>
         <label>Cercle <select id="pcer"><option value="">tous</option>${circleOptions()}<option value="_">sans cercle</option></select></label>
         <label>Afficher <select id="pvue"><option value="tous">tout le monde</option><option value="oui">les participants</option><option value="non">les non-participants</option></select></label>
       </div>
@@ -1306,7 +1311,7 @@ document.addEventListener('click', e => {
     evgraph: () => { closeM(); Object.assign(F, { mode: 'b', ev: null, type: '', from: '', to: '' }); sel = 'ev:' + id; location.hash === '#graphe' ? (filters(), drawGraph()) : (location.hash = 'graphe', filters()); },
     cerall: () => { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); },
     cernone: () => { F.cer = new Set(); filters(); drawGraph(); },
-    freset: () => { Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
+    freset: () => { setVisShown(VIS_IDS); Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, rel: true, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
   })[a]?.();
 });
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
@@ -1410,7 +1415,7 @@ function acctBtn(p) {
   if (u) return `<span class="note" style="align-self:center">Compte : ${esc(u.email)}${u.invite ? ' (invitation en attente)' : ''}</span>`;
   return `<button class="sm" data-act="invite" data-id="${esc(p.id)}">Créer un compte</button>`;
 }
-async function loadUsers() { if (!isAdmin()) return; try { ADM.users = (await api('admin_users')).users; } catch { /* ignoré */ } }
+async function loadUsers() { if (!isAdmin()) return; try { const r = await api('admin_users'); ADM.users = r.users; ADM.now = r.now; } catch { /* ignoré */ } }
 const inviteLink = t => `${location.origin}${location.pathname}#invitation=${t}`;
 function showLink(email, token, nouveau) {
   const link = inviteLink(token);
@@ -1423,15 +1428,15 @@ function showLink(email, token, nouveau) {
   fm.querySelector('#icopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); fm.querySelector('#imsg').textContent = 'Lien copié.'; } catch { fm.querySelector('#ilink').select(); fm.querySelector('#imsg').textContent = 'Copie bloquée : le lien est sélectionné, utilisez Ctrl+C.'; } });
 }
 async function openInvite(pid) {
-  const p = D.personnes.find(x => x.id === pid); if (!p) return;
+  const p = pid ? D.personnes.find(x => x.id === pid) : { id: null, nom: '', email: '', cercles: [] }; if (!p) return;
   await flush();
   const mine = D.cercles.filter(c => !c._o);
-  modal(`<h3>Créer un compte pour ${esc(p.nom)}</h3>
+  modal(`<h3>${p.id ? `Créer un compte pour ${esc(p.nom)}` : 'Créer un compte'}</h3>
     <label class="f">E-mail (identifiant de connexion)<input name="email" type="email" value="${esc(p.email)}" required></label>
     <fieldset><legend>Partager avec ce compte</legend>
       ${mine.map(c => `<div class="two" style="align-items:center"><label class="ck"><input type="checkbox" name="ic" value="${esc(c.id)}" ${p.cercles.includes(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label><select name="id-${esc(c.id)}" aria-label="Droit sur ${esc(c.nom)}"><option value="lire">lecture</option><option value="modifier">modification</option></select></div>`).join('') || '<p class="note">Vous n\'avez pas encore de cercle.</p>'}
     </fieldset>
-    <p class="note">Le compte est relié à cette fiche. Vous obtiendrez un lien d'invitation à lui envoyer.</p>
+    <p class="note">${p.id ? 'Le compte est relié à cette fiche. ' : ''}Vous obtiendrez un lien d'invitation à lui envoyer.</p>
     <p class="msg" id="err"></p>`,
   async f => {
     const email = f.email.value.trim();
@@ -1444,32 +1449,57 @@ async function openInvite(pid) {
     } catch (e) { fm.querySelector('#err').textContent = e.message; return false; }
   }, 'Créer le compte');
 }
+// État d'un compte : actif, invitation en attente, invitation expirée.
+const userState = u => {
+  const expired = u.invite && u.expires && u.expires < (ADM.now || '');
+  if (u.active) return u.invite ? { k: 'ok', t: expired ? 'actif' : 'actif · lien de nouveau mot de passe envoyé' } : { k: 'ok', t: 'actif' };
+  return expired ? { k: 'exp', t: 'invitation expirée' } : { k: 'wait', t: `invitation en attente${u.expires ? ` (jusqu'au ${new Date(u.expires.replace(' ', 'T')).toLocaleDateString('fr-FR')})` : ''}` };
+};
 async function openUsers() {
   await loadUsers();
   const P = new Map(D.personnes.map(p => [p.id, p]));
-  const fdt = s => (s ? new Date(s.replace(' ', 'T')).toLocaleDateString('fr-FR') : '');
+  const C = new Map(D.cercles.filter(c => !c._o).map(c => [c.id, c]));
+  const st = ADM.users.map(userState);
+  const n = k => st.filter(x => x.k === k).length;
+  const linked = new Set(ADM.users.map(u => u.personne_id).filter(Boolean));
+  const free = D.personnes.filter(p => !p._o && !linked.has(p.id));
+  const shares = u => SH.donnes.filter(d => d.user === u.id && C.has(d.cercle));
   modal(`<h3>Utilisateurs</h3>
-    <p class="note">Pour créer un compte, ouvrez la fiche d'une personne et cliquez sur « Créer un compte ».</p>
+    <div class="ukpi"><span><b>${n('ok')}</b> actif${n('ok') > 1 ? 's' : ''}</span><span class="u-wait"><b>${n('wait')}</b> invitation${n('wait') > 1 ? 's' : ''} en attente</span>${n('exp') ? `<span class="u-exp"><b>${n('exp')}</b> invitation${n('exp') > 1 ? 's' : ''} expirée${n('exp') > 1 ? 's' : ''}</span>` : ''}<span><b>${ADM.users.filter(u => u.role === 'admin').length}</b> administrateur${ADM.users.filter(u => u.role === 'admin').length > 1 ? 's' : ''}</span></div>
+    <div class="unew"><label class="f inline">Nouveau compte pour <select id="unew" class="psel"><option value="">— quelqu'un sans fiche —</option>${personOptions(free, '')}</select></label>${psortToggle()}<button type="button" class="pri sm" data-uact="new">Créer le compte…</button></div>
     <div id="admt"></div><p class="msg" id="err"></p>`, null, '', true);
   dataTable(fm.querySelector('#admt'), [
-    { label: 'E-mail', get: u => u.email },
-    { label: 'Fiche', get: u => P.get(u.personne_id)?.nom || '' },
-    { label: 'Rôle', get: u => (u.role === 'admin' ? 'administrateur' : 'utilisateur') },
-    { label: 'État', get: u => (u.invite ? `invitation jusqu'au ${fdt(u.expires)}` : 'actif') },
-  ], ADM.users, { key: 'admin', empty: 'Aucun utilisateur.', actions: u => u.id === S.user.id ? '<span class="note">vous</span>' : `<button type="button" class="sm" data-adm="lien" data-uid="${u.id}">${u.invite ? 'Nouveau lien' : 'Réinitialiser le mot de passe'}</button> <button type="button" class="sm" data-adm="role" data-uid="${u.id}">${u.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button> <button type="button" class="sm ghost danger" data-adm="supprimer" data-uid="${u.id}">Supprimer</button>` });
+    { label: 'Utilisateur', get: u => u.email, html: u => `<b>${esc(u.email)}</b>${u.id === S.user.id ? ' <span class="moi">vous</span>' : ''}${P.get(u.personne_id) ? `<br><button type="button" class="link note" data-uact="fiche" data-uid="${u.id}">Fiche : ${esc(P.get(u.personne_id).nom)}</button>` : ''}<br><span class="note">${u.last ? `actif le ${esc(fdt(u.last))}` : 'aucune modification pour l\'instant'}</span>` },
+    { label: 'Statut', choices: true, get: u => `${u.role === 'admin' ? 'administrateur' : 'utilisateur'} · ${userState(u).t.split(' (')[0]}`, html: u => { const x = userState(u); return `<div class="chips"><span class="ubadge ${u.role === 'admin' ? 'u-admin' : ''}">${u.role === 'admin' ? 'administrateur' : 'utilisateur'}</span><span class="ubadge u-${x.k}">${esc(x.t)}</span></div>`; } },
+    { label: 'Cercles partagés', get: u => shares(u).map(d => C.get(d.cercle).nom).join(', '), html: u => u.id === S.user.id ? '' : `<div class="chips">${shares(u).map(d => `<span class="chip" title="${d.droit === 'modifier' ? 'modification' : 'lecture seule'}"><i class="dot" style="background:${col(C.get(d.cercle).couleur)}"></i>${esc(C.get(d.cercle).nom)}${d.droit === 'modifier' ? ' ✎' : ''}</span>`).join('') || '<span class="note">aucun</span>'}</div>` },
+  ], ADM.users, { key: 'admin2', empty: 'Aucun utilisateur.', actions: u => u.id === S.user.id ? '' : `<span class="uacts"><button type="button" class="sm" data-uact="partages" data-uid="${u.id}">Partages</button><button type="button" class="sm" data-adm="lien" data-uid="${u.id}" title="${u.active ? 'Envoyer un lien pour choisir un nouveau mot de passe' : 'Créer un nouveau lien d\'invitation'}">${u.active ? 'Mot de passe' : 'Nouveau lien'}</button><button type="button" class="sm" data-adm="role" data-uid="${u.id}">${u.role === 'admin' ? 'Retirer admin' : 'Rendre admin'}</button><button type="button" class="sm ghost danger" data-adm="supprimer" data-uid="${u.id}" title="Supprimer le compte ${esc(u.email)}" aria-label="Supprimer le compte ${esc(u.email)}">✕</button></span>` });
 }
-document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-adm]'); if (!b) return;
-  const u = ADM.users.find(x => x.id === +b.dataset.uid); if (!u) return;
-  const err = () => fm.querySelector('#err');
-  try {
-    if (b.dataset.adm === 'lien') { const r = await api('admin_user', { id: u.id, action: 'lien' }); await loadUsers(); showLink(u.email, r.token, false); }
-    else if (b.dataset.adm === 'role') { await api('admin_user', { id: u.id, action: 'role', role: u.role === 'admin' ? 'user' : 'admin' }); openUsers(); }
-    else if (b.dataset.adm === 'supprimer') {
-      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer la suppression'; err().textContent = `Le compte ${u.email}, ses données et ses partages seront supprimés définitivement.`; return; }
-      await api('admin_user', { id: u.id, action: 'supprimer' }); SH.donnes = SH.donnes.filter(d => d.user !== u.id); openUsers(); renderCircles();
-    }
-  } catch (x) { err() && (err().textContent = x.message); }
+/** Cercles partagés avec un utilisateur : un droit par cercle (aucun, lecture, modification). */
+function openUserShares(u) {
+  const T = CT(), mine = T.order.filter(c => !c._o), cur = new Map(SH.donnes.filter(d => d.user === u.id).map(d => [d.cercle, d.droit]));
+  modal(`<h3>Partages avec ${esc(u.email)}</h3>
+    <p class="note">Un cercle partagé l'est avec ses sous-cercles. L'utilisateur ne voit que les personnes, évènements et liens de ces cercles.</p>
+    ${mine.length ? `<table class="ushare"><tbody>${mine.map(c => `<tr><td style="padding-left:${T.depth(c.id) * 18}px"><i class="dot" style="background:${col(c.couleur)}"></i> ${esc(c.nom)}</td><td><select name="us-${esc(c.id)}" aria-label="Droit sur ${esc(c.nom)}"><option value="">aucun accès</option><option value="lire" ${cur.get(c.id) === 'lire' ? 'selected' : ''}>lecture</option><option value="modifier" ${cur.get(c.id) === 'modifier' ? 'selected' : ''}>modification</option></select></td></tr>`).join('')}</tbody></table>` : '<p>Vous n\'avez pas encore de cercle.</p>'}
+    <p class="msg" id="err"></p>`,
+  async () => {
+    try {
+      for (const c of mine) {
+        const v = fm.querySelector(`[name="us-${CSS.escape(c.id)}"]`).value || null, was = cur.get(c.id) || null;
+        if (v === was) continue;
+        await api('share', { cercle: c.id, user: u.id, droit: v });
+        SH.donnes = SH.donnes.filter(d => !(d.cercle === c.id && d.user === u.id));
+        if (v) SH.donnes.push({ cercle: c.id, user: u.id, email: u.email, droit: v });
+      }
+    } catch (e) { fm.querySelector('#err').textContent = e.message; return false; }
+    renderCircles(); setTimeout(openUsers);
+  }, 'Enregistrer');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-uact]'); if (!b || !isAdmin()) return;
+  const u = ADM.users.find(x => x.id === +b.dataset.uid);
+  if (b.dataset.uact === 'new') { const pid = fm.querySelector('#unew').value; openInvite(pid || null); }
+  else if (b.dataset.uact === 'partages' && u) openUserShares(u);
+  else if (b.dataset.uact === 'fiche' && u) { closeM(); formPerson(D.personnes.find(p => p.id === u.personne_id)); }
 });
 if (isAdmin()) {
   document.addEventListener('click', e => { const b = e.target.closest('[data-act=invite]'); if (b) openInvite(b.dataset.id); else if (e.target.closest('[data-act=users]')) openUsers(); });
@@ -1589,8 +1619,15 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
 const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
 const VIEWS = ['graphe', 'relations', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
-function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
+function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'graphe'; for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
+// Niveaux de visibilité affichés dans les graphes (communs au graphe et aux relations).
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-vis]'); if (!b) return;
+  toggleVis(b.dataset.vis);
+  for (const x of document.querySelectorAll('.visf')) x.outerHTML = visFilter();
+  if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render();
+});
 // Tri des listes de personnes (prénom / nom), pour toutes les listes ouvertes et les suivantes.
 document.addEventListener('click', e => {
   if (!e.target.closest('[data-ptri]')) return;
@@ -1617,4 +1654,7 @@ document.addEventListener('click', e => {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && FS) { FS.classList.remove('fs-on'); FS = null; fsRedraw(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !document.fullscreenElement && ov.hidden) fsExit(); });
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
+initFold();
+{ let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'relations') REL.render(); }, 120); }); }
+$('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

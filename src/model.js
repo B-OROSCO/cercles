@@ -1,4 +1,5 @@
 // Modèle de données, données d'exemple et migration des anciens exports.
+import { normVis } from './visibility.js';
 import { normReseaux } from './social.js';
 import { normAddress } from './geo.js';
 
@@ -191,6 +192,7 @@ export function normPerson(p) {
     genre: normGenre(p.genre),
     dates: normDates(p.dates),
     reseaux: normReseaux(p.reseaux),
+    visibilite: normVis(p.visibilite),
   };
 }
 

@@ -1,0 +1,37 @@
+// Menus et panneaux réductibles. L'état est gardé dans le navigateur.
+//  - [data-fold="clé"] : bouton qui replie / déplie l'élément #clé (classe « folded »), ex. le bandeau ou une colonne.
+//  - .foldable : dans ces conteneurs, cliquer le titre (h3) d'un .box le replie ; l'état survit aux rafraîchissements.
+const KEY = 'cercles-replis';
+let st; try { st = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch { st = new Set(); }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...st])); } catch { /* ignoré */ } };
+export const isFolded = k => st.has(k);
+function setFold(k, on) { on ? st.add(k) : st.delete(k); save(); }
+
+function applyPanel(el) {
+  const on = st.has(el.id);
+  el.classList.toggle('folded', on);
+  for (const b of document.querySelectorAll(`[data-fold="${el.id}"]`)) { b.setAttribute('aria-expanded', String(!on)); if (b.dataset.on && b.dataset.off) b.textContent = on ? b.dataset.off : b.dataset.on; if (b.dataset.tOn) b.title = on ? b.dataset.tOff : b.dataset.tOn; }
+}
+const boxKey = (root, h) => `${root.id}:${h.textContent.trim()}`;
+function applyBoxes(root) {
+  for (const h of root.querySelectorAll('.box > h3:first-child')) {
+    const k = boxKey(root, h), box = h.parentElement;
+    if (!h.hasAttribute('tabindex')) { h.tabIndex = 0; h.setAttribute('role', 'button'); h.classList.add('fh'); }
+    const shut = st.has(k);
+    box.classList.toggle('shut', shut); h.setAttribute('aria-expanded', String(!shut));
+  }
+}
+export function initFold() {
+  for (const b of document.querySelectorAll('[data-fold]')) { const el = document.getElementById(b.dataset.fold); if (el) applyPanel(el); }
+  for (const root of document.querySelectorAll('.foldable')) {
+    applyBoxes(root);
+    new MutationObserver(() => applyBoxes(root)).observe(root, { childList: true, subtree: true });
+  }
+  const toggleBox = h => { const root = h.closest('.foldable'); const k = boxKey(root, h); setFold(k, !st.has(k)); applyBoxes(root); };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-fold]');
+    if (b) { const el = document.getElementById(b.dataset.fold); if (!el) return; setFold(el.id, !st.has(el.id)); applyPanel(el); dispatchEvent(new Event('resize')); return; }
+    const h = e.target.closest('.foldable .box > h3.fh'); if (h) toggleBox(h);
+  });
+  document.addEventListener('keydown', e => { const h = e.target.closest?.('.foldable .box > h3.fh'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleBox(h); } });
+}

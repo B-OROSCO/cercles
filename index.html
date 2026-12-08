@@ -9,46 +9,47 @@
 </head>
 <body>
 
-<header class="band top">
-  <div class="row">
-    <div>
-      <h1>Cercles de relations</h1>
-      <p>Famille, amis, collègues : chaque évènement partagé tisse un lien. Le graphe montre qui se connaît, et par où passent les ponts entre vos cercles.</p>
-    </div>
+<header class="band top" id="top">
+  <div class="tbar">
+    <a class="brand" href="#graphe" title="Famille, amis, collègues : chaque évènement partagé tisse un lien. Le graphe montre qui se connaît, et par où passent les ponts entre vos cercles."><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="12" r="7" fill="#e0533c"/><circle cx="22" cy="12" r="6" fill="#1c9a85"/><circle cx="16" cy="23" r="6" fill="#3a6bd4"/></svg><h1>Cercles de relations</h1></a>
     <div class="stats" id="stats"></div>
-  </div>
-  <nav id="nav">
-    <a href="#graphe">Graphe</a><a href="#relations">Relations</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
     <span id="acct" hidden></span>
-  </nav>
+  </div>
+  <div class="nrow">
+    <button type="button" class="nmenu" id="nmenu" aria-expanded="false" aria-controls="nav">☰ <span id="ncur">Graphe</span></button>
+    <nav id="nav">
+      <a href="#graphe">Graphe</a><a href="#relations">Relations</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
+    </nav>
+    <button type="button" class="hfold" data-fold="top" data-on="⌃" data-off="⌄" data-t-on="Réduire le bandeau" data-t-off="Agrandir le bandeau" title="Réduire le bandeau" aria-label="Réduire ou agrandir le bandeau">⌃</button>
+  </div>
 </header>
 <div id="banner"></div>
 
 <section class="view" id="v-graphe">
-  <div class="gwrap fsbox">
+  <div class="gwrap fsbox" id="gwrap">
     <div class="figbox">
       <p class="sample" id="sample" hidden>Données d'exemple — remplacez-les depuis l'onglet Données.</p>
       <div class="figbar">
         <input id="find" list="names" placeholder="Trouver une personne…" aria-label="Trouver une personne">
         <datalist id="names"></datalist>
-        <div style="display:flex;gap:8px"><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="sm" data-fold="filters" data-on="◧ Masquer les filtres" data-off="◧ Filtres">◧ Masquer les filtres</button><button type="button" class="sm" data-fold="panel" data-on="Masquer le panneau ◨" data-off="Panneau ◨">Masquer le panneau ◨</button><button class="sm" id="fit">Recentrer</button><button class="sm" id="reheat">Réorganiser</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
       </div>
       <div class="fig" id="fig"><svg id="g" role="img" aria-label="Graphe des connexions"></svg></div>
       <p class="note" style="margin-top:8px">Épaisseur d'un trait = nombre d'évènements partagés. Pointillés = lien direct (parenté, couple…). Cliquez une personne pour voir sa fiche ; glissez pour déplacer, molette pour zoomer.</p>
     </div>
-    <aside class="panel" id="panel"></aside>
-    <aside class="filters" id="filters"></aside>
+    <aside class="panel foldable" id="panel"></aside>
+    <aside class="filters foldable" id="filters"></aside>
   </div>
 </section>
 
 <section class="view" id="v-relations" hidden>
-  <div class="rwrap fsbox">
+  <div class="rwrap fsbox" id="rwrap">
     <div class="rmain">
-      <div class="rtop"><div class="rtools" id="rtools"></div><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div>
+      <div class="rtop"><div class="rtools" id="rtools"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-self:start"><button type="button" class="sm" data-fold="rlegend" data-on="Masquer les options" data-off="Options">Masquer les options</button><button type="button" class="sm" data-fold="rpanel" data-on="Masquer le panneau ◨" data-off="Panneau ◨">Masquer le panneau ◨</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div></div>
       <div id="rlegend" class="rlegend"></div>
       <div class="fig" id="rfig"><svg id="rg" role="img" aria-label="Graphe des relations"></svg></div>
     </div>
-    <aside id="rpanel"></aside>
+    <aside id="rpanel" class="foldable"></aside>
   </div>
 </section>
 

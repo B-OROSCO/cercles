@@ -55,4 +55,12 @@ describe('arbre familial', () => {
     expect(ids).not.toContain('an');
     expect(ids).toContain('pi');
   });
+  it('combine ascendants, descendants et collatéraux à la demande', () => {
+    const ids = o => familyLayout(D, 'cl', 3, 3, { mode: 'choix', allies: false, ...o }).nodes.map(n => n.id).sort();
+    expect(ids({ asc: true })).toEqual(['cl', 'he', 'ja', 'ma', 'pi'].sort());
+    expect(ids({ asc: true, lat: true })).toEqual(['cl', 'he', 'ja', 'ma', 'pi', 'th', 'pa', 'le'].sort());
+    expect(ids({ desc: true, lat: true })).toEqual(['cl', 'em', 'th'].sort());
+    expect(ids({ asc: true, desc: true })).toEqual(['cl', 'em', 'he', 'ja', 'ma', 'pi'].sort());
+    expect(familyLayout(D, 'cl', 3, 3, { mode: 'choix', asc: true, lat: true }).nodes.map(n => n.id)).toContain('an'); // conjoint d'un oncle
+  });
 });

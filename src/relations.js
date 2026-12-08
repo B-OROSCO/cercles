@@ -1,5 +1,6 @@
 // Onglet « Relations » : réseau des liens directs et arbre familial.
 import { personOptions, psortToggle } from './psort.js';
+import { visFilter, visVisible, visBadge } from './visibility.js';
 import * as d3 from 'd3';
 import { LINK_TYPES, LT, LINK_CATS, byLinkCat, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
@@ -14,7 +15,7 @@ const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arriere
 export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
-  const R = { mode: 'famille', morts: false, allies: true, vue: 'reseau', types: new Set(LINK_TYPES.map(t => t.id)), deduit: false, tous: false, sel: null, root: null, up: 3, down: 3 };
+  const R = { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'reseau', types: new Set(LINK_TYPES.map(t => t.id)), deduit: false, tous: false, sel: null, root: null, up: 3, down: 3 };
   let svg, root, zoom, sim; const pos = new Map();
 
   function setup() {
@@ -38,15 +39,15 @@ export function initRelations(ctx) {
     const gopt = (v, cur) => [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n}</option>`).join('');
     $('#rtools').innerHTML = `<div class="seg" role="group" aria-label="Vue"><button data-rvue="reseau" aria-pressed="${R.vue === 'reseau'}">Réseau des liens</button><button data-rvue="arbre" aria-pressed="${R.vue === 'arbre'}">Arbre familial</button></div>
       ${R.vue === 'arbre' ? `<label class="rt">Personne <select id="rroot" class="psel">${personOptions(fam, R.root)}</select></label>${psortToggle()}
-        <label class="rt">Arbre <select id="rmode"><option value="famille" ${R.mode === 'famille' ? 'selected' : ''}>toute la famille</option><option value="asc" ${R.mode === 'asc' ? 'selected' : ''}>ascendance</option><option value="desc" ${R.mode === 'desc' ? 'selected' : ''}>descendance</option><option value="lignee" ${R.mode === 'lignee' ? 'selected' : ''}>ascendants et descendants</option></select></label>
-        ${R.mode !== 'desc' ? `<label class="rt">Générations au-dessus <select id="rup">${gopt(0, R.up)}</select></label>` : ''}${R.mode !== 'asc' ? `<label class="rt">en dessous <select id="rdown">${gopt(0, R.down)}</select></label>` : ''}`
+        <span class="rt tri" role="group" aria-label="Branches de l'arbre"><label class="ck"><input type="checkbox" id="r-asc" ${R.asc ? 'checked' : ''}>Ascendants</label><label class="ck"><input type="checkbox" id="r-desc" ${R.desc ? 'checked' : ''}>Descendants</label><label class="ck" title="Frères et sœurs, oncles et tantes, cousins, neveux…"><input type="checkbox" id="r-lat" ${R.lat ? 'checked' : ''}>Collatéraux</label></span>
+        ${R.asc || R.lat ? `<label class="rt">Générations au-dessus <select id="rup">${gopt(0, R.up)}</select></label>` : ''}${R.desc || R.lat ? `<label class="rt">en dessous <select id="rdown">${gopt(0, R.down)}</select></label>` : ''}`
       : `<label class="ck rt"><input type="checkbox" id="rded" ${R.deduit ? 'checked' : ''}>Ajouter la parenté déduite</label><label class="ck rt"><input type="checkbox" id="rall" ${R.tous ? 'checked' : ''}>Montrer aussi les personnes sans lien</label>`}
       <button class="sm" id="rfit">Recentrer</button><button type="button" class="sm" data-act="path">Chemin entre deux personnes</button>${R.vue === 'arbre' ? '<button type="button" class="sm" data-act="tprint">Imprimer l\'arbre / PDF</button>' : ''}`;
     setTimeout(() => document.querySelectorAll('#rlegend [data-mixed]').forEach(x => { x.indeterminate = true; }));
-    $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="rcats">${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => R.types.has(t.id)).length; return `<div class="rcat"><label class="ck rcat-h"><input type="checkbox" data-rcat="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label><div class="chips">${ts.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}</div></div>`; }).join('')}<div class="rcat-all"><button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button></div></div>`
+    $('#rlegend').innerHTML = R.vue === 'reseau' ? `<div class="rcats">${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => R.types.has(t.id)).length; return `<div class="rcat"><label class="ck rcat-h"><input type="checkbox" data-rcat="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label><div class="chips">${ts.map(t => `<label class="chip rleg"><input type="checkbox" data-rt="${t.id}" ${R.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}</div></div>`; }).join('')}<div class="rcat-all"><button class="sm" data-rtall="1">Tous</button><button class="sm" data-rtall="0">Aucun</button></div><div class="rcat"><b class="rcat-h">Visibilité</b>${visFilter()}</div></div>`
       : (() => {
         const masques = (D.masques || []).map(id => P().get(id)).filter(Boolean);
-        return `<div class="rmask"><label class="ck rt"><input type="checkbox" id="rmorts" ${R.morts ? 'checked' : ''}>Masquer les personnes décédées</label>
+        return `<div class="rmask">${visFilter()}<label class="ck rt"><input type="checkbox" id="rmorts" ${R.morts ? 'checked' : ''}>Masquer les personnes décédées</label>
           <label class="ck rt"><input type="checkbox" id="rallies" ${R.allies ? '' : 'checked'}>Masquer les conjoints par alliance</label>
           ${masques.length ? `<span class="rt note">Masqués :</span>${masques.map(p => `<button type="button" class="chip" data-runhide="${esc(p.id)}" title="Réafficher ${esc(p.nom)}">${esc(p.nom)} ✕</button>`).join('')}<button type="button" class="sm ghost" data-runhide="*">Tout réafficher</button>` : ''}</div>
           <p class="note">Cliquez une personne pour centrer l'arbre sur elle, ou sur ⊘ pour la masquer. Masquer une personne cache aussi la branche qu'on ne rejoint qu'en passant par elle.</p>`;
@@ -56,7 +57,7 @@ export function initRelations(ctx) {
   /* ---------- réseau ---------- */
   let V = null;
   function drawNetwork(W, H) {
-    const D = ctx.getD(), Pm = P();
+    const D = ctx.getD(), Pm = new Map([...P()].filter(([, p]) => visVisible(p)));
     const links = D.liens.filter(l => R.types.has(l.type) && Pm.has(l.a) && Pm.has(l.b) && l.a !== l.b).map(l => ({ source: l.a, target: l.b, t: l.type, ref: l }));
     if (R.deduit) {
       const K = buildFamily(D), direct = new Set(D.liens.map(l => [l.a, l.b].sort().join('|')));
@@ -67,7 +68,7 @@ export function initRelations(ctx) {
       }
     }
     const used = new Set(links.flatMap(l => [l.source, l.target]));
-    const nodes = D.personnes.filter(p => R.tous || used.has(p.id)).map(p => ({ id: p.id, ref: p, r: p.photo ? 16 : 12 }));
+    const nodes = D.personnes.filter(p => Pm.has(p.id) && (R.tous || used.has(p.id))).map(p => ({ id: p.id, ref: p, r: p.photo ? 16 : 12 }));
     for (const n of nodes) { const o = pos.get(n.id); if (o) { n.x = o.x; n.y = o.y; } }
     V = { nodes, links };
     if (!nodes.length) { emptyMsg(D.liens.length ? 'Aucun lien de ces types. Cochez d\'autres types de relation.' : 'Aucun lien direct pour l\'instant. Ajoutez-en depuis l\'onglet Personnes ou la fiche d\'une personne.'); return; }
@@ -107,8 +108,9 @@ export function initRelations(ctx) {
     if (!R.root) { emptyMsg('Aucun lien familial pour l\'instant. Ajoutez des liens parent / enfant, conjoints ou frère / sœur.'); return; }
     const hidden = new Set(D.masques || []);
     if (R.morts) for (const p of D.personnes) if (p.deces) hidden.add(p.id);
+    for (const p of D.personnes) if (!visVisible(p)) hidden.add(p.id);
     hidden.delete(R.root);
-    const T = familyLayout(D, R.root, R.up, R.down, { mode: R.mode, hidden, allies: R.allies }), K = buildFamily(D);
+    const T = familyLayout(D, R.root, R.up, R.down, { mode: 'choix', asc: R.asc, desc: R.desc, lat: R.lat, hidden, allies: R.allies }), K = buildFamily(D);
     const at = new Map(T.nodes.map(n => [n.id, { ...n, X: n.x * (CW + GX), Y: n.gen * (CH + GY) }]));
     const g = root.append('g').attr('class', 'tree');
     // Filiations : un trait coudé depuis le couple (ou le parent) jusqu'à l'enfant.
@@ -162,7 +164,7 @@ export function initRelations(ctx) {
     const direct = D.liens.filter(l => l.a === id || l.b === id).map(l => ({ l, o: Pm.get(l.a === id ? l.b : l.a) })).filter(x => x.o);
     const rej = ctx.rejets(), fam = relatives(buildFamily(D), id).filter(r => !direct.some(x => x.o.id === r.id) && !rej.has([id, r.id].sort().join('|')));
     const role = (l) => { const t = LT.get(l.type); return t.sym || l.a === id ? t.ab : t.ba; };
-    $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)}</h2></div></div>
+    $('#rpanel').innerHTML = `<div class="box"><div class="who">${ctx.avatar(p, 56)}<div><h2>${esc(p.nom)} ${visBadge(p.visibilite, false)}</h2></div></div>
       <div class="btns"><button class="sm" data-rshow="${esc(id)}">Voir la fiche</button><button class="sm" data-act="nl" data-id="${esc(id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(id)}">Imprimer / PDF</button><button class="sm ghost danger" data-act="dp" data-id="${esc(id)}">Supprimer</button>${R.vue === 'reseau' && familyDegree(familyEdges(D), id) ? `<button class="sm" data-rtree="${esc(id)}">Voir son arbre</button>` : ''}</div>${p.deces || p.naissance ? `<p class="note" style="margin-top:8px">${esc(lifeYears(p))}${p.deces ? ' · décédé·e' : ''}</p>` : ''}</div>
       ${byLinkCat(direct, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li><button class="link" data-rsel="${esc(x.o.id)}">${esc(x.o.nom)}</button><small><i class="dot" style="background:${LINK_COLORS[x.l.type]}"></i> ${esc(first(p.nom))} est ${esc(role(x.l))} ${esc(first(x.o.nom))}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small><span class="ltools"><button type="button" class="sm ghost" data-act="el" data-id="${esc(x.l.id)}">Modifier</button><button type="button" class="sm ghost danger" data-act="dl" data-id="${esc(x.l.id)}">Supprimer</button></span></li>`).join('')}</ul></div>`).join('')}
       ${fam.length ? `<div class="box"><h3>Parenté déduite</h3><ul class="list">${fam.map(r => `<li><button class="link" data-rsel="${esc(r.id)}">${esc(Pm.get(r.id).nom)}</button><small>${esc(r.label)} · <i>déduit</i></small>${ctx.kinTools(id, r.id, r.label)}</li>`).join('')}</ul></div>` : ''}`;
@@ -207,7 +209,7 @@ export function initRelations(ctx) {
     else if (t.id === 'rall') { R.tous = t.checked; render(); }
     else if (t.id === 'rroot') { R.root = t.value; render(true); }
     else if (t.id === 'rup') { R.up = +t.value; render(true); }
-    else if (t.id === 'rmode') { R.mode = t.value; render(true); }
+    else if (t.id === 'r-asc' || t.id === 'r-desc' || t.id === 'r-lat') { R[t.id.slice(2)] = t.checked; render(true); }
     else if (t.id === 'rmorts') { R.morts = t.checked; render(true); }
     else if (t.id === 'rallies') { R.allies = !t.checked; render(true); }
     else if (t.id === 'rdown') { R.down = +t.value; render(true); }
