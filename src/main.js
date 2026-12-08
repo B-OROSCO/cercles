@@ -20,6 +20,7 @@ import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
 import { initPrefs } from './prefs.js';
 import { initSearch } from './search.js';
+import { toGedcom, parseGedcom } from './gedcom.js';
 import { VIS, visOf, visBadge, nextVis, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
@@ -57,7 +58,7 @@ const save = () => {
   }
 };
 
-const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, grp: true, iso: false, type: '' };
+const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, dist: false, grp: true, iso: false, type: '' };
 const pById = () => new Map(D.personnes.map(p => [p.id, p]));
 const cById = () => new Map(D.cercles.map(c => [c.id, c]));
 // Cercles imbriqués : ordre parents → enfants, avec retrait selon la profondeur.
@@ -147,8 +148,34 @@ function drawGraph() {
         .attr('y2', d => { if (!arrow(d)) return d.target.y; const dy = d.target.y - d.source.y, L = Math.hypot(d.target.x - d.source.x, dy) || 1; return d.target.y - dy / L * (d.target.r + 3); }); node.attr('transform', d => `translate(${d.x},${d.y})`); for (const n of V.nodes) pos.set(n.id, { x: n.x, y: n.y }); });
   hl(); panel();
 }
+/** Distance (en liens du graphe affiché) de chaque nœud à `from` : Map(id → nombre d'étapes). */
+function hops(from) {
+  const adj = new Map(); for (const l of V.links) for (const [x, y] of [[l.source.id, l.target.id], [l.target.id, l.source.id]]) { if (!adj.has(x)) adj.set(x, []); adj.get(x).push(y); }
+  const d = new Map([[from, 0]]), q = [from];
+  while (q.length) { const u = q.shift(); for (const v of adj.get(u) || []) if (!d.has(v)) { d.set(v, d.get(u) + 1); q.push(v); } }
+  return d;
+}
+// Chemin entre deux personnes mis en évidence dans le graphe : { ids: [personnes dans l'ordre] }.
+let HLPATH = null;
 function hl() {
   if (!root) return;
+  root.selectAll('.dist').remove();
+  if (HLPATH) {
+    const on = new Set(HLPATH.ids), pair = new Set(HLPATH.ids.slice(1).map((x, i) => [x, HLPATH.ids[i]].sort().join('|')));
+    root.selectAll('.nd').classed('dim', d => !on.has(d.id)).classed('on', d => d.id === HLPATH.ids[0] || d.id === HLPATH.ids.at(-1)).classed('onpath', d => on.has(d.id));
+    root.selectAll('.lk').classed('dim', d => !pair.has([d.source.id, d.target.id].sort().join('|'))).classed('onpath', d => pair.has([d.source.id, d.target.id].sort().join('|')));
+    return;
+  }
+  root.selectAll('.onpath').classed('onpath', false);
+  if (sel && F.dist) {
+    // Distance à la personne choisie : nombre d'étapes affiché sur chaque personne, et estompage progressif.
+    const d = hops(sel), op = n => (n == null ? .12 : [1, 1, .8, .55, .4][n] ?? .3);
+    root.selectAll('.nd').classed('dim', false).classed('on', x => x.id === sel).style('opacity', x => op(d.get(x.id)));
+    root.selectAll('.lk').classed('dim', false).style('opacity', l => Math.min(op(d.get(l.source.id)), op(d.get(l.target.id))));
+    root.selectAll('.nd').filter(x => x.id !== sel && d.has(x.id)).append('text').attr('class', 'dist').attr('dy', '.35em').text(x => d.get(x.id));
+    return;
+  }
+  root.selectAll('.nd, .lk').style('opacity', null);
   const near = new Set();
   if (sel) { near.add(sel); for (const l of V.links) { if (l.source.id === sel) near.add(l.target.id); if (l.target.id === sel) near.add(l.source.id); } }
   root.selectAll('.nd').classed('dim', d => sel && !near.has(d.id)).classed('on', d => d.id === sel);
@@ -244,6 +271,13 @@ document.addEventListener('click', e => {
   b.setAttribute('aria-expanded', String(open)); b.textContent = `${open ? '▾' : '▸'} ${b.dataset.cnest}`;
 });
 function panel() {
+  panelInner();
+  if (HLPATH && V) {
+    const Pm = pById();
+    $('#panel').insertAdjacentHTML('afterbegin', `<div class="box pathbox"><h3>Chemin affiché</h3><p class="note" style="margin:0 0 8px">${HLPATH.ids.map(id => esc(Pm.get(id)?.nom || '?')).join(' → ')}</p><button type="button" class="sm" data-act="pathx">Effacer le chemin</button></div>`);
+  }
+}
+function panelInner() {
   const P = $('#panel'); if (!V) { P.innerHTML = ''; return; }
   const C = V.C, chip = id => (C.has(id) ? `<span class="chip"><i class="dot" style="background:${col(C.get(id).couleur)}"></i>${esc(C.get(id).nom)}</span>` : '');
   const n = sel && V.byId.get(sel);
@@ -293,6 +327,7 @@ function filters() {
   <div class="box"><h3>Affichage</h3>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="p" ${F.mode === 'p' ? 'checked' : ''}>Personnes reliées entre elles</label>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="b" ${F.mode === 'b' ? 'checked' : ''}>Personnes et évènements</label>
+    <label class="ck" title="Affiche sur chaque personne le nombre d'étapes qui la séparent de la personne choisie"><input type="checkbox" data-f="dist" ${F.dist ? 'checked' : ''}>Distance à la personne choisie</label>
     <label class="ck"><input type="checkbox" data-f="grp" ${F.grp ? 'checked' : ''}>Regrouper par cercle</label>
     <label class="ck"><input type="checkbox" data-f="iso" ${F.iso ? 'checked' : ''}>Masquer les isolés</label>
     <label style="display:block;font-size:14px;margin-top:8px">Au moins <b id="mwv">${F.minW}</b> évènement(s) en commun<input type="range" min="1" max="5" value="${F.minW}" data-f="minW" style="width:100%;accent-color:var(--acc)"></label></div>
@@ -473,6 +508,15 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- chemin entre deux personnes ---------- */
+let LASTPATH = null;
+function showPathInGraph() {
+  if (!LASTPATH) return;
+  HLPATH = { ids: LASTPATH }; closeM();
+  // Toutes les personnes du chemin doivent être visibles : on rouvre les cercles et les évènements.
+  F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; F.from = F.to = ''; F.type = '';
+  setVisShown(VIS_IDS); sel = LASTPATH[0];
+  if (view !== 'graphe') location.hash = 'graphe'; else { filters(); drawGraph(); }
+}
 function openPath(a = '', b = '') {
   modal(`<h3>Chemin entre deux personnes</h3>
     <p class="note" style="margin:-6px 0 10px">Comment deux personnes sont reliées : par les liens enregistrés (famille, travail, amis) et, si vous le voulez, par les évènements partagés. Le chemin le plus court est proposé, en préférant les liens directs.</p>
@@ -489,7 +533,8 @@ function openPath(a = '', b = '') {
     const k = kin(buildFamily(D), x, y);
     const head = k ? `<p class="path-kin">${nm(y)} est <b>${esc(k)}</b> de ${nm(x)}.</p>` : '';
     if (!steps) { el.innerHTML = head + `<p class="empty">Aucun chemin trouvé entre ${nm(x)} et ${nm(y)}${$('#pev').checked ? '' : ' par les seuls liens directs (essayez avec les évènements)'}.</p>`; return; }
-    el.innerHTML = head + `<p class="note">${plural(steps.length, 'étape', 'étapes')}${steps.length > 1 ? ` · ${steps.length - 1} intermédiaire${steps.length > 2 ? 's' : ''}` : ''}</p><ol class="path">${steps.map(s => `<li>${s.lien
+    LASTPATH = [x, ...steps.map(s => s.to)];
+    el.innerHTML = head + `<p><button type="button" class="sm" data-act="pathg">Voir le chemin dans le graphe</button></p><p class="note">${plural(steps.length, 'étape', 'étapes')}${steps.length > 1 ? ` · ${steps.length - 1} intermédiaire${steps.length > 2 ? 's' : ''}` : ''}</p><ol class="path">${steps.map(s => `<li>${s.lien
       ? `${nm(s.from)} <span class="path-r">est ${esc(roleOf(s.lien, s.from))}</span> ${nm(s.to)}${s.lien.libelle ? ` <span class="note">(${esc(s.lien.libelle)})</span>` : ''}`
       : `${nm(s.from)} <span class="path-r">a participé avec</span> ${nm(s.to)} à <button type="button" class="link" data-act="ee" data-id="${esc(s.ev.id)}">${esc(s.ev.titre)}</button>${s.ev.date ? ` <span class="note">(${esc(dayText(s.ev.date))})</span>` : ''}`}</li>`).join('')}</ol>`;
   };
@@ -1254,6 +1299,36 @@ async function readText(file) {
   const buf = await file.arrayBuffer();
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); }
 }
+/* ---------- import GEDCOM ---------- */
+$('#gfile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let g; try { g = parseGedcom(await f.text()); } catch { alertMsg('Ce fichier n\'est pas un GEDCOM lisible.'); return; }
+  if (!g.personnes.length) { alertMsg('Aucune personne trouvée dans ce fichier.'); return; }
+  // Une personne déjà présente (mêmes prénoms et nom, même naissance ou naissance inconnue) n'est pas recréée.
+  const key = p => nameKey(`${p.prenoms} ${p.nomFamille}`);
+  const found = new Map(g.personnes.map(x => [x.ref, D.personnes.find(p => !p._o && key(p) === key(x) && (!x.naissance || !p.naissance || p.naissance === x.naissance))]));
+  const nNew = [...found.values()].filter(x => !x).length;
+  modal(`<h3>Importer un fichier GEDCOM</h3>
+    <p>${plural(g.personnes.length, 'personne', 'personnes')} dans le fichier : <b>${plural(nNew, 'nouvelle', 'nouvelles')}</b>${g.personnes.length - nNew ? `, ${plural(g.personnes.length - nNew, 'déjà présente', 'déjà présentes')} (complétée${g.personnes.length - nNew > 1 ? 's' : ''} si besoin)` : ''}.</p>
+    <p>${plural(g.couples.length, 'couple', 'couples')} et ${plural(g.parents.length, 'lien parent / enfant', 'liens parent / enfant')}.</p>
+    <label class="f">Ajouter les nouvelles personnes au cercle<select name="gcer"><option value="">Aucun</option>${circleOptions()}</select></label>`,
+  fm2 => {
+    const cer = fm2.gcer.value, ids = new Map();
+    for (const x of g.personnes) {
+      let p = found.get(x.ref);
+      if (p) { for (const k of ['genre', 'naissance', 'deces', 'nomNaissance', 'surnom']) if (!p[k] && x[k]) p[k] = x[k]; }
+      else { p = normPerson({ ...x, id: uid(), cercles: cer ? [cer] : [] }); Object.assign(p, casedNames(p)); D.personnes.push(p); }
+      ids.set(x.ref, p.id);
+    }
+    const has = (a, b, t) => D.liens.some(l => l.type === t && ((l.a === a && l.b === b) || (t === 'conjoint' && l.a === b && l.b === a)));
+    for (const c of g.couples) {
+      const a = ids.get(c.a), b = ids.get(c.b); if (!has(a, b, 'conjoint')) addLink({ a, b, type: 'conjoint' });
+      if (c.mariage) for (const [x, y] of [[a, b], [b, a]]) { const p = D.personnes.find(q => q.id === x); if (!(p.dates || []).some(d => d.type === 'mariage' && d.avec === y)) p.dates = normDates([...(p.dates || []), { type: 'mariage', date: c.mariage, avec: y }]); }
+    }
+    for (const r of g.parents) { const a = ids.get(r.parent), b = ids.get(r.enfant); if (!has(a, b, 'parent')) addLink({ a, b, type: 'parent' }); }
+    commit(); setTimeout(() => modal(`<h3>Import GEDCOM terminé</h3><p>${plural(nNew, 'personne ajoutée', 'personnes ajoutées')}. Retrouvez la famille dans l'onglet <a href="#arbre">Arbre</a>.</p>`, null, 'Fermer'));
+  }, 'Importer');
+});
 $('#cfile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let list;
@@ -1348,7 +1423,7 @@ document.addEventListener('click', e => {
   const P = () => D.personnes.find(x => x.id === id), E = () => D.evenements.find(x => x.id === id);
   ({
     np: () => formPerson(), ne: () => formEvent(), nc: () => formCircle(), nl: () => formLink(null, id),
-    imc: () => $('#cfile').click(),
+    imc: () => $('#cfile').click(), gedimp: () => $('#gfile').click(), gedexp: () => download(`cercles-${today()}.ged`, toGedcom(D), 'text/plain;charset=utf-8'),
     ep: () => P() && formPerson(P()), ee: () => { const r = id.startsWith('ev:') ? D.evenements.find(x => 'ev:' + x.id === id) : E(); r && formEvent(r); },
     ec: () => { const c = D.cercles.find(x => x.id === id); c && formCircle(c); }, el: () => { const l = D.liens.find(x => x.id === id); l && formLink(l); },
     dp: () => ask(`Supprimer <b>${esc(P()?.nom)}</b> ? Cette personne sera retirée de tous les évènements et liens.`, () => { D.personnes = D.personnes.filter(x => x.id !== id); D.evenements.forEach(x => { x.participants = x.participants.filter(y => y !== id); }); D.liens = D.liens.filter(x => x.a !== id && x.b !== id); commit(); }),
@@ -1358,6 +1433,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
+    pathg: () => showPathInGraph(), pathx: () => { HLPATH = null; hl(); panel(); },
     review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), icsdl: () => icsAct('icsdl'), icscopy: () => icsAct('icscopy'), icsnew: () => icsAct('icsnew'), icsdel: () => icsAct('icsdel'), restore: () => doRestore(id), hist: () => openHist(0), histp: () => openHist(+id), undo: () => doUndo(id), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },

@@ -675,3 +675,9 @@ td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 .ks-k { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--mute); width: 6.5em; }
 .ks-none { padding: 10px; }
 .ks-h { margin: 8px 4px 0; font-size: 12px; }
+
+/* graphe : chemin mis en évidence, distance à la personne choisie */
+.nd.onpath circle { stroke: var(--acc) !important; stroke-width: 4px; }
+.lk.onpath { stroke: var(--acc) !important; stroke-width: 4px !important; stroke-opacity: 1; stroke-dasharray: none; }
+.nd .dist { font: 700 11px Inter, sans-serif; fill: #fff; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: rgb(0 0 0 / .55); stroke-width: 3px; }
+.pathbox { border: 2px solid var(--acc); }
