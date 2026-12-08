@@ -18,6 +18,7 @@ import { timeline, KINDS, typeName } from './timeline.js';
 import { shortestPath } from './path.js';
 import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
+import { initPrefs } from './prefs.js';
 import { VIS, visOf, visBadge, nextVis, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { syncUnions, unionMismatches, fillMissingUnions, setUnionDates, datesText } from './unions.js';
 import { monthWeeks, birthdaysIn, unionsIn, byDay, JOURS, upcoming, NOCES } from './calendar.js';
@@ -1717,6 +1718,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !document.fullscreenElement && ov.hidden) fsExit(); });
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 initFold();
+initPrefs();
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();

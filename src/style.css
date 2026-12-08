@@ -630,3 +630,20 @@ table.dt.dt-measure { table-layout: auto !important; width: max-content !importa
 table.dt.dt-measure col { width: auto !important; }
 table.dt.dt-measure td, table.dt.dt-measure th { white-space: nowrap; }
 @container dtw (max-width: 640px) { .dt-szgrip, [data-dtfit] { display: none; } }
+
+/* préférences : thème et affichage compact */
+.tprefs { display: inline-flex; gap: 6px; margin-left: auto; align-items: center; }
+.tpref { min-height: 32px; padding: 0 10px; font-size: 14px; background: transparent; color: #cfdcdf; border-color: #2f4a52; }
+.tpref:hover, .tpref[aria-pressed="true"] { color: #fff; background: #ffffff1a; }
+.tpref kbd { font: 500 11px Inter, sans-serif; opacity: .7; border: 1px solid #ffffff33; border-radius: 4px; padding: 0 4px; margin-left: 2px; }
+@media (max-width: 700px) { .tpref kbd { display: none; } }
+html.compact { font-size: 15px; }
+html.compact body { font-size: 15px; line-height: 1.45; }
+html.compact td { padding: 5px 8px; }
+html.compact th { padding: 5px 8px; }
+html.compact td .ava { --s: 26px !important; }
+html.compact .box { padding: 12px; margin-bottom: 10px; }
+html.compact .list li { padding-block: 5px; }
+html.compact .wrap { padding-top: 16px; }
+html.compact button.sm, html.compact .sm { min-height: 30px; }
+html.compact .chip { padding: 1px 8px; font-size: 12px; }
