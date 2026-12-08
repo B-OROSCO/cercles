@@ -1,5 +1,5 @@
 // Revue des parentés déduites : les confirmer (en relations enregistrées), les ajuster ou les rejeter.
-import { buildFamily, relatives, degreeOf } from './kinship.js';
+import { buildFamily, relatives } from './kinship.js';
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
@@ -19,7 +19,7 @@ export function deducedPairs(D) {
     if (!name.has(a)) continue;
     for (const r of relatives(K, a)) {
       const k = pairKey(a, r.id);
-      if (direct.has(k) || rejets.has(k) || out.has(k) || degreeOf(r.label) > 2) continue;
+      if (direct.has(k) || rejets.has(k) || out.has(k)) continue;
       out.set(k, { a, b: r.id, label: r.label, key: k });
     }
   }

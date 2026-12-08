@@ -167,7 +167,7 @@ document.addEventListener('click', e => {
 function openReview() {
   const Pm = pById(), list = deducedPairs(D), nm = id => esc(Pm.get(id)?.nom || '?');
   modal(`<h3>Parentés déduites à vérifier</h3>
-    <p class="note" style="margin:-6px 0 12px">Confirmer enregistre la parenté comme relation. Ajuster permet d'en corriger le type ou le libellé. Rejeter la retire si la déduction est fausse. Seules les parentés proches sont proposées (parents, enfants, frères et sœurs, grands-parents, conjoints et beaux-parents, beaux-frères et belles-sœurs) : oncles, neveux et cousins restent déduits sans demander de confirmation.</p>
+    <p class="note" style="margin:-6px 0 12px">Confirmer enregistre la parenté comme relation. Ajuster permet d'en corriger le type ou le libellé. Rejeter la retire si la déduction est fausse. Sont proposés la ligne directe (parents, enfants, grands-parents…) et, en latéral, deux rangs au plus : frères et sœurs, oncles et tantes, neveux et nièces, cousins germains, conjoints, beaux-parents, beaux-frères et belles-sœurs. Grands-oncles, petits-neveux et cousins plus éloignés ne sont pas proposés.</p>
     ${list.length ? `<div class="btns" style="margin:0 0 10px"><button type="button" class="sm" data-kin="all">Tout confirmer (${list.length})</button></div>
     <ul class="list review">${list.map(x => `<li><span><b>${nm(x.b)}</b> est <b>${esc(x.label)}</b> de <b>${nm(x.a)}</b></span>${kinTools(x.a, x.b, x.label)}</li>`).join('')}</ul>`
     : '<p class="empty">Aucune parenté déduite à vérifier.</p>'}

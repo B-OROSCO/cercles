@@ -45,7 +45,7 @@ export function familyLayout(D, rootId, up = 3, down = 3, opts = {}) {
     };
     if (mode === 'choix') {
       // Ligne directe (ascendants si opts.asc, descendants si opts.desc) ; avec opts.lat, les collatéraux :
-      // frères et sœurs de chaque personne de la ligne, puis leur descendance (oncles, cousins, neveux…).
+      // frères et sœurs de chaque personne de la ligne (frères, oncles, grands-oncles…), sans leurs ascendants ni leurs descendants.
       const lat = kind.get(x) === 'lat';
       if (!lat && g <= 0 && opts.asc) for (const p of E.parentsOf.get(x) || []) visit(p, g - 1, false, 'line');
       if (!lat && g >= 0 && opts.desc) for (const c of E.childrenOf.get(x) || []) visit(c, g + 1, false, 'line');
@@ -56,7 +56,6 @@ export function familyLayout(D, rootId, up = 3, down = 3, opts = {}) {
           sib.delete(x);
           for (const y of sib) visit(y, g, false, 'lat');
         }
-        if (lat) for (const c of E.childrenOf.get(x) || []) visit(c, g + 1, false, 'lat');
       }
       if (allies) for (const s of E.spouses.get(x) || []) visit(s, g, true);
       continue;

@@ -71,3 +71,11 @@ describe('parenté', () => {
     expect(kin(K, 'cl', 'mc')).toBe(null);
   });
 });
+
+import { proposable } from '../src/kinship.js';
+describe('parentés proposées', () => {
+  it('s’arrête à deux rangs en latéral', () => {
+    for (const l of ['frère', 'sœur', 'cousin germain', 'cousine germaine', 'oncle', 'tante', 'neveu', 'belle-sœur', 'beau-frère', 'belle-mère', 'beau-père', 'arrière-grand-père', 'père']) expect(proposable(l)).toBe(true);
+    for (const l of ['grand-oncle', 'petite-nièce', 'cousin issu de germain', 'cousine éloignée', 'arrière-grand-tante']) expect(proposable(l)).toBe(false);
+  });
+});

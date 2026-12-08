@@ -159,9 +159,17 @@ const rank = label => { const i = ORDER.findIndex(k => W[k].includes(label)); re
 const DEGRE = { conjoint: 1, parent: 1, enfant: 1, beauParent: 1, beauEnfant: 1, gendre: 1, frere: 2, demi: 2, gp: 2, pe: 2, beauFrere: 2, oncle: 3, neveu: 3, oncleAll: 3, gOncle: 4, pNeveu: 4, cousin: 4, cousin2: 6, cousinX: 6 };
 export const degreeOf = label => { const k = Object.keys(W).find(x => W[x].includes(label)); return k ? DEGRE[k] ?? 9 : /^arrière/.test(label) ? 3 : 9; };
 
-/** Toute la famille connue de `a` : [{ id, label }], du plus proche au plus éloigné. */
+/**
+ * Parentés proposées (fiche, revue, graphe) : la ligne directe sans limite, mais en latéral pas au-delà
+ * de deux rangs (frère / sœur, oncle / tante et neveu / nièce, cousin / cousine germains,
+ * beau-frère / belle-sœur, beau-père / belle-mère). Grand-oncle, petit-neveu, cousins issus de germain… ne sont pas proposés.
+ */
+const FAR = new Set([...W.gOncle, ...W.pNeveu, ...W.cousin2, ...W.cousinX]);
+export const proposable = label => !!label && !FAR.has(label) && !/^arrière-.*(oncle|tante|neveu|nièce)/.test(label);
+
+/** Famille proposée de `a` : [{ id, label }], du plus proche au plus éloigné. */
 export function relatives(K, a) {
   const out = [];
-  for (const b of K.ids) { const label = kin(K, a, b); if (label) out.push({ id: b, label }); }
+  for (const b of K.ids) { const label = kin(K, a, b); if (proposable(label)) out.push({ id: b, label }); }
   return out.sort((x, y) => rank(x.label) - rank(y.label));
 }

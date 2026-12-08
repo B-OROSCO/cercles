@@ -10,7 +10,7 @@ describe('revue des parentés', () => {
     const r = deducedPairs({ personnes: P, liens: L });
     const find = (x, y) => r.find(p => p.key === pairKey(x, y));
     expect(find('pi', 'cl')).toMatchObject({ a: 'cl', b: 'pi', label: 'grand-père' });
-    expect(find('pa', 'cl')).toBeUndefined(); // oncle : 3e degré, plus proposé
+    expect(find('pa', 'cl')).toMatchObject({ a: 'cl', b: 'pa', label: 'oncle' }); // oncle / tante : proposé (2 rangs en latéral au plus)
     expect(find('cl', 'th').label).toMatch(/frère|sœur/);
     expect(find('he', 'lu').label).toBe('belle-mère');
     expect(r.filter(p => p.key === pairKey('pi', 'cl'))).toHaveLength(1);
