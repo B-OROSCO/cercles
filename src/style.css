@@ -83,7 +83,7 @@ nav a[aria-current]{background:var(--bg);color:var(--ink)}
 .box{background:var(--panel);border-radius:14px;padding:16px;margin-bottom:14px}
 .box h3{font-size:15px;margin:0 0 10px}
 .ck{display:flex;align-items:center;gap:8px;min-height:32px;font-size:15px;cursor:pointer}
-.ck input{width:18px;height:18px;accent-color:var(--acc)}
+.ck input{width:18px;height:18px;flex:none;accent-color:var(--acc)}
 .dot{display:inline-block;width:11px;height:11px;border-radius:50%;flex:none}
 .evlist{max-height:230px;overflow:auto;margin-top:6px}
 .evlist .ck{font-size:14px;align-items:flex-start;padding:3px 0}
@@ -445,6 +445,15 @@ fieldset.addr .f { margin-bottom: 8px; }
 .map-side .box { margin: 0; }
 .m-rank { margin: 0; padding-left: 22px; overflow: auto; }
 .m-rank li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.m-bypays { overflow: auto; }
+.m-bypays details { border-bottom: 1px solid var(--line); padding: 2px 0; }
+.m-bypays summary { display: flex; gap: 8px; cursor: pointer; font-weight: 600; padding: 5px 0; list-style: none; }
+.m-bypays summary::-webkit-details-marker { display: none; }
+.m-bypays summary::before { content: '▸'; color: var(--mute); }
+.m-bypays details[open] > summary::before { content: '▾'; }
+.m-bypays summary > span:first-child { flex: 1; }
+.m-bypays .m-rank { overflow: visible; margin: 0 0 6px; }
+.m-bypays .sm { margin: 0 0 8px; }
 .m-people li { display: flex; align-items: center; gap: 8px; }
 .map-credit { font-size: 12px; margin-top: 8px; }
 @media (max-width: 800px) { .map-wrap { grid-template-columns: 1fr; } }

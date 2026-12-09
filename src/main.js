@@ -58,7 +58,7 @@ const save = () => {
   }
 };
 
-const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, dist: false, grp: true, iso: false, type: '' };
+const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, dist: false, grp: true, iso: false, type: '' };
 const pById = () => new Map(D.personnes.map(p => [p.id, p]));
 const cById = () => new Map(D.cercles.map(c => [c.id, c]));
 // Cercles imbriqués : ordre parents → enfants, avec retrait selon la profondeur.
@@ -95,6 +95,14 @@ function compute() {
   for (const l of D.liens) if (F.types.has(l.type) && pid.has(l.a) && pid.has(l.b) && l.a !== l.b) links.push({ source: l.a, target: l.b, t: 'rel', lt: l.type, w: 1, ref: l });
   // Parenté déduite (proposée, ni confirmée ni rejetée) : pointillés gris.
   if (F.ded) for (const x of deducedPairs(D)) if (pid.has(x.a) && pid.has(x.b)) links.push({ source: x.a, target: x.b, t: 'ded', w: 1, lab: x.label });
+  // Seules les personnes reliées par les types de liens cochés (et la parenté déduite si elle est affichée).
+  if (F.lk) {
+    const keep = new Set(); for (const l of links) if (l.t === 'rel' || l.t === 'ded') { keep.add(l.source); keep.add(l.target); }
+    nodes = nodes.filter(n => n.k === 'e' || keep.has(n.id));
+    for (let i = links.length - 1; i >= 0; i--) { const l = links[i]; if (l.t === 'pe' ? !keep.has(l.source) : !(keep.has(l.source) && keep.has(l.target))) links.splice(i, 1); }
+    const evUsed = new Set(links.filter(l => l.t === 'pe').map(l => l.target));
+    nodes = nodes.filter(n => n.k !== 'e' || evUsed.has(n.id));
+  }
   const deg = new Map(), score = new Map();
   for (const l of links) { for (const x of [l.source, l.target]) { deg.set(x, (deg.get(x) || 0) + 1); score.set(x, (score.get(x) || 0) + (l.t === 'co' ? l.w : l.t === 'rel' ? 1 : 0)); } }
   if (F.iso) nodes = nodes.filter(n => deg.get(n.id));
@@ -362,7 +370,8 @@ function filters() {
     <label style="display:block;font-size:14px;margin-top:8px">Au moins <b id="mwv">${F.minW}</b> évènement(s) en commun<input type="range" min="1" max="5" value="${F.minW}" data-f="minW" style="width:100%;accent-color:var(--acc)"></label></div>
   <div class="box"><h3>Liens directs</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="ltall">Tous</button><button class="sm" data-act="ltnone">Aucun</button></div>
     ${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => F.types.has(t.id)).length; return `<label class="ck"><input type="checkbox" data-f="lcat" value="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label>${ts.map(t => `<label class="ck" style="margin-left:18px"><input type="checkbox" data-f="lt" value="${t.id}" ${F.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}`; }).join('')}
-    <label class="ck" style="margin-top:6px"><input type="checkbox" data-f="ded" ${F.ded ? 'checked' : ''}>Parenté déduite <small class="note">(pointillés)</small></label></div>
+    <label class="ck" style="margin-top:6px"><input type="checkbox" data-f="ded" ${F.ded ? 'checked' : ''}>Parenté déduite <small class="note">(pointillés)</small></label>
+    <label class="ck lk-only" style="margin-top:6px" title="Masque les personnes qui n'ont aucun lien des types cochés"><input type="checkbox" data-f="lk" ${F.lk ? 'checked' : ''}><b>Seulement les personnes reliées par ces liens</b></label>${F.lk && !F.types.size && !F.ded ? '<p class="note" style="margin:4px 0 0">Cochez au moins un type de lien.</p>' : ''}</div>
   <div class="box"><h3>Période</h3><div class="dates"><label style="font-size:13px">Du<input type="date" data-f="from" value="${esc(F.from)}"></label><label style="font-size:13px">Au<input type="date" data-f="to" value="${esc(F.to)}"></label></div></div>
   <div class="box"><h3>Évènements</h3><select data-f="type" aria-label="Type d'évènement" style="margin-bottom:8px">${typeOptions(F.type, 'Tous les types')}</select><div style="display:flex;gap:8px"><button class="sm" data-act="evall">Tous</button><button class="sm" data-act="evnone">Aucun</button></div>
     <div class="evlist">${evs.map(e => `<label class="ck"><input type="checkbox" data-f="ev" value="${esc(e.id)}" ${!F.ev || F.ev.has(e.id) ? 'checked' : ''}><span>${esc(e.titre)}<small>${fdate(e.date)}</small></span></label>`).join('') || '<p class="note">Aucun évènement.</p>'}</div></div>`;
@@ -376,6 +385,7 @@ $('#filters').addEventListener('input', e => {
   else if (f === 'mode') F.mode = t.value;
   else if (f === 'lt') { t.checked ? F.types.add(t.value) : F.types.delete(t.value); filters(); drawGraph(); $(`#filters [data-f=lt][value="${t.value}"]`)?.focus(); return; }
   else if (f === 'lcat') { for (const x of LINK_TYPES.filter(x => x.cat === t.value)) t.checked ? F.types.add(x.id) : F.types.delete(x.id); filters(); drawGraph(); return; }
+  else if (f === 'lk' || f === 'ded') { F[f] = t.checked; filters(); drawGraph(); $(`#filters [data-f=${f}]`)?.focus(); return; }
   else if (f === 'minW') { F.minW = +t.value; $('#mwv').textContent = t.value; }
   else if (f === 'from' || f === 'to' || f === 'type') F[f] = t.value;
   else F[f] = t.checked;
@@ -1501,7 +1511,7 @@ document.addEventListener('click', e => {
     cerall: () => { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); },
     cernone: () => { F.cer = new Set(); filters(); drawGraph(); },
     ltall: () => { F.types = new Set(LINK_TYPES.map(t => t.id)); filters(); drawGraph(); }, ltnone: () => { F.types = new Set(); filters(); drawGraph(); },
-    freset: () => { setVisShown(VIS_IDS); Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
+    freset: () => { setVisShown(VIS_IDS); Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
   })[a]?.();
 });
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);

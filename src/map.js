@@ -4,7 +4,7 @@ import * as d3 from 'd3';
 import { feature } from 'topojson-client';
 import { syncFold } from './fold.js';
 import { dataTable } from './table.js';
-import { geoIndex, addEurope, locate, normAddress, isFrance } from './geo.js';
+import { geoIndex, addEurope, locate, normAddress, isFrance, foldPlace } from './geo.js';
 
 let DATA = null; // { world, G } une fois chargé
 async function load() {
@@ -45,7 +45,7 @@ function unplaced(a, l) {
 }
 
 export function initMap(ctx) {
-  const M = { vue: 'france', cer: '', sel: null };
+  const M = { vue: 'france', cer: '', sel: null, pays: '' };
   const $ = s => document.querySelector(s), esc = ctx.esc;
 
   async function render() {
@@ -61,7 +61,9 @@ export function initMap(ctx) {
     const D = ctx.getD(), T = ctx.tree(), { world, G } = DATA;
     const people = D.personnes.filter(p => !M.cer || ctx.inCircle(T, p, M.cer));
     // Regroupement par lieu.
-    const groups = new Map(), verif = []; let sans = 0, ailleurs = 0;
+    const groups = new Map(), verif = [], paysN = new Map(); let sans = 0, ailleurs = 0;
+    // Pays d'un lieu (code numérique du fond de carte, ou le nom saisi s'il n'est pas reconnu).
+    const paysOf = l => { if (l.pays === 'France') return ['250', 'France']; const num = G.country.get(foldPlace(l.pays)); return [num || 'x|' + foldPlace(l.pays), l.pays]; };
     for (const p of people) {
       const l = locate(p, G), a = normAddress(p);
       const why = unplaced(a, l);
@@ -69,17 +71,26 @@ export function initMap(ctx) {
       if (!l) { if (why) sans++; continue; }
       let key = l.cle, nom = l.nom, ll = l.lonlat;
       if (M.vue === 'monde') { key = l.pays === 'France' ? 'pays|250' : l.cle.startsWith('pays|') ? l.cle : `pays|${l.pays}`; nom = l.pays; if (l.pays === 'France') ll = [2.4, 46.6]; }
-      else if (M.vue === 'europe') { if (!inEurope(l.lonlat)) { ailleurs++; continue; } }
+      let pk = '', pn = '';
+      if (M.vue === 'europe') {
+        if (!inEurope(l.lonlat)) { ailleurs++; continue; }
+        [pk, pn] = paysOf(l);
+        const c = paysN.get(pk) || paysN.set(pk, { k: pk, nom: pn, n: 0 }).get(pk); c.n++;
+        if (M.pays && pk !== M.pays) continue;
+      }
       else if (l.pays !== 'France') { ailleurs++; continue; }
-      if (!groups.has(key)) groups.set(key, { key, nom, ll, niveau: l.niveau, ps: [] });
+      if (!groups.has(key)) groups.set(key, { key, nom, ll, niveau: l.niveau, pk, pn, ps: [] });
       groups.get(key).ps.push(p);
     }
+    if (M.vue === 'europe' && M.pays && !paysN.has(M.pays)) { M.pays = ''; return render(); }
+    const paysL = [...paysN.values()].sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const list = [...groups.values()].sort((a, b) => b.ps.length - a.ps.length || a.nom.localeCompare(b.nom, 'fr'));
     const placed = list.reduce((n, g) => n + g.ps.length, 0);
     if (M.sel && !groups.has(M.sel)) M.sel = null;
 
     box.innerHTML = `<div class="map-bar"><div class="seg" role="group" aria-label="Vue"><button data-mv="france" aria-pressed="${M.vue === 'france'}">France, par ville</button><button data-mv="europe" aria-pressed="${M.vue === 'europe'}">Europe, par ville</button><button data-mv="monde" aria-pressed="${M.vue === 'monde'}">Monde, par pays</button></div><button type="button" class="sm fsb" data-fs>${box.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button>
-      <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label></div>
+      <label class="f inline">Cercle<select id="mcer"><option value="">Tous</option>${T.order.map(c => `<option value="${esc(c.id)}" ${c.id === M.cer ? 'selected' : ''}>${'  '.repeat(T.depth(c.id))}${esc(c.nom)}</option>`).join('')}</select></label>${M.vue === 'europe' ? `
+      <label class="f inline">Pays<select id="mpays"><option value="">Tous les pays (${paysL.length})</option>${paysL.map(c => `<option value="${esc(c.k)}" ${c.k === M.pays ? 'selected' : ''}>${esc(c.nom)} (${c.n})</option>`).join('')}</select></label>` : ''}</div>
       <p class="note" style="margin:0 0 10px">${ctx.plural(placed, 'personne placée', 'personnes placées')} sur la carte${M.vue === 'france' && ailleurs ? `, ${ctx.plural(ailleurs, 'à l\'étranger', 'à l\'étranger')} (vues Europe et Monde)` : M.vue === 'europe' && ailleurs ? `, ${ctx.plural(ailleurs, 'hors d\'Europe', 'hors d\'Europe')} (vue Monde)` : ''}${sans ? `, ${ctx.plural(sans, 'adresse non localisée', 'adresses non localisées')}` : ''}${verif.length ? ` · <button type="button" class="link" data-mverif>Voir les ${ctx.plural(verif.length, 'adresse à vérifier', 'adresses à vérifier')}</button>` : ''}. Molette ou pincement pour zoomer.</p>
       <div class="map-wrap"><div class="map-svg"><svg id="msvg" role="img" aria-label="Carte des personnes"></svg></div><div class="side sr map-sidebox"><button type="button" class="srail" data-fold="mside" data-on="›" data-off="‹ Lieux" data-t-on="Réduire « Lieux » sur le côté" data-t-off="Afficher « Lieux »" title="Réduire « Lieux » sur le côté" aria-controls="mside">›</button><aside class="map-side" id="mside"></aside></div></div>
       ${verifBox(verif)}
@@ -97,7 +108,7 @@ export function initMap(ctx) {
     const svg = d3.select('#msvg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
     const proj = M.vue === 'france'
       ? d3.geoConicConformal().parallels([44, 49]).rotate([-3, 0]).fitExtent([[10, 10], [W - 10, H - 10]], METRO)
-      : M.vue === 'europe' ? d3.geoConicConformal().parallels([40, 62]).rotate([-10, 0]).fitExtent([[10, 10], [W - 10, H - 10]], EUROPE)
+      : M.vue === 'europe' ? d3.geoConicConformal().parallels([40, 62]).rotate([-10, 0]).fitExtent([[10, 10], [W - 10, H - 10]], focus(world, list))
       : d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], { type: 'Sphere' });
     const path = d3.geoPath(proj), g = svg.append('g');
     if (M.vue === 'monde') g.append('path').attr('class', 'm-sphere').attr('d', path({ type: 'Sphere' }));
@@ -122,6 +133,23 @@ export function initMap(ctx) {
     side(list, groups);
     box.querySelectorAll('[data-mv]').forEach(b => { b.onclick = () => { M.vue = b.dataset.mv; M.sel = null; render(); }; });
     $('#mcer').onchange = e => { M.cer = e.target.value; render(); };
+    if ($('#mpays')) $('#mpays').onchange = e => { M.pays = e.target.value; M.sel = null; render(); };
+  }
+
+  /** Zone à cadrer en vue Europe : le pays choisi (France métropolitaine pour la France), sinon toute l'Europe. */
+  function focus(world, list) {
+    if (!M.pays) return EUROPE;
+    if (M.pays === '250') return METRO;
+    const f = world.features.find(x => x.id === M.pays);
+    if (f) {
+      // Seulement les parties du pays situées en Europe (sans territoires d'outre-mer).
+      const polys = f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates];
+      const keep = polys.filter(pl => inEurope(d3.geoCentroid({ type: 'Polygon', coordinates: pl })));
+      if (keep.length) return { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: keep } };
+    }
+    // Pays absent du fond de carte : on cadre sur ses villes.
+    const pts = list.map(g => g.ll);
+    return pts.length > 1 ? { type: 'Feature', geometry: { type: 'MultiPoint', coordinates: pts } } : EUROPE;
   }
 
   /** Adresses à vérifier : non localisées, ou placées seulement au centre du département ou du pays. */
@@ -144,8 +172,22 @@ export function initMap(ctx) {
       el.querySelector('[data-mback]').onclick = () => { M.sel = null; document.querySelectorAll('.m-dot.on').forEach(x => x.classList.remove('on')); side(list, groups); };
       return;
     }
-    el.innerHTML = `<div class="box"><h3>${M.vue === 'monde' ? 'Pays' : 'Villes'}</h3>${list.length ? `<ol class="m-rank" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${list.slice(0, 300).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 300 ? `<p class="note">… et ${list.length - 300} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
-    el.querySelectorAll('[data-mk]').forEach(b => { b.onclick = () => { M.sel = b.dataset.mk; document.querySelectorAll('.m-dot').forEach(x => x.classList.toggle('on', d3.select(x).datum().key === M.sel)); side(list, groups); }; });
+    const bind = () => {
+      el.querySelectorAll('[data-mk]').forEach(b => { b.onclick = () => { M.sel = b.dataset.mk; document.querySelectorAll('.m-dot').forEach(x => x.classList.toggle('on', d3.select(x).datum().key === M.sel)); side(list, groups); }; });
+      el.querySelectorAll('[data-mp]').forEach(b => { b.onclick = () => { M.pays = b.dataset.mp; M.sel = null; render(); }; });
+    };
+    // Vue Europe, tous pays : les villes rangées sous leur pays.
+    if (M.vue === 'europe' && !M.pays && list.length) {
+      const byP = new Map(); for (const g of list) { if (!byP.has(g.pk)) byP.set(g.pk, { k: g.pk, nom: g.pn, n: 0, vs: [] }); const c = byP.get(g.pk); c.n += g.ps.length; c.vs.push(g); }
+      const ps = [...byP.values()].sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, 'fr'));
+      el.innerHTML = `<div class="box"><h3>Villes par pays</h3><div class="m-bypays" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${ps.map(c => `<details ${ps.length <= 4 ? 'open' : ''}><summary><span>${esc(c.nom)}</span><span class="note">${c.n}</span></summary>
+        <ol class="m-rank">${c.vs.slice(0, 100).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${c.vs.length > 100 ? `<p class="note">… et ${c.vs.length - 100} autres villes.</p>` : ''}
+        <button type="button" class="sm ghost" data-mp="${esc(c.k)}">Voir seulement ce pays</button></details>`).join('')}</div></div>`;
+      bind(); return;
+    }
+    const titre = M.vue === 'monde' ? 'Pays' : M.vue === 'europe' && M.pays ? `Villes · ${list[0]?.pn || ''}` : 'Villes';
+    el.innerHTML = `<div class="box"><h3>${esc(titre)}</h3>${M.vue === 'europe' && M.pays ? '<button type="button" class="sm ghost" data-mp="" style="margin:-4px 0 8px">← Tous les pays</button>' : ''}${list.length ? `<ol class="m-rank" style="max-height:${Math.max(240, (M.h || 560) - 70)}px">${list.slice(0, 300).map(g => `<li><button type="button" class="link" data-mk="${esc(g.key)}">${esc(g.nom)}</button><span class="note">${g.ps.length}</span></li>`).join('')}</ol>${list.length > 300 ? `<p class="note">… et ${list.length - 300} autres lieux.</p>` : ''}` : '<p class="note">Aucune adresse à placer. Renseignez la ville (et le code postal en France) ou le pays dans les fiches.</p>'}</div>`;
+    bind();
   }
   // La carte suit la largeur de la fenêtre.
   let rt = 0, lastW = window.innerWidth;
