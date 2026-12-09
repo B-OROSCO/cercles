@@ -81,7 +81,7 @@ const birthText = (s, deces) => {
 function pairs(evs, ok) { const m = new Map(); for (const e of evs) { const ps = [...new Set(e.participants)].filter(ok); for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) { const [a, b] = ps[i] < ps[j] ? [ps[i], ps[j]] : [ps[j], ps[i]]; const k = a + '|' + b; if (!m.has(k)) m.set(k, { a, b, evs: [] }); m.get(k).evs.push(e); } } return m; }
 
 /* ---------- graphe ---------- */
-let V = null, sim = null, sel = null, zoom = null, svg = null, root = null; const pos = new Map();
+let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map();
 function compute() {
   const C = cById();
   const prim = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || '';
@@ -117,12 +117,13 @@ function drawGraph() {
     svg = d3.select('#g'); svg.append('defs'); root = svg.append('g');
     zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => root.attr('transform', e.transform));
     svg.call(zoom).on('dblclick.zoom', null);
-    svg.on('click', e => { if (e.target === svg.node()) { sel = null; hl(); panel(); } });
+    svg.on('click', e => { if (e.target === svg.node()) { sel = null; selL = null; hl(); panel(); } });
   }
   svg.attr('viewBox', [-W / 2, -H / 2, W, H]);
   V = compute(); if (sim) sim.stop(); root.selectAll('*').remove();
   const defs = svg.select('defs'); defs.selectAll('*').remove();
   if (sel && !V.byId.has(sel)) sel = null;
+  if (selL) { const k = linkKey(selL); selL = V.links.find(l => linkKey(l) === k) || null; }
   if (!V.nodes.length) { root.append('text').attr('text-anchor', 'middle').attr('fill', 'currentColor').attr('opacity', .6).text('Aucune personne ne correspond aux filtres.'); panel(); return; }
   const act = D.cercles.filter(c => F.cer.has(c.id)), R = Math.min(W, H) * .3, ctr = new Map(act.map((c, i) => [c.id, act.length < 2 ? [0, 0] : [Math.cos(i / act.length * 2 * Math.PI - Math.PI / 2) * R, Math.sin(i / act.length * 2 * Math.PI - Math.PI / 2) * R]]));
   const cx = d => (ctr.get(d.c) || [0, 0])[0], cy = d => (ctr.get(d.c) || [0, 0])[1];
@@ -130,11 +131,16 @@ function drawGraph() {
   for (const [t, c] of Object.entries(LINK_COLORS)) defs.append('marker').attr('id', 'garr-' + t).attr('viewBox', '0 -5 10 10').attr('refX', 10).attr('refY', 0).attr('markerUnits', 'userSpaceOnUse').attr('markerWidth', 10).attr('markerHeight', 10).attr('orient', 'auto').append('path').attr('d', 'M0,-5L10,0L0,5').attr('fill', c);
   const arrow = d => d.t === 'rel' && !LT.get(d.lt)?.sym;
   const link = root.append('g').selectAll('line').data(V.links).join('line').attr('class', d => 'lk ' + d.t).attr('stroke-width', d => (d.t === 'co' ? 1 + Math.min(d.w, 6) * 1.3 : d.t === 'rel' ? 2.2 : 1.4))
-    .attr('stroke', d => (d.t === 'rel' ? LINK_COLORS[d.lt] || null : null)).attr('marker-end', d => (arrow(d) ? `url(#garr-${d.lt})` : null));
+    .style('stroke', d => (d.t === 'rel' ? LINK_COLORS[d.lt] || null : null)).attr('marker-end', d => (arrow(d) ? `url(#garr-${d.lt})` : null));
   const P = pById();
-  link.append('title').text(d => (d.t === 'co' ? `${plural(d.w, 'évènement partagé', 'évènements partagés')} : ${d.evs.map(e => e.titre).join(', ')}` : d.t === 'rel' ? `${P.get(d.ref.a)?.nom} — ${linkLabel(d.ref, d.ref.a)} — ${P.get(d.ref.b)?.nom}` : d.t === 'ded' ? `${P.get(d.target)?.nom ?? ''} est ${d.lab} de ${P.get(d.source)?.nom ?? ''} (déduit)` : ''));
+  const ltitle = d => (d.t === 'co' ? `${plural(d.w, 'évènement partagé', 'évènements partagés')} : ${d.evs.map(e => e.titre).join(', ')}` : d.t === 'rel' ? `${P.get(d.ref.a)?.nom} — ${linkLabel(d.ref, d.ref.a)} — ${P.get(d.ref.b)?.nom}` : d.t === 'ded' ? `${P.get(d.target)?.nom ?? ''} est ${d.lab} de ${P.get(d.source)?.nom ?? ''} (déduit)` : '');
+  link.append('title').text(ltitle);
+  // Zone de clic plus large que le trait : cliquer un lien l'identifie dans la fiche.
+  const hit = root.append('g').selectAll('line').data(V.links).join('line').attr('class', 'lkhit')
+    .on('click', (e, d) => { e.stopPropagation(); selL = d; sel = null; hl(); panel(); });
+  hit.append('title').text(d => ltitle(d) + ' (cliquer pour le détail)');
   const node = root.append('g').selectAll('g').data(V.nodes).join('g').attr('class', d => 'nd ' + d.k)
-    .on('click', (e, d) => { e.stopPropagation(); sel = d.id; hl(); panel(); });
+    .on('click', (e, d) => { e.stopPropagation(); sel = d.id; selL = null; hl(); panel(); });
   const pn = node.filter(d => d.k === 'p');
   pn.append('circle').attr('r', d => d.r).attr('fill', d => color(d.c)).attr('stroke', d => (d.c2 ? color(d.c2) : 'var(--bg)')).attr('stroke-width', d => (d.c2 ? 3.5 : 2));
   // Photo : un disque d'image découpé, posé sur le cercle coloré (qui reste visible en contour).
@@ -154,7 +160,8 @@ function drawGraph() {
     .on('tick', () => {
       link.attr('x1', d => d.source.x).attr('y1', d => d.source.y)
         .attr('x2', d => { if (!arrow(d)) return d.target.x; const dx = d.target.x - d.source.x, L = Math.hypot(dx, d.target.y - d.source.y) || 1; return d.target.x - dx / L * (d.target.r + 3); })
-        .attr('y2', d => { if (!arrow(d)) return d.target.y; const dy = d.target.y - d.source.y, L = Math.hypot(d.target.x - d.source.x, dy) || 1; return d.target.y - dy / L * (d.target.r + 3); }); node.attr('transform', d => `translate(${d.x},${d.y})`); for (const n of V.nodes) pos.set(n.id, { x: n.x, y: n.y }); });
+        .attr('y2', d => { if (!arrow(d)) return d.target.y; const dy = d.target.y - d.source.y, L = Math.hypot(d.target.x - d.source.x, dy) || 1; return d.target.y - dy / L * (d.target.r + 3); });
+      hit.attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y); node.attr('transform', d => `translate(${d.x},${d.y})`); for (const n of V.nodes) pos.set(n.id, { x: n.x, y: n.y }); });
   hl(); panel();
 }
 /** Distance (en liens du graphe affiché) de chaque nœud à `from` : Map(id → nombre d'étapes). */
@@ -176,6 +183,14 @@ function hl() {
     return;
   }
   root.selectAll('.onpath').classed('onpath', false);
+  root.selectAll('.lk').classed('lsel', d => d === selL);
+  if (selL) {
+    const ends = new Set([selL.source.id, selL.target.id]);
+    root.selectAll('.nd, .lk').style('opacity', null);
+    root.selectAll('.nd').classed('dim', d => !ends.has(d.id)).classed('on', d => ends.has(d.id));
+    root.selectAll('.lk').classed('dim', d => d !== selL);
+    return;
+  }
   if (sel && F.dist) {
     // Distance à la personne choisie : nombre d'étapes affiché sur chaque personne, et estompage progressif.
     const d = hops(sel), op = n => (n == null ? .12 : [1, 1, .8, .55, .4][n] ?? .3);
@@ -190,7 +205,22 @@ function hl() {
   root.selectAll('.nd').classed('dim', d => sel && !near.has(d.id)).classed('on', d => d.id === sel);
   root.selectAll('.lk').classed('dim', d => sel && d.source.id !== sel && d.target.id !== sel);
 }
-function focusNode(id) { sel = id; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
+const linkKey = l => [l.t, l.lt || '', l.ref?.id || '', ...[l.source.id ?? l.source, l.target.id ?? l.target].sort()].join('|');
+/** Fiche d'un lien cliqué dans le graphe : son type (avec sa couleur), les deux personnes et, pour un lien direct, ses outils. */
+function linkPanel(l) {
+  const Pm = pById();
+  const who = n => (n.k === 'p' || !n.k ? `<button class="link" data-act="sel" data-id="${esc(n.id)}">${esc(n.label)}</button>` : esc(n.label));
+  let title, color = 'var(--mute)', body = '';
+  if (l.t === 'rel') {
+    const t = LT.get(l.lt); color = LINK_COLORS[l.lt] || color; title = t?.nom || 'Lien direct';
+    const x = Pm.get(l.ref.a), y = Pm.get(l.ref.b);
+    body = `<p style="margin:0">${esc(x?.nom || '?')} est <b>${esc(roleOf(l.ref, l.ref.a))}</b> ${esc(y?.nom || '?')}${l.ref.libelle ? ` · ${esc(l.ref.libelle)}` : ''}</p>${!x?._o || x._w ? `<div class="btns">${linkTools(l.ref)}</div>` : ''}`;
+  } else if (l.t === 'ded') { title = 'Parenté déduite'; body = `<p style="margin:0">${esc(l.target.label)} est <b>${esc(l.lab)}</b> de ${esc(l.source.label)}</p><p class="note" style="margin:4px 0 0">Déduite des liens enregistrés : à confirmer depuis la fiche.</p>`; }
+  else if (l.t === 'co') { title = plural(l.w, 'évènement partagé', 'évènements partagés'); body = `<ul class="list">${l.evs.map(e => `<li>${esc(e.titre)}<small>${fdate(e.date)}</small></li>`).join('')}</ul>`; }
+  else { title = 'Participation'; body = ''; }
+  return `<div class="box lkbox" style="--lc:${color}"><h3><i class="dot" style="background:${color}"></i> ${esc(title)}</h3><p style="margin:0 0 8px">${who(l.source)} — ${who(l.target)}</p>${body}<div class="btns"><button type="button" class="sm ghost" data-act="lkx">Fermer</button></div></div>`;
+}
+function focusNode(id) { sel = id; selL = null; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
 /* ---------- pièces jointes : affichage ---------- */
 /* ---------- parentés déduites : confirmer, ajuster, rejeter ---------- */
@@ -316,6 +346,7 @@ function panel() {
 }
 function panelInner() {
   const P = $('#panel'); if (!V) { P.innerHTML = ''; return; }
+  if (selL) { P.innerHTML = linkPanel(selL); return; }
   const C = V.C, chip = id => (C.has(id) ? `<span class="chip"><i class="dot" style="background:${col(C.get(id).couleur)}"></i>${esc(C.get(id).nom)}</span>` : '');
   const n = sel && V.byId.get(sel);
   if (n && n.k === 'p') {
@@ -1501,6 +1532,7 @@ document.addEventListener('click', e => {
     sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
     show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
     evall: () => { F.ev = null; filters(); drawGraph(); },
+    lkx: () => { selL = null; hl(); panel(); },
     pathg: () => showPathInGraph(), pathx: () => { HLPATH = null; hl(); panel(); },
     review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), icsdl: () => icsAct('icsdl'), icscopy: () => icsAct('icscopy'), icsnew: () => icsAct('icsnew'), icsdel: () => icsAct('icsdel'), restore: () => doRestore(id), hist: () => openHist(0), histp: () => openHist(+id), undo: () => doUndo(id), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),

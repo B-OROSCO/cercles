@@ -785,3 +785,17 @@ html.compact .tl-it { padding: 2px 0; font-size: 14px; }
 html.compact .list .link, html.compact .facts .link { font-size: 13.5px; }
 html.compact .visf { gap: 4px; }
 html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px; }
+
+/* graphe : liens cliquables */
+.lkhit { stroke: transparent; stroke-width: 12px; cursor: pointer; pointer-events: stroke; }
+.lk.lsel { stroke-opacity: 1; stroke-width: 5px; }
+.lk.co.lsel, .lk.ded.lsel, .lk.pe.lsel { stroke: var(--ink); }
+.lkbox { border-left: 4px solid var(--lc, var(--line)); }
+
+/* graphe : la fiche reste en place quand on fait défiler la page */
+@media (min-width: 1101px) and (min-height: 560px) {
+  .gwrap:not(.fs-on) .side-p { position: sticky; top: calc(var(--toph, 0px) + 12px); align-self: start; max-height: calc(100vh - var(--toph, 0px) - 24px); }
+  .gwrap:not(.fs-on) .side-p > #panel { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; padding-right: 4px; scrollbar-width: thin; }
+}
+.foldable .lkbox > h3.fh { justify-content: flex-start; }
+.foldable .lkbox > h3.fh::after { margin-left: auto; }
