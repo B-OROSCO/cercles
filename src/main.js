@@ -19,6 +19,7 @@ import { shortestPath } from './path.js';
 import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
 import { initPrefs } from './prefs.js';
+import { initBlocks } from './blocks.js';
 import { initSearch } from './search.js';
 import { toGedcom, parseGedcom } from './gedcom.js';
 import { VIS, visOf, visBadge, nextVis, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
@@ -1871,6 +1872,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !doc
 new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }).observe($('#fig'));
 initFold();
 initPrefs();
+initBlocks($('#filters'));
 initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = a; b.dataset.id = id; document.body.append(b); b.click(); b.remove(); } });
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });

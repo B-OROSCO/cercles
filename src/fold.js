@@ -31,6 +31,13 @@ export function initFold() {
   // Le bandeau reste visible en haut : sa hauteur sert aux éléments collants placés dessous.
   const top = document.getElementById('top');
   if (top && 'ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--toph', top.offsetHeight + 'px')).observe(top);
+  // Le graphe reste collé à l'écran pendant le défilement, centré dans la place laissée sous le bandeau.
+  const fb = document.querySelector('#v-graphe .figbox');
+  const fig = fb?.querySelector('.fig');
+  if (fb && fig && 'ResizeObserver' in window) new ResizeObserver(() => {
+    const r = document.documentElement.style;
+    r.setProperty('--figh', fb.offsetHeight + 'px'); r.setProperty('--figx', (fb.offsetHeight - fig.offsetHeight) + 'px');
+  }).observe(fb);
   for (const root of document.querySelectorAll('.foldable')) {
     applyBoxes(root);
     new MutationObserver(() => applyBoxes(root)).observe(root, { childList: true, subtree: true });

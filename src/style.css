@@ -717,3 +717,71 @@ td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 .slides figcaption { color: #e6ebf2; font-size: 14px; }
 .slides button { background: transparent; border: 0; color: #fff; font-size: 40px; min-height: 64px; }
 .slides .sl-x { position: absolute; top: 8px; right: 8px; font-size: 24px; }
+
+/* graphe collant : reste visible et centré quand on fait défiler les colonnes latérales */
+@media (min-width: 1101px) and (min-height: 560px) {
+  .gwrap:not(.fs-on) .figbox { position: sticky; align-self: start; top: calc(var(--toph, 0px) + max(8px, (100vh - var(--toph, 0px) - var(--figh, 0px)) / 2)); }
+  .gwrap:not(.fs-on) .fig { height: clamp(360px, calc(100vh - var(--toph, 0px) - var(--figx, 110px) - 16px), 820px); }
+}
+
+/* blocs réordonnables (filtres du graphe) */
+.bgrip { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -2px 6px -2px -4px; border-radius: 6px; color: var(--mute); cursor: grab; touch-action: none; flex: none; }
+.bgrip::before { content: "⠿"; font: 400 16px/1 Inter, system-ui, sans-serif; }
+.bgrip:hover { background: var(--line); color: var(--ink); }
+.foldable .box > h3.fh:has(.bgrip) { justify-content: flex-start; }
+.foldable .box > h3.fh:has(.bgrip)::after { margin-left: auto; }
+.bdragging, .bdragging * { cursor: grabbing !important; user-select: none; }
+.box.bdrag { outline: 2px dashed var(--acc); outline-offset: 2px; opacity: .85; }
+
+/* logo à gauche des onglets quand le bandeau est réduit */
+.bmini { display: none; margin: 0 8px 6px 0; align-self: center; }
+.top.folded .bmini { display: flex; }
+@media (max-width: 700px) { .top.folded .bmini { margin-bottom: 0; } }
+
+/* affichage compact : resserre aussi la fiche, les filtres, les cercles et les autres blocs */
+html.compact .gwrap { gap: 12px; padding-top: 12px; padding-bottom: 24px; }
+html.compact .rwrap { gap: 12px; }
+html.compact .box { padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; }
+html.compact .box h3 { font-size: 13.5px; margin-bottom: 6px; }
+html.compact .foldable .box.shut { padding-bottom: 8px; }
+html.compact .ck { min-height: 24px; font-size: 13.5px; gap: 6px; }
+html.compact .ck input { width: 15px; height: 15px; }
+html.compact .evlist .ck { font-size: 13px; padding: 1px 0; }
+html.compact .evlist small, html.compact .list small { font-size: 12px; }
+html.compact .dates input, html.compact .box select { min-height: 30px; font-size: 13px; }
+html.compact .list li { padding-block: 3px; font-size: 13px; }
+html.compact .panel h2 { font-size: 18px; margin-bottom: 2px; }
+html.compact .who { gap: 10px; margin-bottom: 4px; }
+html.compact .who .ava { --s: 44px !important; width: 44px; height: 44px; }
+html.compact .facts { gap: 1px 10px; margin-top: 6px; font-size: 13px; }
+html.compact .note { font-size: 12px; }
+html.compact .chips { gap: 4px; }
+html.compact .btns { gap: 6px; margin-top: 8px; }
+html.compact .meter { height: 4px; margin-top: 3px; }
+html.compact button { min-height: 36px; padding: 0 12px; }
+html.compact button.sm, html.compact .sm { min-height: 28px; padding: 0 8px; font-size: 13px; }
+html.compact .link, html.compact .bgrip, html.compact .slides button { min-height: 0; padding: 0; }
+html.compact .srail { min-height: 24px; }
+html.compact .figbar { margin-bottom: 6px; }
+html.compact .figbar input, html.compact .bar input { min-height: 34px; font-size: 14px; }
+html.compact .bar { margin-bottom: 10px; }
+html.compact .bar h2 { font-size: 22px; }
+html.compact .wrap { padding-bottom: 24px; }
+html.compact .grid2 { gap: 12px; }
+html.compact textarea { font-size: 13px; padding: 6px 8px; }
+html.compact .soon { gap: 4px; margin-bottom: 10px; }
+html.compact .soon .chip { font-size: 13px; padding: 2px 10px 2px 2px; }
+html.compact .empty { padding: 14px; }
+html.compact nav a { padding: 6px 11px; font-size: 14px; }
+html.compact .top h1 { font-size: 17px; }
+html.compact .tbar { min-height: 32px; }
+html.compact #fm { padding: 14px; }
+html.compact #fm h3 { font-size: 18px; margin-bottom: 8px; }
+html.compact #fm label.f { margin-bottom: 6px; font-size: 13px; }
+html.compact #fm label.f input, html.compact #fm label.f select, html.compact #fm label.f textarea { min-height: 34px; padding: 4px 8px; font-size: 14px; }
+html.compact .cal-d { min-height: 72px; }
+html.compact .cal-h div { padding: 4px; }
+html.compact .tl-it { padding: 2px 0; font-size: 14px; }
+html.compact .list .link, html.compact .facts .link { font-size: 13.5px; }
+html.compact .visf { gap: 4px; }
+html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px; }
