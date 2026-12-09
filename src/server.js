@@ -174,31 +174,112 @@ export async function flush() {
 const privacyBox = () => `<details class="privacy"><summary>Confidentialité</summary>${privacyHTML({ contact: S.contact })}</details>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const loginBox = () => {
+  let el = document.getElementById('login');
+  if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.append(el); }
+  el.hidden = false;
+  return el;
+};
+const remember = (checked = false) => `<label class="lcheck"><input type="checkbox" name="souvenir"${checked ? ' checked' : ''}> Se souvenir de moi sur cet appareil</label>
+  <p class="note lhint">30 jours sans avoir à se reconnecter. À éviter sur un ordinateur partagé.</p>`;
+/** Connexion réussie : l'écran disparaît et la promesse est résolue avec l'utilisateur. */
+const done = (el, r, resolve) => { S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user); };
+const LINK_GONE = 'Ce lien n\'est plus valable (il sert une seule fois et expire vite). Demandez-en un nouveau.';
+
 /** Affiche l'écran de connexion et résout avec l'utilisateur connecté. */
-export function loginScreen(message = '') {
+export function loginScreen(message = '', email = '') {
   return new Promise(resolve => {
-    let el = document.getElementById('login');
-    if (!el) { el = document.createElement('div'); el.id = 'login'; document.body.append(el); }
-    el.hidden = false;
+    const el = loginBox();
+    const show = (msg, mail) => {
+      el.innerHTML = `<form class="lbox" novalidate>
+        <h1>Cercles de relations</h1>
+        <p class="note">${esc(msg || 'Connectez-vous pour accéder à vos cercles.')}</p>
+        <label>E-mail<input name="email" type="email" autocomplete="username" required value="${esc(mail)}"></label>
+        <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+        ${remember()}
+        <p class="msg" role="alert"></p>
+        <button class="pri">Se connecter</button>
+        <p class="llinks"><button type="button" class="link" data-l="reinit">Mot de passe oublié ?</button>
+          <button type="button" class="link" data-l="connexion">Recevoir un lien de connexion par e-mail</button></p>
+        ${privacyBox()}
+      </form>`;
+      const f = el.querySelector('form'), m = el.querySelector('.msg');
+      (mail ? f.password : f.email).focus();
+      el.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => askLink(b.dataset.l, f.email.value.trim())));
+      f.addEventListener('submit', async e => {
+        e.preventDefault(); m.textContent = '';
+        const b = f.querySelector('button.pri'); b.disabled = true;
+        try { done(el, await api('login', { email: f.email.value.trim(), password: f.password.value, souvenir: f.souvenir.checked }), resolve); }
+        catch (err) { m.textContent = err.message; f.password.select(); }
+        b.disabled = false;
+      });
+    };
+    /** Mot de passe oublié ou connexion sans mot de passe : un lien est envoyé par e-mail. */
+    const askLink = (kind, mail) => {
+      const reinit = kind === 'reinit';
+      el.innerHTML = `<form class="lbox" novalidate>
+        <h1>${reinit ? 'Mot de passe oublié' : 'Connexion sans mot de passe'}</h1>
+        <p class="note">${reinit
+          ? 'Indiquez l\'adresse de votre compte : vous recevrez un lien pour choisir un nouveau mot de passe (valable 1 heure).'
+          : 'Indiquez l\'adresse de votre compte : vous recevrez un lien qui vous connecte directement (valable 15 minutes, une seule fois).'}</p>
+        <label>E-mail<input name="email" type="email" autocomplete="username" required value="${esc(mail)}"></label>
+        <p class="msg" role="alert"></p>
+        <button class="pri">Recevoir le lien</button>
+        <p class="llinks"><button type="button" class="link" data-back>Retour à la connexion</button></p>
+      </form>`;
+      const f = el.querySelector('form'), m = el.querySelector('.msg');
+      f.email.focus();
+      el.querySelector('[data-back]').addEventListener('click', () => show('', f.email.value.trim()));
+      f.addEventListener('submit', async e => {
+        e.preventDefault(); m.textContent = '';
+        const v = f.email.value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { m.textContent = 'Adresse e-mail invalide.'; return; }
+        const b = f.querySelector('button.pri'); b.disabled = true;
+        try {
+          await api('lien_email', { email: v, kind });
+          el.querySelector('.lbox').innerHTML = `<h1>Regardez vos e-mails</h1>
+            <p>Si un compte existe pour <b>${esc(v)}</b>, un e-mail vient de lui être envoyé avec ${reinit ? 'un lien pour choisir un nouveau mot de passe' : 'un lien de connexion'}.</p>
+            <p class="note">Il peut mettre quelques minutes à arriver : pensez à regarder dans les courriers indésirables. Vous pouvez fermer cette page.</p>
+            <p class="llinks"><button type="button" class="link" data-back>Retour à la connexion</button></p>`;
+          el.querySelector('[data-back]').addEventListener('click', () => show('', v));
+        } catch (err) { m.textContent = err.message; b.disabled = false; }
+      });
+    };
+    show(message, email);
+  });
+}
+
+/** Lien reçu par e-mail : #reinit=… (nouveau mot de passe) ou #connexion=… (connexion directe). */
+export async function linkScreen(kind, token) {
+  const el = loginBox();
+  let info;
+  try { info = await api(`lien&k=${kind}&t=${encodeURIComponent(token)}`); }
+  catch (e) { return loginScreen(e.status === 404 ? e.message : ''); }
+  return new Promise(resolve => {
+    const reinit = kind === 'reinit';
     el.innerHTML = `<form class="lbox" novalidate>
-      <h1>Cercles de relations</h1>
-      <p class="note">${esc(message || 'Connectez-vous pour accéder à vos cercles.')}</p>
-      <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
-      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+      <h1>${reinit ? 'Nouveau mot de passe' : 'Connexion'}</h1>
+      <p class="note">Compte : <b>${esc(info.email)}</b></p>
+      ${reinit ? `<input type="email" name="email" value="${esc(info.email)}" autocomplete="username" hidden>
+      <label>Nouveau mot de passe (10 caractères minimum)<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>Nouveau mot de passe, à nouveau<input name="p2" type="password" autocomplete="new-password" required></label>
+      <p class="note">Vos autres appareils mémorisés seront déconnectés.</p>` : ''}
+      ${remember()}
       <p class="msg" role="alert"></p>
-      <button class="pri">Se connecter</button>
-      ${privacyBox()}
+      <button class="pri">${reinit ? 'Enregistrer et me connecter' : 'Me connecter'}</button>
     </form>`;
     const f = el.querySelector('form'), m = el.querySelector('.msg');
-    f.email.focus();
+    (reinit ? f.p1 : f.querySelector('button.pri')).focus();
     f.addEventListener('submit', async e => {
       e.preventDefault(); m.textContent = '';
-      const b = f.querySelector('button'); b.disabled = true;
-      try {
-        const r = await api('login', { email: f.email.value.trim(), password: f.password.value });
-        S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user);
-      } catch (err) { m.textContent = err.message; f.password.select(); }
-      b.disabled = false;
+      if (reinit && f.p1.value.length < 10) { m.textContent = 'Le mot de passe doit faire au moins 10 caractères.'; return; }
+      if (reinit && f.p1.value !== f.p2.value) { m.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
+      const b = f.querySelector('button.pri'); b.disabled = true;
+      try { done(el, await api(kind, reinit ? { token, password: f.p1.value, souvenir: f.souvenir.checked } : { token, souvenir: f.souvenir.checked }), resolve); }
+      catch (err) {
+        if (err.status === 404) { resolve(await loginScreen(LINK_GONE, info.email)); return; }
+        m.textContent = err.message; b.disabled = false;
+      }
     });
   });
 }
@@ -227,6 +308,7 @@ export async function invitationScreen(token) {
       <label>Mot de passe (10 caractères minimum)<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
       <label>Mot de passe, à nouveau<input name="p2" type="password" autocomplete="new-password" required></label>
       <p class="msg" role="alert"></p>
+      ${remember()}
       <p class="note">Votre compte sert à consulter et partager des cercles de proches. Lisez ci-dessous comment ces données sont gérées.</p>
       <button class="pri">Activer mon compte</button>
       ${privacyBox()}
@@ -238,7 +320,7 @@ export async function invitationScreen(token) {
       if (f.p1.value.length < 10) { m.textContent = 'Le mot de passe doit faire au moins 10 caractères.'; return; }
       if (f.p1.value !== f.p2.value) { m.textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
       const b = f.querySelector('button'); b.disabled = true;
-      try { const r = await api('accept', { token, password: f.p1.value }); S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user); }
+      try { done(el, await api('accept', { token, password: f.p1.value, souvenir: f.souvenir.checked }), resolve); }
       catch (err) { m.textContent = err.message; }
       b.disabled = false;
     });
