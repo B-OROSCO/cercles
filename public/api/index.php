@@ -1,33 +1,41 @@
 <?php
 // API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
 // |hist|undo|backups|backup_get|restore|reminders|reminders_set|ics|cron
+// |lien|lien_email|reinit|connexion|appareils|mail_cfg (accès : acces.php)
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/suivi.php';
+require __DIR__ . '/acces.php';
 
 $a = $_GET['a'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+if ($a === 'lien' && cx_installed()) { try { lien_info(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 if ($a === 'invitation' && cx_installed()) { try { invitation_info(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 if ($a === 'session') {
     if (!cx_installed()) cx_json(['installed' => false, 'user' => null]);
     try { $u = cx_user(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); }
     // Rappels par e-mail de la semaine (une fois par semaine, au premier passage).
-    if ($u) { try { cx_reminders_run(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); } }
+    if ($u) { try { cx_note_app_url($u); cx_reminders_run(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); } }
     cx_json(['installed' => true, 'user' => $u, 'contact' => $u ? cx_contact() : null]);
 }
 if (!cx_installed()) cx_fail('Application non installée.', 503);
 // Agenda iCal et tâche planifiée : sans connexion, protégés par un jeton.
 if ($a === 'ics' || $a === 'cron') { try { $a === 'ics' ? ics() : cron(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 // Lecture seule en GET ; tout ce qui modifie passe par POST, avec l'en-tête de l'application.
-const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup', 'hist', 'backups', 'backup_get', 'reminders'];
+const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup', 'hist', 'backups', 'backup_get', 'reminders', 'appareils', 'mail_cfg'];
 if (!in_array($a, CX_GET, true) && $method !== 'POST') cx_fail('Méthode non autorisée.', 405);
 if ($method !== 'GET') cx_require_app_header();
 
 try {
     switch ($a) {
         case 'login': login(); break;
-        case 'logout': cx_logout_session(); cx_json(['ok' => true]);
+        case 'logout': cx_remember_forget(); cx_logout_session(); cx_json(['ok' => true]);
+        case 'lien_email': lien_email(); break;
+        case 'reinit': reinit(); break;
+        case 'connexion': connexion(); break;
+        case 'appareils': appareils(cx_require_user()); break;
+        case 'mail_cfg': mail_cfg(cx_require_admin()); break;
         case 'data': data(cx_require_user()); break;
         case 'sync': sync(cx_require_user()); break;
         case 'profile': profile(cx_require_user()); break;
@@ -66,7 +74,7 @@ function login(): void {
     $email = strtolower(trim((string)($b['email'] ?? '')));
     // Essais comptés par adresse IP et par compte (empreinte de l'e-mail, rangée dans la même colonne).
     $acct = 'u:' . substr(hash('sha256', $email), 0, 40);
-    $st = $db->prepare('SELECT SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END), SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END) FROM cx_attempts WHERE ip IN (?, ?)');
+    $st = $db->prepare('SELECT SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END) AS n_ip, SUM(CASE WHEN ip = ? THEN 1 ELSE 0 END) AS n_compte FROM cx_attempts WHERE ip IN (?, ?)');
     $st->execute([$ip, $acct, $ip, $acct]);
     $r = $st->fetch(PDO::FETCH_NUM) ?: [0, 0];
     $r = array_values((array)$r);
@@ -87,8 +95,8 @@ function login(): void {
     if (password_needs_rehash($u['pass'], PASSWORD_DEFAULT)) {
         $db->prepare('UPDATE cx_users SET pass = ? WHERE id = ?')->execute([password_hash((string)$b['password'], PASSWORD_DEFAULT), $u['id']]);
     }
-    cx_login_session((int)$u['id']);
-    try { cx_cleanup(); cx_hist_cleanup(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); }
+    cx_open((int)$u['id'], !empty($b['souvenir']));
+    try { cx_cleanup(); cx_hist_cleanup(); cx_note_app_url(cx_user() ?? ['role' => '']); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); }
     cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 
@@ -245,6 +253,9 @@ function password(array $u): void {
     $new = (string)($b['nouveau'] ?? '');
     if (strlen($new) < 10) cx_fail('Le nouveau mot de passe doit faire au moins 10 caractères.');
     cx_db()->prepare('UPDATE cx_users SET pass = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $u['id']]);
+    // Nouveau mot de passe : les autres appareils mémorisés et les liens en cours ne valent plus.
+    cx_remember_revoke((int)$u['id'], true);
+    cx_db()->prepare('DELETE FROM cx_links WHERE user_id = ?')->execute([$u['id']]);
     cx_json(['ok' => true]);
 }
 
@@ -382,7 +393,7 @@ function accept(): void {
     $p = (string)($b['password'] ?? '');
     if (strlen($p) < 10) cx_fail('Le mot de passe doit faire au moins 10 caractères.');
     cx_db()->prepare('UPDATE cx_users SET pass = ?, invite_token = NULL, invite_expires = NULL WHERE id = ?')->execute([password_hash($p, PASSWORD_DEFAULT), $u['id']]);
-    cx_login_session((int)$u['id']);
+    cx_open((int)$u['id'], !empty($b['souvenir']));
     cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 /** Compte créé depuis une personne : { personne_id, email, partages: [{ cercle, droit }] }. */

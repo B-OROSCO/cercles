@@ -9,10 +9,11 @@ ini_set('display_errors', '0');
 const CX_COLLS = ['cercles', 'personnes', 'evenements', 'liens'];
 const CX_MAX_FILE = 25 * 1024 * 1024;
 const CX_QUOTA = 500 * 1024 * 1024;   // pièces jointes par compte
-const CX_SCHEMA = 4;
+const CX_SCHEMA = 5;
 const CX_IDLE = 4 * 3600;             // déconnexion après 4 h sans activité
 const CX_MAX_SESSION = 7 * 86400;     // et au plus tard 7 jours après la connexion
 const CX_INVITE_KEEP = 180 * 86400;   // invitation jamais acceptée : compte supprimé 6 mois après
+const CX_REMEMBER = 30 * 86400;       // « Se souvenir de moi » : 30 jours après la dernière visite
 /** Fichier à déposer soi-même par FTP dans api/ pour autoriser install.php (jamais publié par GitHub). */
 const CX_INSTALL_KEY = 'AUTORISER-INSTALLATION';
 
@@ -176,6 +177,8 @@ function cx_require_app_header(): void {
 }
 function cx_user(): ?array {
     cx_session();
+    // Pas de session ouverte : l'appareil a peut-être été mémorisé (« Se souvenir de moi », voir acces.php).
+    if (empty($_SESSION['uid']) && function_exists('cx_remember_restore')) cx_remember_restore();
     if (empty($_SESSION['uid'])) return null;
     $st = cx_db()->prepare('SELECT id, email, role, personne_id FROM cx_users WHERE id = ?');
     $st->execute([$_SESSION['uid']]);
@@ -264,6 +267,29 @@ function cx_schema(bool $pg): array {
             kind VARCHAR(10) NOT NULL,
             token VARCHAR(64) NOT NULL,
             PRIMARY KEY (user_id, kind)
+        )$end",
+        // Appareils mémorisés (« Se souvenir de moi ») : seule l'empreinte du jeton est gardée.
+        "CREATE TABLE IF NOT EXISTS cx_remember (
+            selector CHAR(24) PRIMARY KEY,
+            user_id INT NOT NULL,
+            hash CHAR(64) NOT NULL,
+            prev CHAR(64) NULL,
+            rotated $ts NULL,
+            expires $ts NOT NULL,
+            created $ts NOT NULL,
+            appareil VARCHAR(60) NOT NULL DEFAULT ''
+        )$end",
+        // Liens envoyés par e-mail (nouveau mot de passe, connexion sans mot de passe) : à usage unique, empreinte seulement.
+        "CREATE TABLE IF NOT EXISTS cx_links (
+            token CHAR(64) PRIMARY KEY,
+            user_id INT NOT NULL,
+            kind VARCHAR(10) NOT NULL,
+            expires $ts NOT NULL
+        )$end",
+        // Réglages du serveur (adresse d'expédition des e-mails, adresse du site).
+        "CREATE TABLE IF NOT EXISTS cx_settings (
+            k VARCHAR(40) PRIMARY KEY,
+            v VARCHAR(255) NOT NULL
         )$end",
     ];
     // Index à part (PostgreSQL n'accepte pas INDEX dans CREATE TABLE ; MariaDB accepte IF NOT EXISTS ici).
@@ -416,7 +442,7 @@ function cx_delete_account(int $id): void {
     $f->execute([$id]);
     $paths = $f->fetchAll(PDO::FETCH_COLUMN);
     $db->beginTransaction();
-    foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_hist WHERE owner_id = ?', 'DELETE FROM cx_tokens WHERE user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
+    foreach (['DELETE FROM cx_files WHERE owner_id = ?', 'DELETE FROM cx_items WHERE owner_id = ?', 'DELETE FROM cx_prefs WHERE user_id = ?', 'DELETE FROM cx_shares WHERE owner_id = ? OR user_id = ?', 'DELETE FROM cx_hist WHERE owner_id = ?', 'DELETE FROM cx_tokens WHERE user_id = ?', 'DELETE FROM cx_remember WHERE user_id = ?', 'DELETE FROM cx_links WHERE user_id = ?', 'DELETE FROM cx_users WHERE id = ?'] as $sql) {
         $db->prepare($sql)->execute(substr_count($sql, '?') === 2 ? [$id, $id] : [$id]);
     }
     $db->commit();
@@ -439,4 +465,6 @@ function cx_cleanup(): void {
     $st->execute([cx_time(-CX_INVITE_KEEP), cx_time()]);
     foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) cx_delete_account((int)$id);
     $db->prepare("UPDATE cx_users SET invite_token = NULL, invite_expires = NULL WHERE invite_token IS NOT NULL AND invite_expires < ? AND pass NOT LIKE '!%'")->execute([cx_time()]);
+    $db->prepare('DELETE FROM cx_remember WHERE expires < ?')->execute([cx_time()]);
+    $db->prepare('DELETE FROM cx_links WHERE expires < ?')->execute([cx_time()]);
 }

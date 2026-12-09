@@ -10,13 +10,16 @@ import '@fontsource/inter/latin-ext-500.css';
 import '@fontsource/inter/latin-ext-600.css';
 import '@fontsource/sora/latin-ext-500.css';
 import '@fontsource/sora/latin-ext-600.css';
-import { S, detect, api, loginScreen, invitationScreen, notInstalledScreen } from './server.js';
+import { S, detect, api, loginScreen, invitationScreen, linkScreen, notInstalledScreen } from './server.js';
 
 async function start() {
   if (await detect()) {
     if (!S.installed) { notInstalledScreen(); return; }
-    const inv = location.hash.match(/^#invitation=([a-f0-9]{48})$/);
-    if (inv) { history.replaceState(null, '', location.pathname + location.search); await invitationScreen(inv[1]); }
+    // Liens reçus par e-mail : le jeton est dans l'ancre (#…), jamais envoyé au serveur dans l'adresse ni gardé dans l'historique.
+    const h = location.hash.match(/^#(invitation|reinit|connexion)=([a-f0-9]{48})$/);
+    if (h) history.replaceState(null, '', location.pathname + location.search);
+    if (h?.[1] === 'invitation') await invitationScreen(h[2]);
+    else if (h && (h[1] === 'reinit' || !S.user)) await linkScreen(h[1], h[2]);
     else if (!S.user) await loginScreen();
     S.data = await api('data');
   }

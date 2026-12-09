@@ -1768,7 +1768,10 @@ function openAcct() {
       <label>Mot de passe actuel <input name="pa" type="password" autocomplete="current-password"></label>
       <label>Nouveau (10 caractères minimum) <input name="pn" type="password" autocomplete="new-password"></label>
       <label>Nouveau, à nouveau <input name="pn2" type="password" autocomplete="new-password"></label>
+      <p class="note">Vos autres appareils mémorisés seront déconnectés.</p>
     </fieldset>
+    <fieldset><legend>Appareils mémorisés</legend><div id="devs" class="note">Chargement…</div></fieldset>
+    ${S.user.role === 'admin' ? '<fieldset><legend>E-mails de l\'application</legend><div id="mailcfg" class="note">Chargement…</div></fieldset>' : ''}
     <p class="note"><button type="button" class="sm ghost" data-act="privacy">Confidentialité et vos droits</button> <button type="button" class="sm ghost danger" data-act="delme">Supprimer mon compte</button></p>
     ${hasLocal ? '<p class="note">Une ancienne copie des données est conservée dans ce navigateur. <button type="button" class="sm" data-act="clearlocal">L\'effacer de ce navigateur</button></p>' : ''}
     <p class="msg" id="err"></p>`,
@@ -1784,6 +1787,36 @@ function openAcct() {
     } catch (e) { err.textContent = e.message; return false; }
     renderBanner(); all(); if (sel && !String(sel).startsWith('ev:')) panel();
   }, 'Enregistrer', false, '<button type="button" class="ghost danger" data-act="logout">Se déconnecter</button>');
+  devicesBox();
+  if (S.user.role === 'admin') mailBox();
+}
+/** Appareils où l'option « Se souvenir de moi » a été cochée : on peut les oublier un par un ou tous sauf celui-ci. */
+async function devicesBox(r) {
+  const box = fm.querySelector('#devs'); if (!box) return;
+  try { r ??= await api('appareils'); } catch (e) { box.textContent = e.message; return; }
+  const L = r.appareils, autres = L.filter(d => !d.ici).length;
+  box.innerHTML = L.length ? `<ul class="devs">${L.map(d => `<li><b>${esc(d.nom)}</b>${d.ici ? ' <span class="moi">cet appareil</span>' : ''}<br><span>depuis le ${esc(fdt(d.depuis))} · dernière connexion le ${esc(fdt(d.vu))}</span> <button type="button" class="sm ghost" data-dev="${esc(d.id)}">Oublier</button></li>`).join('')}</ul>
+    ${autres ? `<button type="button" class="sm" data-dev="autres">Déconnecter les ${autres > 1 ? `${autres} autres appareils` : 'autres appareils'}</button>` : ''}`
+    : 'Aucun appareil mémorisé. Cochez « Se souvenir de moi » à la connexion pour ne plus avoir à saisir votre mot de passe sur un appareil.';
+  box.querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', async () => {
+    try { devicesBox(await api('appareils', { oublier: b.dataset.dev })); } catch (e) { box.textContent = e.message; }
+  }));
+}
+/** Administrateur : adresse d'expédition des e-mails (mot de passe oublié, lien de connexion, rappels) et e-mail d'essai. */
+async function mailBox(r, msg = '') {
+  const box = fm.querySelector('#mailcfg'); if (!box) return;
+  try { r ??= await api('mail_cfg'); } catch (e) { box.textContent = e.message; return; }
+  box.innerHTML = `<label>Adresse d'expédition <input id="mfrom" type="email" value="${r.perso ? esc(r.from) : ''}" placeholder="${esc(r.from)}" autocomplete="off"></label>
+    <p>Elle doit exister dans votre espace LWS (rubrique e-mails), sinon les messages risquent d'être refusés ou classés en indésirables. Laissez vide pour ${esc(r.from)}.</p>
+    ${r.site ? `<p>Les liens envoyés mènent à ${esc(r.site)}.</p>` : ''}
+    <p><button type="button" class="sm" id="msave">Enregistrer l'adresse</button> <button type="button" class="sm" id="mtest">M'envoyer un e-mail d'essai</button></p>
+    <p class="msg" id="mmsg">${esc(msg)}</p>`;
+  const go = async (body, ok) => {
+    box.querySelector('#mmsg').textContent = 'Envoi…';
+    try { mailBox(await api('mail_cfg', body), ok); } catch (e) { box.querySelector('#mmsg').textContent = e.message; }
+  };
+  box.querySelector('#msave').onclick = () => go({ from: box.querySelector('#mfrom').value.trim() }, 'Adresse enregistrée.');
+  box.querySelector('#mtest').onclick = () => go({ from: box.querySelector('#mfrom').value.trim(), test: true }, `E-mail d'essai envoyé à ${S.user.email}. S'il n'arrive pas, regardez dans les indésirables.`);
 }
 function deleteMe() {
   modal(`<h3>Supprimer mon compte</h3>
