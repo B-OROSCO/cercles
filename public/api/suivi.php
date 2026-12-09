@@ -284,10 +284,8 @@ function cx_reminders_run(bool $force = false): int {
         if (!$l) continue;
         $body = "Bonjour,\n\nLes anniversaires des 7 prochains jours dans vos cercles :\n\n";
         foreach ($l as [$d, $t]) { $x = new DateTimeImmutable($d); $body .= '- ' . $jours[(int)$x->format('w')] . ' ' . (int)$x->format('j') . ' ' . $mois[(int)$x->format('n')] . " : $t\n"; }
-        $body .= "\nPour ne plus recevoir ce message : Données > Rappels, dans l'application.\n" . preg_replace('#api/$#', '', cx_base_url()) . "\n";
-        $host = preg_replace('/^www\./', '', preg_replace('/:\d+$/', '', preg_replace('/[^A-Za-z0-9.:-]/', '', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'))));
-        $h = "From: Cercles <no-reply@$host>\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nMIME-Version: 1.0";
-        if (@mail((string)$u['email'], '=?UTF-8?B?' . base64_encode('Anniversaires de la semaine') . '?=', $body, $h)) $n++;
+        $body .= "\nPour ne plus recevoir ce message : Données > Rappels, dans l'application.\n" . (cx_app_url() ?? preg_replace('#api/$#', '', cx_base_url())) . "\n";
+        if (cx_mail((string)$u['email'], 'Anniversaires de la semaine', $body)) $n++;
     }
     return $n;
 }
