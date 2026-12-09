@@ -222,6 +222,34 @@ function famBox(p) {
   return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li>${V.byId.has(o.id) ? `<button class="link" data-act="sel" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : `<b>${esc(o.nom)}</b>`}<small>${esc(savedLabel(p.id, o.id) || r.label)}${isDirect(p.id, o.id) ? ' · <span class="ok">✓ enregistré</span>' : ' · <i>déduit</i>'}</small>${isDirect(p.id, o.id) ? '' : kinTools(p.id, o.id, r.label)}</li>`; }).join('')}</ul>
     <p class="note" style="margin-top:8px">Déduit des liens parent / enfant, frère / sœur et conjoints. Précisez le genre de chacun pour lire « père » ou « mère ».</p></div>`;
 }
+/** Photos des évènements auxquels la personne a participé, en diaporama. */
+function photosBox(p) {
+  const evs = D.evenements.filter(e => e.participants.includes(p.id)).sort((a, b) => b.date.localeCompare(a.date));
+  const ph = evs.flatMap(e => e.fichiers.filter(isImage).map(f => ({ f, e })));
+  if (!ph.length) return '';
+  return `<div class="box"><h3>Photos (${ph.length})</h3><div class="gallery">${ph.slice(0, 12).map((x, i) => `<a data-fid="${esc(x.f.id)}" data-slide="${i}" data-cap="${esc(`${x.e.titre} · ${fdate(x.e.date)}`)}" title="${esc(x.e.titre)}"><img alt="${esc(x.f.nom)}"></a>`).join('')}</div>
+    ${ph.length > 12 ? `<p class="note">et ${ph.length - 12} autres dans le diaporama</p>` : ''}<button type="button" class="sm" data-slide="0">▶ Diaporama</button>
+    <div hidden class="slide-src">${ph.slice(12).map((x, i) => `<a data-fid="${esc(x.f.id)}" data-slide="${i + 12}" data-cap="${esc(`${x.e.titre} · ${fdate(x.e.date)}`)}"><img alt=""></a>`).join('')}</div></div>`;
+}
+/** Diaporama plein écran : ‹ › ou flèches du clavier, Échap pour fermer. */
+function openSlides(box, start) {
+  const items = [...box.querySelectorAll('a[data-slide]')].sort((a, b) => a.dataset.slide - b.dataset.slide).filter(a => a.href);
+  if (!items.length) return;
+  let i = Math.max(0, Math.min(items.length - 1, start));
+  const ov2 = document.createElement('div'); ov2.className = 'slides'; ov2.setAttribute('role', 'dialog'); ov2.setAttribute('aria-label', 'Diaporama');
+  ov2.innerHTML = '<button type="button" class="sl-x" aria-label="Fermer">✕</button><button type="button" class="sl-p" aria-label="Photo précédente">‹</button><figure><img alt=""><figcaption></figcaption></figure><button type="button" class="sl-n" aria-label="Photo suivante">›</button>';
+  document.body.append(ov2);
+  const show = () => { const a = items[i]; ov2.querySelector('img').src = a.href; ov2.querySelector('figcaption').textContent = `${a.dataset.cap} · ${i + 1} / ${items.length}`; };
+  const close = () => { ov2.remove(); removeEventListener('keydown', key, true); };
+  const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (e.key === 'ArrowRight') { i = (i + 1) % items.length; show(); } else if (e.key === 'ArrowLeft') { i = (i - 1 + items.length) % items.length; show(); } };
+  ov2.addEventListener('click', e => {
+    if (e.target.closest('.sl-x') || e.target === ov2) close();
+    else if (e.target.closest('.sl-n')) { i = (i + 1) % items.length; show(); }
+    else if (e.target.closest('.sl-p')) { i = (i - 1 + items.length) % items.length; show(); }
+  });
+  addEventListener('keydown', key, true); show(); ov2.querySelector('.sl-n').focus();
+}
+document.addEventListener('click', e => { const s = e.target.closest('[data-slide]'); if (!s) return; e.preventDefault(); openSlides(s.closest('.box'), +s.dataset.slide); });
 function filesBox(e) {
   if (!e.fichiers.length) return '';
   const imgs = e.fichiers.filter(isImage), docs = e.fichiers.filter(f => !isImage(f));
@@ -292,10 +320,11 @@ function panelInner() {
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button><button class="sm" data-rtree="${esc(p.id)}">Arbre</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
-      ${famBox(p)}
+      ${photosBox(p)}${famBox(p)}
       ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;
+    hydrateFiles(P);
     return;
   }
   if (n && n.k === 'e') {
@@ -468,7 +497,7 @@ function eventsShown() {
 /* ---------- anniversaires : naissances, mariages et PACS (sans divorce) ---------- */
 const AN = { kind: '', days: 90 };
 /* ---------- chronologie ---------- */
-const CH = { cer: '', personne: '', kinds: new Set(KINDS.map(k => k.id)), recent: false };
+const CH = { cer: '', personne: '', kinds: new Set(KINDS.map(k => k.id)), recent: false, vue: 'liste' };
 const KI = new Map(KINDS.map(k => [k.id, k]));
 function chronoItems() { return timeline(D, { cer: CH.cer, personne: CH.personne, kinds: CH.kinds }); }
 /** Texte d'une entrée de la chronologie ; `who` met en forme un nom. */
@@ -490,12 +519,40 @@ function renderChrono() {
   $('#chrono').innerHTML = `<div class="ch-bar">
       <label class="f inline">Cercle<select id="ch-cer"><option value="">Tous</option>${circleOptions(CH.cer)}<option value="_" ${CH.cer === '_' ? 'selected' : ''}>Sans cercle</option></select></label>
       <label class="f inline">Personne<select id="ch-p" class="psel"><option value="">Toutes</option>${personOptions(D.personnes, CH.personne)}</select></label>${psortToggle()}
-      <button type="button" class="sm" id="ch-ord">${CH.recent ? 'Plus récents d\'abord' : 'Plus anciens d\'abord'} ⇅</button></div>
+      <div class="seg" role="group" aria-label="Affichage"><button type="button" data-chv="liste" aria-pressed="${CH.vue === 'liste'}">Liste</button><button type="button" data-chv="frise" aria-pressed="${CH.vue === 'frise'}">Frise</button></div>
+      <button type="button" class="sm" id="ch-ord" ${CH.vue === 'frise' ? 'hidden' : ''}>${CH.recent ? 'Plus récents d\'abord' : 'Plus anciens d\'abord'} ⇅</button></div>
     <div class="chips ch-kinds">${KINDS.map(k => `<label class="chip"><input type="checkbox" data-chk="${k.id}" ${CH.kinds.has(k.id) ? 'checked' : ''}>${k.icon} ${k.nom}</label>`).join('')}</div>
     <p class="note">${plural(list.length, 'date', 'dates')}${CH.personne ? ` concernant ${esc(P.get(CH.personne)?.nom || '')} <button type="button" class="link" data-chp="">voir tout le monde</button>` : ''}. Cliquez sur un nom pour ne suivre que cette personne.${sansAnnee ? ` Les dates sans année (${plural(sansAnnee, 'naissance', 'naissances')}) ne peuvent pas être placées.` : ''}</p>
-    ${list.length ? `<div class="tl">${[...years].map(([y, its]) => `<section class="tl-y"><h3>${y}</h3><ul>${its.map(it => `<li class="tl-it k-${it.kind}"><span class="tl-d">${esc(dayText(it.date).replace(/ \d{4}$/, ''))}</span><span class="tl-i" title="${esc(KI.get(it.kind).nom)}">${it.kind === 'evenement' ? evIcon(it.ev) : it.kind === 'vie' || it.kind === 'union' ? DT.get(it.type)?.icon || KI.get(it.kind).icon : KI.get(it.kind).icon}</span><span class="tl-t">${chronoText(it, who, P)}${it.kind === 'evenement' ? ` <button type="button" class="sm ghost" data-act="ee" data-id="${esc(it.ev.id)}">Ouvrir</button>` : ''}</span></li>`).join('')}</ul></section>`).join('')}</div>`
+    ${list.length && CH.vue === 'frise' ? '<div class="frise" id="frise"></div>' : list.length ? `<div class="tl">${[...years].map(([y, its]) => `<section class="tl-y"><h3>${y}</h3><ul>${its.map(it => `<li class="tl-it k-${it.kind}"><span class="tl-d">${esc(dayText(it.date).replace(/ \d{4}$/, ''))}</span><span class="tl-i" title="${esc(KI.get(it.kind).nom)}">${it.kind === 'evenement' ? evIcon(it.ev) : it.kind === 'vie' || it.kind === 'union' ? DT.get(it.type)?.icon || KI.get(it.kind).icon : KI.get(it.kind).icon}</span><span class="tl-t">${chronoText(it, who, P)}${it.kind === 'evenement' ? ` <button type="button" class="sm ghost" data-act="ee" data-id="${esc(it.ev.id)}">Ouvrir</button>` : ''}</span></li>`).join('')}</ul></section>`).join('')}</div>`
       : '<p class="empty">Aucune date à afficher. Renseignez des dates de naissance (avec l\'année), de mariage ou des évènements.</p>'}`;
+  if (CH.vue === 'frise' && list.length) drawFrise(list, P);
 }
+/** Frise chronologique : une ligne par famille d'entrées, les années en abscisse ; un clic ouvre l'évènement ou suit la personne. */
+function drawFrise(list, P) {
+  const box = $('#frise'), lanes = KINDS.filter(k => CH.kinds.has(k.id) && list.some(it => it.kind === k.id));
+  const t0 = d3.min(list, it => new Date(it.date)), t1 = d3.max(list, it => new Date(it.date));
+  const y0 = t0.getFullYear(), y1 = t1.getFullYear() + 1, span = Math.max(1, y1 - y0);
+  const L = 150, W = Math.max(box.clientWidth || 900, L + span * 14 + 40), LH = 46, H = lanes.length * LH + 40;
+  const x = d3.scaleTime().domain([new Date(y0, 0, 1), new Date(y1, 0, 1)]).range([L, W - 20]);
+  const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Frise chronologique');
+  const step = span > 150 ? 25 : span > 60 ? 10 : span > 20 ? 5 : 1;
+  svg.append('g').attr('class', 'fr-ax').attr('transform', `translate(0,${H - 24})`).call(d3.axisBottom(x).ticks(d3.timeYear.every(step)).tickFormat(d3.timeFormat('%Y')).tickSizeOuter(0));
+  svg.append('g').selectAll('line').data(x.ticks(d3.timeYear.every(step))).join('line').attr('class', 'fr-grid').attr('x1', d => x(d)).attr('x2', d => x(d)).attr('y1', 6).attr('y2', H - 24);
+  lanes.forEach((k, i) => {
+    const y = 14 + i * LH + LH / 2;
+    svg.append('text').attr('class', 'fr-lane').attr('x', 8).attr('y', y).attr('dy', '.35em').text(`${k.icon} ${k.nom}`);
+    svg.append('line').attr('class', 'fr-track').attr('x1', L).attr('x2', W - 20).attr('y1', y).attr('y2', y);
+    const its = list.filter(it => it.kind === k.id);
+    const g = svg.append('g').selectAll('g').data(its).join('g').attr('class', `fr-it k-${k.id}`).attr('tabindex', 0).attr('role', 'button')
+      .attr('transform', (it, j) => `translate(${x(new Date(it.date))},${y + ((j % 3) - 1) * 9})`)
+      .on('click', (e, it) => (it.ev ? openEvent(it.ev.id) : (CH.personne = it.ids[0], renderChrono())))
+      .on('keydown', (e, it) => { if (e.key === 'Enter') e.currentTarget.dispatchEvent(new MouseEvent('click')); });
+    g.append('circle').attr('r', 6);
+    g.append('title').text(it => `${dayText(it.date)} · ${chronoText(it, id => P.get(id)?.nom || '?', P).replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/&amp;/g, '&')}`);
+  });
+  box.scrollLeft = box.scrollWidth;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-chv]'); if (b) { CH.vue = b.dataset.chv; renderChrono(); } });
 document.addEventListener('change', e => {
   const t = e.target; if (!t.closest('#chrono')) return;
   if (t.id === 'ch-cer') CH.cer = t.value; else if (t.id === 'ch-p') CH.personne = t.value; else if (t.dataset.chk) t.checked ? CH.kinds.add(t.dataset.chk) : CH.kinds.delete(t.dataset.chk); else return;
@@ -1734,6 +1791,7 @@ async function logout() {
   await flush();
   if (pending() && !confirm('Des modifications ne sont pas encore enregistrées sur le serveur. Se déconnecter quand même ?')) return;
   try { await api('logout', {}); } catch { /* ignoré */ }
+  try { await caches?.delete('cercles-api'); } catch { /* ignoré */ }
   location.reload();
 }
 if (S.remote) {

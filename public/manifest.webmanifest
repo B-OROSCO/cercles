@@ -1,0 +1,15 @@
+{
+  "name": "Cercles de relations",
+  "short_name": "Cercles",
+  "description": "Famille, amis, collègues : vos cercles de relations, leurs liens et leurs évènements.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10262d",
+  "theme_color": "#10262d",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

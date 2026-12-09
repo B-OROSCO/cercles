@@ -39,7 +39,7 @@ ServerSignature Off
     Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob:; media-src 'self' blob:; object-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
   </If>
   # La page d'accueil est toujours revérifiée, pour recevoir les mises à jour tout de suite.
-  <FilesMatch "\.html$">
+  <FilesMatch "(\.html|\.webmanifest|^sw\.js)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>

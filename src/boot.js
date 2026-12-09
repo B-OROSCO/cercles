@@ -23,6 +23,12 @@ async function start() {
   document.documentElement.classList.toggle('remote', S.remote);
   await import('./main.js');
 }
+// Application installable (PWA) : le service worker garde le site pour un usage hors ligne (HTTPS uniquement).
+if ('serviceWorker' in navigator && !import.meta.env.DEV) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  // Fichiers déjà chargés par cette visite : le service worker les garde pour la suivante, même hors ligne.
+  navigator.serviceWorker.ready.then(r => setTimeout(() => r.active?.postMessage({ garder: performance.getEntriesByType('resource').map(e => e.name.split('#')[0]) }), 3000)).catch(() => {});
+}
 start().catch(e => {
   document.body.insertAdjacentHTML('afterbegin', `<p class="msg" style="padding:16px">Chargement impossible : ${String(e.message || e).replace(/[<>&]/g, '')}. Rechargez la page.</p>`);
 });

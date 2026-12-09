@@ -9,7 +9,6 @@ const set = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignoré *
 
 function applyTheme(id) {
   const r = document.documentElement;
-  r.style.colorScheme = id === 'auto' ? '' : id;
   r.dataset.theme = id;
   const t = TH.find(x => x.id === id), b = document.getElementById('th-btn');
   if (b) { b.textContent = `${t.icon}`; b.title = `${t.nom} : cliquer pour changer`; }
