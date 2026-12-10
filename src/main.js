@@ -20,6 +20,7 @@ import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
 import { initPrefs } from './prefs.js';
 import { initBlocks } from './blocks.js';
+import { keep, snapshot, restoreInto, rekeep } from './keep.js';
 import { initSearch } from './search.js';
 import { toGedcom, parseGedcom } from './gedcom.js';
 import { VIS, visOf, visBadge, nextVis, visFilter, visPicker, visVisible, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
@@ -60,6 +61,16 @@ const save = () => {
 };
 
 const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, dist: false, grp: true, iso: false, type: '' };
+// Filtres du graphe gardés d'une visite à l'autre. Cercles et évènements sont gardés comme « décochés » : un cercle ou un évènement créé ensuite reste visible.
+const allCer = () => [...D.cercles.map(c => c.id), '_'];
+keep('graphe', F, {
+  out: o => ({ ...snapshot(o, ['cer', 'ev']), cerOff: allCer().filter(id => !o.cer.has(id)), evOff: o.ev ? D.evenements.map(e => e.id).filter(id => !o.ev.has(id)) : null }),
+  back: (o, x) => {
+    restoreInto(o, x, ['cer', 'ev']);
+    if (Array.isArray(x.cerOff)) { const off = new Set(x.cerOff); o.cer = new Set(allCer().filter(id => !off.has(id))); }
+    if (Array.isArray(x.evOff)) { const off = new Set(x.evOff); o.ev = new Set(D.evenements.map(e => e.id).filter(id => !off.has(id))); }
+  },
+});
 const pById = () => new Map(D.personnes.map(p => [p.id, p]));
 const cById = () => new Map(D.cercles.map(c => [c.id, c]));
 // Cercles imbriqués : ordre parents → enfants, avec retrait selon la profondeur.
@@ -529,7 +540,7 @@ function renderPeople() {
 const evIcon = e => ET.get(e.type)?.icone || '📌';
 const typeOptions = (v, empty) => (empty ? `<option value="">${empty}</option>` : '') + EVENT_TYPES.map(t => `<option value="${t.id}" ${t.id === v ? 'selected' : ''}>${t.icone} ${esc(t.nom)}</option>`).join('');
 const now0 = new Date();
-const EV = { vue: 'mois', y: now0.getFullYear(), m: now0.getMonth(), type: '', bday: true };
+const EV = keep('evenements', { vue: 'mois', y: now0.getFullYear(), m: now0.getMonth(), type: '', bday: true }, { skip: ['y', 'm'] });
 const fdateLong = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
 
 function eventsShown() {
@@ -537,9 +548,9 @@ function eventsShown() {
   return D.evenements.filter(e => (!EV.type || e.type === EV.type) && (!q || (e.titre + ' ' + e.lieu).toLowerCase().includes(q)));
 }
 /* ---------- anniversaires : naissances, mariages et PACS (sans divorce) ---------- */
-const AN = { kind: '', days: 90 };
+const AN = keep('anniversaires', { kind: '', days: 90 });
 /* ---------- chronologie ---------- */
-const CH = { cer: '', personne: '', kinds: new Set(KINDS.map(k => k.id)), recent: false, vue: 'liste' };
+const CH = keep('chronologie', { cer: '', personne: '', kinds: new Set(KINDS.map(k => k.id)), recent: false, vue: 'liste' });
 const KI = new Map(KINDS.map(k => [k.id, k]));
 function chronoItems() { return timeline(D, { cer: CH.cer, personne: CH.personne, kinds: CH.kinds }); }
 /** Texte d'une entrée de la chronologie ; `who` met en forme un nom. */
@@ -794,7 +805,7 @@ function renderAnniv() {
   $('#an-days').onchange = e => { AN.days = +e.target.value; renderAnniv(); };
 }
 function renderEvents() {
-  const sel = $('#te-type'); if (!sel.options.length) sel.innerHTML = typeOptions('', 'Tous les types');
+  const sel = $('#te-type'); if (!sel.options.length) sel.innerHTML = typeOptions(EV.type, 'Tous les types');
   sel.value = EV.type;
   for (const b of document.querySelectorAll('[data-vue]')) b.setAttribute('aria-pressed', b.dataset.vue === EV.vue);
   $('#te').hidden = EV.vue !== 'liste'; $('#cal').hidden = EV.vue === 'liste';
@@ -1202,6 +1213,8 @@ function formPerson(p) {
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
     linkMarriages(p, before); commit();
+    // Ajoutée depuis le graphe : on la montre et on ouvre sa fiche.
+    if (isNew && view === 'graphe') setTimeout(() => { if (V?.byId.has(p.id)) focusNode(p.id); else { sel = p.id; panel(); } });
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
   // Autres dates : décès, mariage, PACS… (une ligne par date)
   const others = D.personnes.filter(x => x.id !== p.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
@@ -1547,6 +1560,8 @@ document.addEventListener('click', e => {
     freset: () => { setVisShown(VIS_IDS); Object.assign(F, { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, grp: true, iso: false, type: '' }); sel = null; filters(); drawGraph(); }, evnone: () => { F.ev = new Set(); filters(); drawGraph(); },
   })[a]?.();
 });
+// Textes de recherche des listes Personnes et Évènements, gardés eux aussi.
+keep('recherche', {}, { out: () => ({ qp: $('#qp').value, qe: $('#qe').value }), back: (o, x) => { $('#qp').value = x.qp || ''; $('#qe').value = x.qe || ''; } });
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
 $('#te-type').addEventListener('change', e => { EV.type = e.target.value; renderEvents(); });
 for (const b of document.querySelectorAll('[data-vue]')) b.addEventListener('click', () => { EV.vue = b.dataset.vue; renderEvents(); });
@@ -1778,7 +1793,7 @@ async function reprise() {
     D.masques = [...new Set([...D.masques, ...L.masques])]; D.rejets = [...new Set([...D.rejets, ...L.rejets])]; D.ignores = [...new Set([...(D.ignores || []), ...L.ignores])];
   }
   D.exemple = false;
-  F.cer = new Set([...D.cercles.map(c => c.id), '_']); pos.clear();
+  F.cer = new Set([...D.cercles.map(c => c.id), '_']); rekeep('graphe'); pos.clear();
   commit();
   let lost = 0;
   for (const f of L.evenements.flatMap(e => e.fichiers)) {

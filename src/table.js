@@ -1,3 +1,4 @@
+import { keep } from './keep.js';
 // Tableaux triables et filtrables par colonne, à la manière d'AG Grid :
 // un clic sur le titre trie (croissant, puis décroissant) ; l'entonnoir du titre ouvre le filtre de la colonne ;
 // largeur ajustable en tirant le bord droit d'un titre (le tableau occupe toujours la largeur disponible) ;
@@ -60,7 +61,8 @@ if (typeof document !== 'undefined') {
  */
 export function dataTable(el, cols, rows, opts) {
   const useCols = opts.columns !== false;
-  if (!STATE.has(opts.key)) STATE.set(opts.key, { sort: opts.sort || null, f: {} });
+  // Tri et filtres de colonnes gardés d'une visite à l'autre.
+  if (!STATE.has(opts.key)) STATE.set(opts.key, keep('table-' + opts.key, { sort: opts.sort || null, f: {} }));
   const st = STATE.get(opts.key);
   if (OPEN?.el === el) OPEN.close(true);
   if (!rows.length) { el.innerHTML = `<div class="empty">${opts.empty}</div>`; return; }

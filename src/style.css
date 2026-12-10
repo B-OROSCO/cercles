@@ -725,12 +725,6 @@ td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 .slides button { background: transparent; border: 0; color: #fff; font-size: 40px; min-height: 64px; }
 .slides .sl-x { position: absolute; top: 8px; right: 8px; font-size: 24px; }
 
-/* graphe collant : reste visible et centré quand on fait défiler les colonnes latérales */
-@media (min-width: 1101px) and (min-height: 560px) {
-  .gwrap:not(.fs-on) .figbox { position: sticky; align-self: start; top: calc(var(--toph, 0px) + max(8px, (100vh - var(--toph, 0px) - var(--figh, 0px)) / 2)); }
-  .gwrap:not(.fs-on) .fig { height: clamp(360px, calc(100vh - var(--toph, 0px) - var(--figx, 110px) - 16px), 820px); }
-}
-
 /* blocs réordonnables (filtres du graphe) */
 .bgrip { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -2px 6px -2px -4px; border-radius: 6px; color: var(--mute); cursor: grab; touch-action: none; flex: none; }
 .bgrip::before { content: "⠿"; font: 400 16px/1 Inter, system-ui, sans-serif; }
@@ -799,10 +793,17 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .lk.co.lsel, .lk.ded.lsel, .lk.pe.lsel { stroke: var(--ink); }
 .lkbox { border-left: 4px solid var(--lc, var(--line)); }
 
-/* graphe : la fiche reste en place quand on fait défiler la page */
-@media (min-width: 1101px) and (min-height: 560px) {
-  .gwrap:not(.fs-on) .side-p { position: sticky; top: calc(var(--toph, 0px) + 12px); align-self: start; max-height: calc(100vh - var(--toph, 0px) - 24px); }
-  .gwrap:not(.fs-on) .side-p > #panel { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; padding-right: 4px; scrollbar-width: thin; }
-}
 .foldable .lkbox > h3.fh { justify-content: flex-start; }
 .foldable .lkbox > h3.fh::after { margin-left: auto; }
+
+/* graphe sur grand écran : la vue occupe exactement l'écran sous le bandeau. Le graphe et la fiche ne bougent pas ;
+   les filtres et la fiche défilent chacun dans leur colonne. */
+@media (min-width: 1101px) and (min-height: 560px) {
+  .gwrap:not(.fs-on) { height: calc(100vh - var(--toph, 0px)); height: calc(100dvh - var(--toph, 0px)); grid-template-rows: minmax(0, 1fr); padding-top: 14px; padding-bottom: 14px; }
+  .gwrap:not(.fs-on) .figbox { display: flex; flex-direction: column; min-height: 0; }
+  .gwrap:not(.fs-on) .fig { flex: 1; height: auto; min-height: 0; }
+  .gwrap:not(.fs-on) .figbox > .note { flex: none; }
+  .gwrap:not(.fs-on) .side { min-height: 0; }
+  .gwrap:not(.fs-on) .side > aside { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 4px; }
+  .gwrap:not(.fs-on) .side:has(>.folded) > .srail { position: static; max-height: none; }
+}

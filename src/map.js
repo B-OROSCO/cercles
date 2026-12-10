@@ -1,3 +1,4 @@
+import { keep } from './keep.js';
 // Carte des personnes par ville (France, Europe) et par pays (Monde).
 // Fond et coordonnées servis par le site lui-même (public/geo) : aucun service extérieur, aucune clé.
 import * as d3 from 'd3';
@@ -45,7 +46,7 @@ function unplaced(a, l) {
 }
 
 export function initMap(ctx) {
-  const M = { vue: 'france', cer: '', sel: null, pays: '' };
+  const M = keep('carte', { vue: 'france', cer: '', sel: null, pays: '' }, { skip: ['sel'] });
   const $ = s => document.querySelector(s), esc = ctx.esc;
 
   async function render() {

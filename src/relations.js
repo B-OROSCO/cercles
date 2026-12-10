@@ -1,3 +1,4 @@
+import { keep } from './keep.js';
 // Onglet « Arbre » : arbre familial centré sur une personne (le réseau des liens est dans le graphe).
 import { personOptions, psortToggle } from './psort.js';
 import { visFilter, visVisible, visBadge } from './visibility.js';
@@ -15,7 +16,7 @@ const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arriere
 export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
-  const R = { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'arbre', root: null, up: 3, down: 3 };
+  const R = keep('arbre', { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'arbre', root: null, up: 3, down: 3 }, { skip: ['root'] });
   let svg, root, zoom;
 
   function setup() {

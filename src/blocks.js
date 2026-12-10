@@ -59,9 +59,11 @@ export function initBlocks(root) {
     };
     // Près du haut ou du bas de l'écran, la page défile pour atteindre les blocs éloignés.
     const tick = () => {
-      const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toph')) || 0;
-      const d = y < top + 50 ? -Math.ceil((top + 50 - y) / 4) : y > innerHeight - 50 ? Math.ceil((y - innerHeight + 50) / 4) : 0;
-      if (d) { scrollBy(0, d); place(); }
+      // La colonne défile elle-même quand elle a sa propre barre (graphe sur grand écran), sinon c'est la page.
+      const own = /auto|scroll/.test(getComputedStyle(root).overflowY) && root.scrollHeight > root.clientHeight, rr = root.getBoundingClientRect();
+      const top = own ? rr.top : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--toph')) || 0, bot = own ? rr.bottom : innerHeight;
+      const d = y < top + 50 ? -Math.ceil((top + 50 - y) / 4) : y > bot - 50 ? Math.ceil((y - bot + 50) / 4) : 0;
+      if (d) { own ? root.scrollBy(0, d) : scrollBy(0, d); place(); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
