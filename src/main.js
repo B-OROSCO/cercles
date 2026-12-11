@@ -1,5 +1,5 @@
 import * as d3 from 'd3';
-import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, LINK_CATS, byLinkCat, linkTypeOptions, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, firstName, ageOf, birthNameText } from './model.js';
+import { KEY, uid, col, today, norm, normPerson, sample, DATE_TYPES, DT, dateLabel, normDates, circleTree, inCircle, LINK_TYPES, LT, LINK_CATS, linkCat, byLinkCat, linkTypeOptions, EVENT_TYPES, ET, guessEventType, linkLabel, roleOf, normBirth, birthInfo, nameKey, searchText, displayName, firstName, ageOf, birthNameText } from './model.js';
 import { parseContacts } from './contacts.js';
 import { putFile, deleteFiles, clearFiles, fileURL, forgetURL, exportFiles, importFiles, persist, isImage, isViewable, fmtSize, MAX_SIZE, setRemote, localGet, clearLocal } from './files.js';
 import { S, COLLS, api, startSync, schedule, flush, pending, onSync, onRevert, sync, loginScreen, remoteFiles } from './server.js';
@@ -19,7 +19,8 @@ import { shortestPath } from './path.js';
 import { icsCalendar } from './ics.js';
 import { initFold } from './fold.js';
 import { initPrefs } from './prefs.js';
-import { initBlocks } from './blocks.js';
+import { initBlocks, initTabs } from './blocks.js';
+import { CAT_COLORS, circleRep, groupLinks } from './groups.js';
 import { keep, snapshot, restoreInto, rekeep } from './keep.js';
 import { initSearch } from './search.js';
 import { toGedcom, parseGedcom } from './gedcom.js';
@@ -60,7 +61,8 @@ const save = () => {
   }
 };
 
-const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, dist: false, grp: true, iso: false, type: '' };
+// cg : cercles regroupés (leurs sous-cercles fondus dedans) ; lg : catégories de liens regroupées (un trait par paire).
+const F = { cer: new Set([...D.cercles.map(c => c.id), '_']), ev: null, from: '', to: '', mode: 'p', minW: 1, types: new Set(LINK_TYPES.map(t => t.id)), ded: false, lk: false, dist: false, grp: true, iso: false, type: '', cg: new Set(), lg: new Set() };
 // Filtres du graphe gardés d'une visite à l'autre. Cercles et évènements sont gardés comme « décochés » : un cercle ou un évènement créé ensuite reste visible.
 const allCer = () => [...D.cercles.map(c => c.id), '_'];
 keep('graphe', F, {
@@ -94,33 +96,40 @@ function pairs(evs, ok) { const m = new Map(); for (const e of evs) { const ps =
 /* ---------- graphe ---------- */
 let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map();
 function compute() {
-  const C = cById();
-  const prim = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || '';
+  const C = cById(), rep = circleRep(CT(), F.cg);
+  const first = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || p.cercles.find(c => C.has(c)) || '';
+  const prim = p => (first(p) ? rep(first(p)) : '');
   const persons = D.personnes.filter(p => visVisible(p)).filter(p => { const cs = p.cercles.filter(c => C.has(c)); return cs.length ? cs.some(c => F.cer.has(c)) : F.cer.has('_'); });
+  // La personne de la fiche reste dans le graphe, en grisé, même si elle sort des critères d'affichage.
+  const ghost = sel && !sel.startsWith('ev:') && !persons.some(p => p.id === sel) ? D.personnes.find(p => p.id === sel) : null;
+  if (ghost) persons.push(ghost);
   const pid = new Set(persons.map(p => p.id));
   const evs = D.evenements.filter(e => (!F.ev || F.ev.has(e.id)) && (!F.type || e.type === F.type) && (!F.from || e.date >= F.from) && (!F.to || e.date <= F.to));
-  let nodes = persons.map(p => ({ id: p.id, k: 'p', label: p.nom, ref: p, c: prim(p), c2: p.cercles.filter(c => C.has(c) && c !== prim(p))[0] || '' }));
-  const links = [];
+  let nodes = persons.map(p => ({ id: p.id, k: 'p', label: p.nom, ref: p, c: prim(p), c2: p.cercles.filter(c => C.has(c)).map(rep).find(c => c !== prim(p)) || '', ghost: p === ghost }));
+  let links = [];
   if (F.mode === 'p') { for (const v of pairs(evs, x => pid.has(x)).values()) if (v.evs.length >= F.minW) links.push({ source: v.a, target: v.b, t: 'co', w: v.evs.length, evs: v.evs }); }
-  else { for (const e of evs) { const ps = [...new Set(e.participants)].filter(x => pid.has(x)); if (!ps.length) continue; nodes.push({ id: 'ev:' + e.id, k: 'e', label: `${evIcon(e)} ${e.titre}`, ref: e, c: C.has(e.cercle) ? e.cercle : '' }); for (const p of ps) links.push({ source: p, target: 'ev:' + e.id, t: 'pe', w: 1 }); } }
+  else { for (const e of evs) { const ps = [...new Set(e.participants)].filter(x => pid.has(x)); if (!ps.length) continue; nodes.push({ id: 'ev:' + e.id, k: 'e', label: `${evIcon(e)} ${e.titre}`, ref: e, c: C.has(e.cercle) ? rep(e.cercle) : '' }); for (const p of ps) links.push({ source: p, target: 'ev:' + e.id, t: 'pe', w: 1 }); } }
   // Liens directs, par type (couleur du type ; flèche du parent vers l'enfant, du manager vers le collaborateur).
   for (const l of D.liens) if (F.types.has(l.type) && pid.has(l.a) && pid.has(l.b) && l.a !== l.b) links.push({ source: l.a, target: l.b, t: 'rel', lt: l.type, w: 1, ref: l });
   // Parenté déduite (proposée, ni confirmée ni rejetée) : pointillés gris.
   if (F.ded) for (const x of deducedPairs(D)) if (pid.has(x.a) && pid.has(x.b)) links.push({ source: x.a, target: x.b, t: 'ded', w: 1, lab: x.label });
   // Seules les personnes reliées par les types de liens cochés (et la parenté déduite si elle est affichée).
   if (F.lk) {
-    const keep = new Set(); for (const l of links) if (l.t === 'rel' || l.t === 'ded') { keep.add(l.source); keep.add(l.target); }
+    const keep = new Set(ghost ? [ghost.id] : []); for (const l of links) if (l.t === 'rel' || l.t === 'ded') { keep.add(l.source); keep.add(l.target); }
     nodes = nodes.filter(n => n.k === 'e' || keep.has(n.id));
     for (let i = links.length - 1; i >= 0; i--) { const l = links[i]; if (l.t === 'pe' ? !keep.has(l.source) : !(keep.has(l.source) && keep.has(l.target))) links.splice(i, 1); }
     const evUsed = new Set(links.filter(l => l.t === 'pe').map(l => l.target));
     nodes = nodes.filter(n => n.k !== 'e' || evUsed.has(n.id));
   }
+  links = groupLinks(links, F.lg, linkCat);
   const deg = new Map(), score = new Map();
   for (const l of links) { for (const x of [l.source, l.target]) { deg.set(x, (deg.get(x) || 0) + 1); score.set(x, (score.get(x) || 0) + (l.t === 'co' ? l.w : l.t === 'rel' ? 1 : 0)); } }
-  if (F.iso) nodes = nodes.filter(n => deg.get(n.id));
+  if (F.iso) nodes = nodes.filter(n => n.ghost || deg.get(n.id));
   for (const n of nodes) { n.deg = deg.get(n.id) || 0; n.score = score.get(n.id) || 0; n.r = n.k === 'e' ? 9 : (n.ref.photo ? 11 : 7) + Math.sqrt(n.score) * 2.6 + (visOf(n.ref) === 'haute' ? 4 : 0); const o = pos.get(n.id); if (o) { n.x = o.x; n.y = o.y; } }
   const ids = new Set(nodes.map(n => n.id));
-  return { nodes, links: links.filter(l => ids.has(l.source) && ids.has(l.target)), byId: new Map(nodes.map(n => [n.id, n])), evs, C };
+  // Groupes du graphe : les cercles cochés, chacun représenté par son cercle regroupé.
+  const groups = [...new Set(D.cercles.filter(c => F.cer.has(c.id)).map(c => rep(c.id)))];
+  return { nodes, links: links.filter(l => ids.has(l.source) && ids.has(l.target)), byId: new Map(nodes.map(n => [n.id, n])), evs, C, groups };
 }
 function drawGraph() {
   const fig = $('#fig'); const W = fig.clientWidth, H = fig.clientHeight; if (!W) return;
@@ -128,29 +137,32 @@ function drawGraph() {
     svg = d3.select('#g'); svg.append('defs'); root = svg.append('g');
     zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => root.attr('transform', e.transform));
     svg.call(zoom).on('dblclick.zoom', null);
-    svg.on('click', e => { if (e.target === svg.node()) { sel = null; selL = null; hl(); panel(); } });
+    svg.on('click', e => { if (e.target === svg.node()) clearSel(); });
   }
   svg.attr('viewBox', [-W / 2, -H / 2, W, H]);
   V = compute(); if (sim) sim.stop(); root.selectAll('*').remove();
   const defs = svg.select('defs'); defs.selectAll('*').remove();
   if (sel && !V.byId.has(sel)) sel = null;
+  const gh = V.nodes.find(n => n.ghost);
   if (selL) { const k = linkKey(selL); selL = V.links.find(l => linkKey(l) === k) || null; }
   if (!V.nodes.length) { root.append('text').attr('text-anchor', 'middle').attr('fill', 'currentColor').attr('opacity', .6).text('Aucune personne ne correspond aux filtres.'); panel(); return; }
-  const act = D.cercles.filter(c => F.cer.has(c.id)), R = Math.min(W, H) * .3, ctr = new Map(act.map((c, i) => [c.id, act.length < 2 ? [0, 0] : [Math.cos(i / act.length * 2 * Math.PI - Math.PI / 2) * R, Math.sin(i / act.length * 2 * Math.PI - Math.PI / 2) * R]]));
+  const act = V.groups, R = Math.min(W, H) * .3, ctr = new Map(act.map((c, i) => [c, act.length < 2 ? [0, 0] : [Math.cos(i / act.length * 2 * Math.PI - Math.PI / 2) * R, Math.sin(i / act.length * 2 * Math.PI - Math.PI / 2) * R]]));
   const cx = d => (ctr.get(d.c) || [0, 0])[0], cy = d => (ctr.get(d.c) || [0, 0])[1];
   const color = id => (id && V.C.has(id) ? col(V.C.get(id).couleur) : '#8a90a0');
   for (const [t, c] of Object.entries(LINK_COLORS)) defs.append('marker').attr('id', 'garr-' + t).attr('viewBox', '0 -5 10 10').attr('refX', 10).attr('refY', 0).attr('markerUnits', 'userSpaceOnUse').attr('markerWidth', 10).attr('markerHeight', 10).attr('orient', 'auto').append('path').attr('d', 'M0,-5L10,0L0,5').attr('fill', c);
-  const arrow = d => d.t === 'rel' && !LT.get(d.lt)?.sym;
-  const link = root.append('g').selectAll('line').data(V.links).join('line').attr('class', d => 'lk ' + d.t).attr('stroke-width', d => (d.t === 'co' ? 1 + Math.min(d.w, 6) * 1.3 : d.t === 'rel' ? 2.2 : 1.4))
-    .style('stroke', d => (d.t === 'rel' ? LINK_COLORS[d.lt] || null : null)).attr('marker-end', d => (arrow(d) ? `url(#garr-${d.lt})` : null));
+  const arrow = d => d.t === 'rel' && !d.grp && !LT.get(d.lt)?.sym;
+  const lcol = d => (d.t !== 'rel' ? null : d.grp ? CAT_COLORS[d.cat] : LINK_COLORS[d.lt] || null);
+  const isGh = d => d.source === gh?.id || d.target === gh?.id;
+  const link = root.append('g').selectAll('line').data(V.links).join('line').attr('class', d => 'lk ' + d.t + (d.grp ? ' grp' : '') + (isGh(d) ? ' ghost' : '')).attr('stroke-width', d => (d.t === 'co' ? 1 + Math.min(d.w, 6) * 1.3 : d.grp ? 2.2 + Math.min(d.w - 1, 3) * 1.2 : d.t === 'rel' ? 2.2 : 1.4))
+    .style('stroke', lcol).attr('marker-end', d => (arrow(d) ? `url(#garr-${d.lt})` : null));
   const P = pById();
-  const ltitle = d => (d.t === 'co' ? `${plural(d.w, 'évènement partagé', 'évènements partagés')} : ${d.evs.map(e => e.titre).join(', ')}` : d.t === 'rel' ? `${P.get(d.ref.a)?.nom} — ${linkLabel(d.ref, d.ref.a)} — ${P.get(d.ref.b)?.nom}` : d.t === 'ded' ? `${P.get(d.target)?.nom ?? ''} est ${d.lab} de ${P.get(d.source)?.nom ?? ''} (déduit)` : '');
+  const ltitle = d => (d.t === 'co' ? `${plural(d.w, 'évènement partagé', 'évènements partagés')} : ${d.evs.map(e => e.titre).join(', ')}` : d.grp ? `${P.get(d.source)?.nom} — ${d.refs.map(r => linkLabel(r, r.a)).join(', ')} — ${P.get(d.target)?.nom}` : d.t === 'rel' ? `${P.get(d.ref.a)?.nom} — ${linkLabel(d.ref, d.ref.a)} — ${P.get(d.ref.b)?.nom}` : d.t === 'ded' ? `${P.get(d.target)?.nom ?? ''} est ${d.lab} de ${P.get(d.source)?.nom ?? ''} (déduit)` : '');
   link.append('title').text(ltitle);
   // Zone de clic plus large que le trait : cliquer un lien l'identifie dans la fiche.
   const hit = root.append('g').selectAll('line').data(V.links).join('line').attr('class', 'lkhit')
     .on('click', (e, d) => { e.stopPropagation(); selL = d; sel = null; hl(); panel(); });
   hit.append('title').text(d => ltitle(d) + ' (cliquer pour le détail)');
-  const node = root.append('g').selectAll('g').data(V.nodes).join('g').attr('class', d => 'nd ' + d.k)
+  const node = root.append('g').selectAll('g').data(V.nodes).join('g').attr('class', d => 'nd ' + d.k + (d.ghost ? ' ghost' : ''))
     .on('click', (e, d) => { e.stopPropagation(); sel = d.id; selL = null; hl(); panel(); });
   const pn = node.filter(d => d.k === 'p');
   pn.append('circle').attr('r', d => d.r).attr('fill', d => color(d.c)).attr('stroke', d => (d.c2 ? color(d.c2) : 'var(--bg)')).attr('stroke-width', d => (d.c2 ? 3.5 : 2));
@@ -162,6 +174,7 @@ function drawGraph() {
   });
   node.filter(d => d.k === 'e').append('rect').attr('x', -8).attr('y', -8).attr('width', 16).attr('height', 16).attr('rx', 3).attr('transform', 'rotate(45)').attr('fill', 'var(--bg)').attr('stroke', d => color(d.c)).attr('stroke-width', 2.5);
   node.append('text').attr('dy', d => d.r + 15).text(d => d.label + (d.k === 'p' && d.ref.deces ? ' †' : ''));
+  node.filter(d => d.ghost).append('title').text('Hors des critères d\'affichage (cercles, liens ou visibilité) : affichée en grisé parce que c\'est la personne de la fiche.');
   node.call(d3.drag().on('start', (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; }).on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
   sim = d3.forceSimulation(V.nodes)
     .force('link', d3.forceLink(V.links).id(d => d.id).distance(d => (d.t === 'co' ? 120 / Math.sqrt(d.w) : d.t === 'rel' ? 70 : 85)).strength(d => (d.t === 'co' ? Math.min(1, .25 + d.w * .15) : .5)))
@@ -216,13 +229,16 @@ function hl() {
   root.selectAll('.nd').classed('dim', d => sel && !near.has(d.id)).classed('on', d => d.id === sel);
   root.selectAll('.lk').classed('dim', d => sel && d.source.id !== sel && d.target.id !== sel);
 }
-const linkKey = l => [l.t, l.lt || '', l.ref?.id || '', ...[l.source.id ?? l.source, l.target.id ?? l.target].sort()].join('|');
+const linkKey = l => [l.t, l.lt || l.cat || '', l.ref?.id || '', ...[l.source.id ?? l.source, l.target.id ?? l.target].sort()].join('|');
 /** Fiche d'un lien cliqué dans le graphe : son type (avec sa couleur), les deux personnes et, pour un lien direct, ses outils. */
 function linkPanel(l) {
   const Pm = pById();
   const who = n => (n.k === 'p' || !n.k ? `<button class="link" data-act="sel" data-id="${esc(n.id)}">${esc(n.label)}</button>` : esc(n.label));
   let title, color = 'var(--mute)', body = '';
-  if (l.t === 'rel') {
+  if (l.grp) {
+    color = CAT_COLORS[l.cat]; title = `${LINK_CATS.find(c => c.id === l.cat)?.nom || 'Liens'} (${l.w})`;
+    body = `<ul class="list">${l.refs.map(r => `<li><span><i class="dot" style="background:${LINK_COLORS[r.type]}"></i> ${esc(Pm.get(r.a)?.nom || '?')} est <b>${esc(roleOf(r, r.a))}</b> ${esc(Pm.get(r.b)?.nom || '?')}${r.libelle ? ` · ${esc(r.libelle)}` : ''}</span>${!Pm.get(r.a)?._o || Pm.get(r.a)._w ? linkTools(r) : ''}</li>`).join('')}</ul><p class="note" style="margin:6px 0 0">Liens regroupés : dégroupez la catégorie dans les filtres pour voir chaque type.</p>`;
+  } else if (l.t === 'rel') {
     const t = LT.get(l.lt); color = LINK_COLORS[l.lt] || color; title = t?.nom || 'Lien direct';
     const x = Pm.get(l.ref.a), y = Pm.get(l.ref.b);
     body = `<p style="margin:0">${esc(x?.nom || '?')} est <b>${esc(roleOf(l.ref, l.ref.a))}</b> ${esc(y?.nom || '?')}${l.ref.libelle ? ` · ${esc(l.ref.libelle)}` : ''}</p>${!x?._o || x._w ? `<div class="btns">${linkTools(l.ref)}</div>` : ''}`;
@@ -231,6 +247,8 @@ function linkPanel(l) {
   else { title = 'Participation'; body = ''; }
   return `<div class="box lkbox" style="--lc:${color}"><h3><i class="dot" style="background:${color}"></i> ${esc(title)}</h3><p style="margin:0 0 8px">${who(l.source)} — ${who(l.target)}</p>${body}<div class="btns"><button type="button" class="sm ghost" data-act="lkx">Fermer</button></div></div>`;
 }
+/** Ferme la fiche ; la personne montrée en grisé (hors filtres) quitte alors le graphe. */
+function clearSel() { sel = null; selL = null; if (V?.nodes.some(n => n.ghost)) drawGraph(); else { hl(); panel(); } }
 function focusNode(id) { sel = id; selL = null; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
 /* ---------- pièces jointes : affichage ---------- */
@@ -269,7 +287,7 @@ const linkTools = l => `<span class="ltools"><button type="button" class="sm gho
 function famBox(p) {
   const Pm = pById(), rej = new Set(D.rejets), fam = relatives(buildFamily(D), p.id).filter(r => !rej.has(pairKey(p.id, r.id)));
   if (!fam.length) return '';
-  return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li>${V.byId.has(o.id) ? `<button class="link" data-act="sel" data-id="${esc(o.id)}">${esc(o.nom)}</button>` : `<b>${esc(o.nom)}</b>`}<small>${esc(savedLabel(p.id, o.id) || r.label)}${isDirect(p.id, o.id) ? ' · <span class="ok">✓ enregistré</span>' : ' · <i>déduit</i>'}</small>${isDirect(p.id, o.id) ? '' : kinTools(p.id, o.id, r.label)}</li>`; }).join('')}</ul>
+  return `<div class="box"><h3>Famille</h3><ul class="list">${fam.map(r => { const o = Pm.get(r.id); return `<li><button class="link" data-act="show" data-id="${esc(o.id)}">${esc(o.nom)}</button><small>${esc(savedLabel(p.id, o.id) || r.label)}${isDirect(p.id, o.id) ? ' · <span class="ok">✓ enregistré</span>' : ' · <i>déduit</i>'}</small>${isDirect(p.id, o.id) ? '' : kinTools(p.id, o.id, r.label)}</li>`; }).join('')}</ul>
     <p class="note" style="margin-top:8px">Déduit des liens parent / enfant, frère / sœur et conjoints. Précisez le genre de chacun pour lire « père » ou « mère ».</p></div>`;
 }
 /** Photos des évènements auxquels la personne a participé, en diaporama. */
@@ -348,8 +366,12 @@ document.addEventListener('click', e => {
   const sub = b.nextElementSibling, open = sub.hidden; sub.hidden = !open;
   b.setAttribute('aria-expanded', String(open)); b.textContent = `${open ? '▾' : '▸'} ${b.dataset.cnest}`;
 });
+let panelKey = '';
 function panel() {
   panelInner();
+  // Nouvelle fiche : elle s'affiche depuis le haut.
+  const key = selL ? 'lien' : sel || ''; if (key !== panelKey) { panelKey = key; $('#panel').scrollTop = 0; }
+  if (V && sel && V.byId.get(sel)?.ghost) $('#panel').querySelector('.who')?.insertAdjacentHTML('afterend', '<p class="note ghostnote">Hors des critères d\'affichage (cercles, liens ou visibilité) : cette personne est montrée en grisé dans le graphe.</p>');
   if (HLPATH && V) {
     const Pm = pById();
     $('#panel').insertAdjacentHTML('afterbegin', `<div class="box pathbox"><h3>Chemin affiché</h3><p class="note" style="margin:0 0 8px">${HLPATH.ids.map(id => esc(Pm.get(id)?.nom || '?')).join(' → ')}</p><button type="button" class="sm" data-act="pathx">Effacer le chemin</button></div>`);
@@ -372,7 +394,7 @@ function panelInner() {
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button><button class="sm" data-rtree="${esc(p.id)}">Arbre</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
       ${photosBox(p)}${famBox(p)}
-      ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li>${V.byId.has(x.o.id) ? `<button class="link" data-act="sel" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button>` : `<b>${esc(x.o.nom)}</b>`}<small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
+      ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li><button class="link" data-act="show" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button><small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;
     hydrateFiles(P);
@@ -400,9 +422,13 @@ function panelInner() {
 }
 function filters() {
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
+  const T = CT(), rep = circleRep(T, F.cg), hasTree = D.cercles.some(c => T.kids(c.id).length);
   $('#filters').innerHTML = `<div class="btns" style="margin:0 0 14px"><button class="sm" data-act="freset">Réinitialiser les filtres</button></div>
-  <div class="box"><h3>Cercles</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button></div>${(T => T.order.map(c => `<label class="ck" style="margin-left:${T.depth(c.id) * 18}px"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${F.cer.has(c.id) ? 'checked' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}</label>`).join(''))(CT())}
-    <label class="ck"><input type="checkbox" data-f="cer" value="_" ${F.cer.has('_') ? 'checked' : ''}><i class="dot" style="background:#8a90a0"></i>Sans cercle</label></div>
+  <div class="box"><h3>Cercles</h3><div class="fbtns"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button>${hasTree ? `<button class="sm" data-act="cgall" title="Fondre les sous-cercles dans leur cercle parent">Regrouper</button><button class="sm" data-act="cgnone" title="Afficher chaque sous-cercle séparément">Dégrouper</button>` : ''}</div>${T.order.filter(c => rep(c.id) === c.id).map(c => {
+      const kids = T.kids(c.id).length, g = F.cg.has(c.id), d = [...T.desc(c.id)], on = d.filter(x => F.cer.has(x)).length;
+      return `<div class="ckrow" style="margin-left:${T.depth(c.id) * 18}px">${kids ? `<button type="button" class="gtg" data-act="cgt" data-id="${esc(c.id)}" aria-expanded="${!g}" title="${g ? 'Dégrouper : afficher les sous-cercles séparément' : 'Regrouper les sous-cercles dans ce cercle'}">${g ? '▸' : '▾'}</button>` : hasTree ? '<span class="gtg-sp"></span>' : ''}<label class="ck"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${(g ? on === d.length : F.cer.has(c.id)) ? 'checked' : ''} ${g && on && on < d.length ? 'data-mixed' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}${g ? ` <small class="note" title="${esc(plural(d.length - 1, 'sous-cercle regroupé', 'sous-cercles regroupés'))}">+${d.length - 1}</small>` : ''}</label></div>`;
+    }).join('')}
+    <div class="ckrow">${hasTree ? '<span class="gtg-sp"></span>' : ''}<label class="ck"><input type="checkbox" data-f="cer" value="_" ${F.cer.has('_') ? 'checked' : ''}><i class="dot" style="background:#8a90a0"></i>Sans cercle</label></div></div>
   <div class="box"><h3>Visibilité</h3>${visFilter()}<p class="note" style="margin:6px 0 0">Niveaux affichés : cliquez un œil pour montrer ou cacher ces personnes.</p></div>
   <div class="box"><h3>Affichage</h3>
     <label class="ck"><input type="radio" name="mode" data-f="mode" value="p" ${F.mode === 'p' ? 'checked' : ''}>Personnes reliées entre elles</label>
@@ -411,8 +437,8 @@ function filters() {
     <label class="ck"><input type="checkbox" data-f="grp" ${F.grp ? 'checked' : ''}>Regrouper par cercle</label>
     <label class="ck"><input type="checkbox" data-f="iso" ${F.iso ? 'checked' : ''}>Masquer les isolés</label>
     <label style="display:block;font-size:14px;margin-top:8px">Au moins <b id="mwv">${F.minW}</b> évènement(s) en commun<input type="range" min="1" max="5" value="${F.minW}" data-f="minW" style="width:100%;accent-color:var(--acc)"></label></div>
-  <div class="box"><h3>Liens directs</h3><div style="display:flex;gap:8px;margin-bottom:6px"><button class="sm" data-act="ltall">Tous</button><button class="sm" data-act="ltnone">Aucun</button></div>
-    ${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => F.types.has(t.id)).length; return `<label class="ck"><input type="checkbox" data-f="lcat" value="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}><b>${esc(c.nom)}</b></label>${ts.map(t => `<label class="ck" style="margin-left:18px"><input type="checkbox" data-f="lt" value="${t.id}" ${F.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}`; }).join('')}
+  <div class="box"><h3>Liens directs</h3><div class="fbtns"><button class="sm" data-act="ltall">Tous</button><button class="sm" data-act="ltnone">Aucun</button><button class="sm" data-act="lgall" title="Un seul trait par catégorie entre deux personnes">Regrouper</button><button class="sm" data-act="lgnone" title="Un trait par type de lien">Dégrouper</button></div>
+    ${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => F.types.has(t.id)).length, g = F.lg.has(c.id); return `<div class="ckrow"><button type="button" class="gtg" data-act="lgt" data-id="${c.id}" aria-expanded="${!g}" title="${g ? 'Dégrouper : un trait par type de lien' : 'Regrouper : un seul trait par paire de personnes pour cette catégorie'}">${g ? '▸' : '▾'}</button><label class="ck"><input type="checkbox" data-f="lcat" value="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}>${g ? `<i class="dot" style="background:${CAT_COLORS[c.id]}"></i>` : ''}<b>${esc(c.nom)}</b></label></div>${g ? '' : ts.map(t => `<label class="ck" style="margin-left:46px"><input type="checkbox" data-f="lt" value="${t.id}" ${F.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}`; }).join('')}
     <label class="ck" style="margin-top:6px"><input type="checkbox" data-f="ded" ${F.ded ? 'checked' : ''}>Parenté déduite <small class="note">(pointillés)</small></label>
     <label class="ck lk-only" style="margin-top:6px" title="Masque les personnes qui n'ont aucun lien des types cochés"><input type="checkbox" data-f="lk" ${F.lk ? 'checked' : ''}><b>Seulement les personnes reliées par ces liens</b></label>${F.lk && !F.types.size && !F.ded ? '<p class="note" style="margin:4px 0 0">Cochez au moins un type de lien.</p>' : ''}</div>
   <div class="box"><h3>Période</h3><div class="dates"><label style="font-size:13px">Du<input type="date" data-f="from" value="${esc(F.from)}"></label><label style="font-size:13px">Au<input type="date" data-f="to" value="${esc(F.to)}"></label></div></div>
@@ -1542,8 +1568,8 @@ document.addEventListener('click', e => {
     de: () => ask(`Supprimer l'évènement <b>${esc(E()?.titre)}</b> ?`, () => { const ids = E()?.fichiers.map(f => f.id) || []; D.evenements = D.evenements.filter(x => x.id !== id); F.ev?.delete(id); commit(); deleteFiles(ids).catch(() => {}); ids.forEach(forgetURL); }),
     dc: () => ask(`Supprimer le cercle <b>${esc(D.cercles.find(x => x.id === id)?.nom)}</b> ? Les personnes restent, seul le classement disparaît.${CT().kids(id).length ? ' Ses sous-cercles remontent d\'un niveau.' : ''}`, () => { const up = CT().parent(id); for (const x of D.cercles) if (x.parent === id) x.parent = up; D.cercles = D.cercles.filter(x => x.id !== id); D.personnes.forEach(p => { p.cercles = p.cercles.filter(c => c !== id); }); D.evenements.forEach(x => { if (x.cercle === id) x.cercle = ''; }); commit(); }),
     dl: () => ask((() => { const l = D.liens.find(x => x.id === id), Pm = pById(); return l ? `Supprimer la relation <b>${esc(Pm.get(l.a)?.nom)} est ${esc(roleOf(l, l.a))} ${esc(Pm.get(l.b)?.nom)}</b> ?` : 'Supprimer cette relation ?'; })(), () => { D.liens = D.liens.filter(x => x.id !== id); commit(); }),
-    sel: () => focusNode(id), unsel: () => { sel = null; hl(); panel(); },
-    show: () => { if (!ov.hidden) closeM(); sel = id; if (view === 'graphe') { if (!V?.byId.has(id)) { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); } focusNode(id); } else location.hash = 'graphe'; },
+    sel: () => focusNode(id), unsel: () => clearSel(),
+    show: () => { if (!ov.hidden) closeM(); showPerson(id); },
     evall: () => { F.ev = null; filters(); drawGraph(); },
     lkx: () => { selL = null; hl(); panel(); },
     pathg: () => showPathInGraph(), pathx: () => { HLPATH = null; hl(); panel(); },
@@ -1554,6 +1580,11 @@ document.addEventListener('click', e => {
     calnext: () => { if (EV.vue === 'mois') { EV.m++; if (EV.m > 11) { EV.m = 0; EV.y++; } } else EV.y++; renderCal(); },
     caltoday: () => { const d = new Date(); EV.y = d.getFullYear(); EV.m = d.getMonth(); renderCal(); },
     evgraph: () => { closeM(); Object.assign(F, { mode: 'b', ev: null, type: '', from: '', to: '' }); sel = 'ev:' + id; location.hash === '#graphe' ? (filters(), drawGraph()) : (location.hash = 'graphe', filters()); },
+    cgt: () => { F.cg.has(id) ? F.cg.delete(id) : F.cg.add(id); filters(); drawGraph(); $(`#filters [data-act=cgt][data-id="${id}"]`)?.focus(); },
+    lgt: () => { F.lg.has(id) ? F.lg.delete(id) : F.lg.add(id); filters(); drawGraph(); $(`#filters [data-act=lgt][data-id="${id}"]`)?.focus(); },
+    cgall: () => { F.cg = new Set(D.cercles.filter(c => CT().kids(c.id).length).map(c => c.id)); filters(); drawGraph(); },
+    cgnone: () => { F.cg = new Set(); filters(); drawGraph(); },
+    lgall: () => { F.lg = new Set(LINK_CATS.map(c => c.id)); filters(); drawGraph(); }, lgnone: () => { F.lg = new Set(); filters(); drawGraph(); },
     cerall: () => { F.cer = new Set([...D.cercles.map(c => c.id), '_']); filters(); drawGraph(); },
     cernone: () => { F.cer = new Set(); filters(); drawGraph(); },
     ltall: () => { F.types = new Set(LINK_TYPES.map(t => t.id)); filters(); drawGraph(); }, ltnone: () => { F.types = new Set(); filters(); drawGraph(); },
@@ -1565,10 +1596,22 @@ keep('recherche', {}, { out: () => ({ qp: $('#qp').value, qe: $('#qe').value }),
 $('#qp').addEventListener('input', renderPeople); $('#qe').addEventListener('input', renderEvents);
 $('#te-type').addEventListener('change', e => { EV.type = e.target.value; renderEvents(); });
 for (const b of document.querySelectorAll('[data-vue]')) b.addEventListener('click', () => { EV.vue = b.dataset.vue; renderEvents(); });
-$('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); const p = D.personnes.find(x => x.nom.toLowerCase() === v || personLabel(x, 'nom').toLowerCase() === v || personLabel(x, 'prenom').toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p && V?.byId.has(p.id)) focusNode(p.id); });
+$('#find').addEventListener('change', e => { const v = e.target.value.trim().toLowerCase(); if (!v) return; const p = D.personnes.find(x => x.nom.toLowerCase() === v || personLabel(x, 'nom').toLowerCase() === v || personLabel(x, 'prenom').toLowerCase() === v) || D.personnes.find(x => x.nom.toLowerCase().includes(v)); if (p) showPerson(p.id); });
+/**
+ * Afficher une personne (recherche, liens des fiches et des listes) : elle devient la personne de la fiche et le graphe
+ * se recentre sur elle. Si elle sort des critères d'affichage, elle apparaît en grisé sans changer les filtres.
+ */
+let SHOWID = null;
+function showPerson(id) {
+  if (!D.personnes.some(p => p.id === id)) return;
+  HLPATH = null; selL = null; sel = id; CUR = id;
+  if (view !== 'graphe') { SHOWID = id; location.hash = 'graphe'; return; }
+  if (V?.byId.has(id)) { focusNode(id); setTimeout(() => centerGraph(400), 600); return; }
+  drawGraph(); centerGraph(300); setTimeout(() => centerGraph(400), 700);
+}
 /** Recentrer : la personne (ou l'évènement) de la fiche au milieu, sinon tout le graphe. */
 function centerGraph(ms = 500) {
-  if (!svg) return;
+  if (!svg || view !== 'graphe') return;
   const n = sel && V?.byId.get(sel), k = d3.zoomTransform(svg.node()).k;
   svg.transition().duration(ms).call(zoom.transform, n && n.x != null ? d3.zoomIdentity.scale(Math.max(k, 1)).translate(-n.x, -n.y) : d3.zoomIdentity);
 }
@@ -1905,11 +1948,12 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 
 /* ---------- navigation ---------- */
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
-const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => { sel = id; location.hash = 'graphe'; } });
+const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id) });
 const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
 // Personne sélectionnée, gardée d'un onglet à l'autre (fiche du graphe, personne centrale de l'arbre, chronologie).
 let CUR = null;
 function keepPerson(from) {
+  if (SHOWID) { CUR = SHOWID; SHOWID = null; return; }
   if (from === 'graphe' && sel && !sel.startsWith('ev:')) CUR = sel;
   else if (from === 'arbre' && REL.state.root) CUR = REL.state.root;
   else if (from === 'chronologie' && CH.personne) CUR = CH.personne;
@@ -1953,6 +1997,7 @@ new ResizeObserver(() => { if (view !== 'graphe' || !svg) return; const f = $('#
 initFold();
 initPrefs();
 initBlocks($('#filters'));
+initTabs($('#filters'));
 initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = a; b.dataset.id = id; document.body.append(b); b.click(); b.remove(); } });
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });

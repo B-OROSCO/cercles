@@ -17,12 +17,15 @@ export function sortByOrder(names, order) {
 export function initBlocks(root) {
   if (!root?.id) return;
   const boxes = () => [...root.children].filter(x => x.classList.contains('box') && blockName(x));
+  let dragging = false;
   const apply = () => {
     const bs = boxes(); if (bs.length < 2) return;
     for (const b of bs) {
       const h = b.querySelector(':scope > h3');
       if (h && !h.querySelector('.bgrip')) h.insertAdjacentHTML('afterbegin', `<span class="bgrip" tabindex="0" role="button" aria-label="Déplacer le bloc « ${h.textContent.trim().replace(/"/g, '')} » (flèches haut et bas)" title="Glisser pour déplacer ce bloc"></span>`);
     }
+    // Pendant un glisser-déposer, l'ordre en cours prime : sinon chaque déplacement serait aussitôt annulé.
+    if (dragging) return;
     const want = sortByOrder(bs.map(blockName), load(root.id));
     if (want.every((n, i) => blockName(bs[i]) === n)) return;
     const by = new Map(bs.map(b => [blockName(b), b])), anchor = bs[bs.length - 1].nextSibling;
@@ -48,8 +51,7 @@ export function initBlocks(root) {
   root.addEventListener('pointerdown', e => {
     const g = e.target.closest('.bgrip'); if (!g || e.button) return;
     e.preventDefault();
-    const b = g.closest('.box'); b.classList.add('bdrag'); root.classList.add('bdragging');
-    g.setPointerCapture?.(e.pointerId);
+    const b = g.closest('.box'); b.classList.add('bdrag'); root.classList.add('bdragging'); dragging = true;
     let y = e.clientY, raf = 0;
     const place = () => {
       const others = boxes().filter(x => x !== b);
@@ -68,7 +70,42 @@ export function initBlocks(root) {
     };
     raf = requestAnimationFrame(tick);
     const move = ev => { y = ev.clientY; place(); };
-    const end = () => { cancelAnimationFrame(raf); b.classList.remove('bdrag'); root.classList.remove('bdragging'); g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', end); g.removeEventListener('pointercancel', end); save(); };
-    g.addEventListener('pointermove', move); g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    const end = () => { cancelAnimationFrame(raf); dragging = false; b.classList.remove('bdrag'); root.classList.remove('bdragging'); removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); save(); };
+    // Écoute sur la fenêtre : déplacer le bloc dans la page fait perdre la capture du pointeur à la poignée.
+    addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  });
+}
+
+/**
+ * Affichage compact : les blocs d'un conteneur sont regroupés dans un seul menu à onglets (un bloc visible à la fois).
+ * La barre d'onglets est posée juste avant le conteneur ; l'onglet choisi est gardé (clé cercles-onglet-<id>).
+ */
+export function initTabs(root) {
+  if (!root?.id) return;
+  const K = `cercles-onglet-${root.id}`;
+  let cur = ''; try { cur = localStorage.getItem(K) || ''; } catch { /* ignoré */ }
+  const bar = document.createElement('div');
+  bar.className = 'ftabs'; bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', 'Filtres');
+  root.before(bar);
+  const boxes = () => [...root.children].filter(x => x.classList.contains('box') && blockName(x));
+  let last = '';
+  const draw = () => {
+    const bs = boxes(), names = bs.map(blockName);
+    if (!names.includes(cur)) cur = names[0] || '';
+    for (const b of bs) b.classList.toggle('ftab-on', blockName(b) === cur);
+    const html = names.map(n => `<button type="button" role="tab" class="sm" data-ftab="${n.replace(/"/g, '&quot;')}" aria-selected="${n === cur}">${n.replace(/</g, '&lt;')}</button>`).join('');
+    if (html !== last) { bar.innerHTML = html; last = html; }
+  };
+  draw();
+  new MutationObserver(draw).observe(root, { childList: true });
+  bar.addEventListener('click', e => {
+    const t = e.target.closest('[data-ftab]'); if (!t) return;
+    cur = t.dataset.ftab; try { localStorage.setItem(K, cur); } catch { /* ignoré */ }
+    draw(); bar.querySelector(`[aria-selected="true"]`)?.focus(); root.scrollTop = 0;
+  });
+  bar.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const ts = [...bar.querySelectorAll('[data-ftab]')], i = ts.indexOf(document.activeElement); if (i < 0) return;
+    e.preventDefault(); ts[(i + (e.key === 'ArrowRight' ? 1 : ts.length - 1)) % ts.length].click();
   });
 }
