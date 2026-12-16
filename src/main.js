@@ -680,9 +680,9 @@ function openPath(a = '', b = '') {
 
 /* ---------- impression (PDF) ---------- */
 /** Imprime un contenu seul ; le navigateur propose « Enregistrer au format PDF ». */
-function printPage(html, { title = 'Cercles', paysage = false } = {}) {
+function printPage(html, { title = 'Cercles', paysage = false, foot = true } = {}) {
   let el = $('#print'); if (!el) { el = document.createElement('div'); el.id = 'print'; document.body.append(el); }
-  el.innerHTML = `<style>@page { size: A4 ${paysage ? 'landscape' : 'portrait'}; margin: 12mm; }</style>${html}<p class="print-foot">Imprimé le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} depuis Cercles</p>`;
+  el.innerHTML = `<style>@page { size: A4 ${paysage ? 'landscape' : 'portrait'}; margin: 12mm; }</style>${html}${foot ? `<p class="print-foot">Imprimé le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} depuis Cercles</p>` : ''}`;
   document.body.classList.add('printing');
   const t = document.title; document.title = title;
   const done = () => { document.body.classList.remove('printing'); el.innerHTML = ''; document.title = t; removeEventListener('afterprint', done); };
@@ -1948,7 +1948,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 
 /* ---------- navigation ---------- */
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
-const REL = initRelations({ printPage: (h, o) => printPage(h, o), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id) });
+const REL = initRelations({ printPage: (h, o) => printPage(h, o), modal: (...a) => modal(...a), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id) });
 const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
 // Personne sélectionnée, gardée d'un onglet à l'autre (fiche du graphe, personne centrale de l'arbre, chronologie).
 let CUR = null;
