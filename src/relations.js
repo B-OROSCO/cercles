@@ -6,6 +6,7 @@ import * as d3 from 'd3';
 import { LINK_TYPES, LT, byLinkCat, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
+import { FRAMES, LINKS, PAGES, PALETTES, DEFAULTS, pageSVG, frameThumb, linkThumb } from './treeprint.js';
 
 export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#ef8a3a', grandparent: '#b5487a', arrieregp: '#8e3f87', famille: '#c4891a', ami: '#1c9a85', collegue: '#3a6bd4', manager: '#6a4fc9', autre: '#8a90a0' };
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
@@ -17,7 +18,8 @@ export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
   const R = keep('arbre', { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'arbre', root: null, up: 3, down: 3 }, { skip: ['root'] });
-  let svg, root, zoom;
+  const TP = keep('impression-arbre', { ...DEFAULTS });
+  let svg, root, zoom, LAST = null, tpLive = null;
 
   function setup() {
     if (svg) return;
@@ -61,6 +63,8 @@ export function initRelations(ctx) {
     hidden.delete(R.root);
     const T = familyLayout(D, R.root, R.up, R.down, { mode: 'choix', asc: R.asc, desc: R.desc, lat: R.lat, hidden, allies: R.allies }), K = buildFamily(D);
     const at = new Map(T.nodes.map(n => [n.id, { ...n, X: n.x * (CW + GX), Y: n.gen * (CH + GY) }]));
+    // Données de l'arbre affiché, pour l'impression A4 (cadres et liens au choix).
+    LAST = { ...T, rootId: R.root, people: Object.fromEntries(T.nodes.map(n => { const p = Pm.get(n.id); return [n.id, { nom: p.nom, kin: kin(K, R.root, n.id) || '', years: lifeYears(p), photo: p.photo || '', color: ctx.pColor(p), dead: !!p.deces, ini: ctx.initials(p.nom) }]; })) };
     const g = root.append('g').attr('class', 'tree');
     // Filiations : un trait coudé depuis le couple (ou le parent) jusqu'à l'enfant.
     g.append('g').selectAll('path').data(T.filiations).join('path').attr('class', 'tl')
@@ -153,6 +157,7 @@ export function initRelations(ctx) {
   });
   document.addEventListener('change', e => {
     const t = e.target;
+    if (t.closest('#fm .tp')) { tpLive?.(t.id === 'tpk'); return; }
     if (t.id === 'rroot') { R.root = t.value; render(true); }
     else if (t.id === 'rup') { R.up = +t.value; render(true); }
     else if (t.id === 'r-asc' || t.id === 'r-desc' || t.id === 'r-lat') { R[t.id.slice(2)] = t.checked; render(true); }
@@ -160,6 +165,7 @@ export function initRelations(ctx) {
     else if (t.id === 'rallies') { R.allies = !t.checked; render(true); }
     else if (t.id === 'rdown') { R.down = +t.value; render(true); }
   });
+  document.addEventListener('input', e => { if (e.target.id === 'tpt' || e.target.id === 'tps') tpLive?.(false); });
   /** Arbre affiché, en SVG autonome cadré sur son contenu, pour l'impression. */
   function treeSVG() {
     if (!root) return '';
@@ -171,10 +177,44 @@ export function initRelations(ctx) {
     if (b.width <= b.height) c.classList.add('haut');
     return { svg: c.outerHTML, large: b.width > b.height };
   }
+  /** Fenêtre « Imprimer l'arbre » : cadres des cases, liens, cadre de page, palette, avec aperçu de la page A4. */
   function printTree() {
-    const t = treeSVG(); if (!t) return;
-    const p = ctx.getD().personnes.find(x => x.id === R.root);
-    ctx.printPage(`<article class="parbre"><h1>Arbre familial${p ? ` · ${esc(p.nom)}` : ''}</h1>${t.svg}</article>`, { title: `Arbre ${p?.nom || ''}`, paysage: t.large });
+    if (!LAST) { ctx.printPage(`<article class="parbre"><h1>Arbre familial</h1>${treeSVG().svg || ''}</article>`, { title: 'Arbre' }); return; }
+    const T = LAST, p = ctx.getD().personnes.find(x => x.id === T.rootId);
+    const titre = `Arbre familial${p ? ` de ${p.nom}` : ''}`;
+    const tiles = (name, list, thumb, cur) => list.map(x => `<label class="tp-tile" title="${esc(x.nom)}"><input type="radio" name="${name}" value="${x.id}" ${x.id === cur ? 'checked' : ''}>${thumb(x.id)}<span>${esc(x.nom)}</span></label>`).join('');
+    const group = (name, list, thumb, cur) => ['moderne', 'ancien'].map(g => `<div class="tp-g"><small>${g === 'moderne' ? 'Modernes' : 'Anciens'}</small><div class="tp-tiles">${tiles(name, list.filter(x => x.genre === g), thumb, cur)}</div></div>`).join('');
+    const sel = (id, list, cur) => `<select id="${id}">${list.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</select>`;
+    ctx.modal(`<h3>Imprimer l'arbre en A4</h3>
+      <div class="tp">
+        <div class="tp-opts">
+          <fieldset><legend>Cadre des cases</legend>${group('tpf', FRAMES, id => frameThumb(id, TP.palette), TP.frame)}</fieldset>
+          <fieldset><legend>Liens entre les cases</legend>${group('tpl', LINKS, id => linkThumb(id, TP.palette), TP.link)}</fieldset>
+          <div class="two"><label class="f">Cadre de la page${sel('tpp', PAGES, TP.page)}</label><label class="f">Couleurs${sel('tpk', PALETTES, TP.palette)}</label></div>
+          <div class="two"><label class="f">Orientation${sel('tpo', [{ id: 'auto', nom: 'Automatique' }, { id: 'portrait', nom: 'Portrait' }, { id: 'paysage', nom: 'Paysage' }], TP.orient)}</label>
+            <label class="f">Titre<input id="tpt" value="${esc(titre)}"></label></div>
+          <label class="f">Sous-titre (facultatif)<input id="tps" value="${esc(TP.sub)}" placeholder="Par exemple : Famille DURAND, 1850 – 2026"></label>
+          <p class="tp-cks"><label class="ck"><input type="checkbox" id="tpph" ${TP.photos ? 'checked' : ''}>Photos et initiales</label><label class="ck"><input type="checkbox" id="tpki" ${TP.kin ? 'checked' : ''}>Lien de parenté</label><label class="ck"><input type="checkbox" id="tpye" ${TP.years ? 'checked' : ''}>Années</label></p>
+        </div>
+        <div class="tp-prev"><div id="tpv"></div><p class="note" id="tpn"></p></div>
+      </div>`, () => { const r = build(); ctx.printPage(`<article class="parbre-a4">${r.svg}</article>`, { title: $('#tpt')?.value || 'Arbre', paysage: r.orient === 'paysage', foot: false }); }, 'Imprimer / PDF', true);
+    const date = `Imprimé le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} depuis Cercles`;
+    function read() {
+      const v = n => document.querySelector(`#fm [name=${n}]:checked`)?.value;
+      Object.assign(TP, { frame: v('tpf') || TP.frame, link: v('tpl') || TP.link, page: $('#tpp').value, palette: $('#tpk').value, orient: $('#tpo').value, sub: $('#tps').value, photos: $('#tpph').checked, kin: $('#tpki').checked, years: $('#tpye').checked });
+    }
+    function build(uid = 'p') { read(); return pageSVG(T, { ...TP, title: $('#tpt').value.trim(), date, uid }); }
+    function preview(thumbs) {
+      const r = build('v');
+      $('#tpv').innerHTML = r.svg; $('#tpv').className = r.orient;
+      $('#tpn').innerHTML = `A4 ${r.orient} · noms imprimés à environ ${String(r.pt).replace('.', ',')} pt${r.pt < 6 ? ' : <b>petit</b>, réduisez le nombre de générations ou passez en paysage' : ''}.`;
+      if (thumbs) {
+        document.querySelectorAll('#fm [name=tpf]').forEach(i => i.nextElementSibling.outerHTML = frameThumb(i.value, TP.palette));
+        document.querySelectorAll('#fm [name=tpl]').forEach(i => i.nextElementSibling.outerHTML = linkThumb(i.value, TP.palette));
+      }
+    }
+    tpLive = preview;
+    preview(false);
   }
   return { printTree, render, state: R };
 }
