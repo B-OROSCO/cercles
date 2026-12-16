@@ -19,7 +19,7 @@ export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
   const R = keep('arbre', { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'arbre', root: null, up: 3, down: 3 }, { skip: ['root'] });
-  const TP = keep('impression-arbre', { ...DEFAULTS, cases: {}, liens: {}, colors: {}, disp: 'gauche', fold: {}, foot: null });
+  const TP = keep('impression-arbre', { ...DEFAULTS, cases: {}, liens: {}, lcol: {}, colors: {}, disp: 'gauche', fold: {}, foot: null });
   let svg, root, zoom, LAST = null;
 
   function setup() {

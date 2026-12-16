@@ -1,5 +1,5 @@
 // Fenêtre « Imprimer l'arbre en A4 » : réglages, aperçu cliquable et zoomable, annulation.
-import { FRAMES, LINKS, PAGES, PALETTES, DIVORCES, FONDS, COLORS, pageSVG, frameThumb, linkThumb, colorValue } from './treeprint.js';
+import { FRAMES, LINKS, PAGES, PALETTES, DIVORCES, FONDS, COLORS, NOMS, pageSVG, frameThumb, linkThumb, colorValue } from './treeprint.js';
 
 const $ = s => document.querySelector(s);
 let UI = null; // fenêtre ouverte (gestionnaires d'évènements branchés une seule fois ci-dessous)
@@ -80,6 +80,7 @@ export function openTreePrint(ctx, T, TP, titre) {
         <label class="f">Titre<input id="tpt" value="${esc(TITLE)}"></label>
         <label class="f">Sous-titre (facultatif)<input id="tps" value="${esc(TP.sub)}" placeholder="Par exemple : Famille DURAND, 1850 – 2026"></label>
         <label class="f">Pied de page${TP.foot != null ? ' <button type="button" class="sm ghost tp-inl" data-tpfootr title="Revenir au pied de page proposé">Par défaut</button>' : ''}<input id="tpfoot" value="${esc(foot)}" placeholder="Vide : pas de pied de page"></label>
+        <label class="f">Noms trop longs pour la case${sel('tpnm', NOMS, TP.noms)}</label>
         <p class="tp-cks"><label class="ck"><input type="checkbox" id="tpph" ${TP.photos ? 'checked' : ''}>Photos et initiales</label><label class="ck"><input type="checkbox" id="tpki" ${TP.kin ? 'checked' : ''}>Lien de parenté</label><label class="ck"><input type="checkbox" id="tpye" ${TP.years ? 'checked' : ''}>Années</label></p>
       </fieldset>`;
   }
@@ -98,23 +99,29 @@ export function openTreePrint(ctx, T, TP, titre) {
 
   /* ---------- aperçu ---------- */
   const opts = (edit) => ({ ...TP, title: TITLE.trim(), date: TP.foot ?? date, edit, sel: edit ? SEL : null });
+  const colorIn = (id, val, set, title) => `<label class="tp-col tp-ecol" title="${esc(title)}"><input type="color" id="${id}" value="${val}"><span>${esc(title)}</span>${set ? `<button type="button" class="sm ghost" data-tpecr="${id}" title="Revenir à la couleur commune">Auto</button>` : '<small>auto</small>'}</label>`;
   function selPanel() {
     const ids = new Set(T.nodes.map(n => n.id)), masked = Object.keys(TP.cases).filter(id => TP.cases[id].hide && ids.has(id) && id !== T.rootId);
-    const custom = Object.keys(TP.cases).filter(id => TP.cases[id].frame && ids.has(id)).length + Object.keys(TP.liens).length;
+    const custom = Object.keys(TP.cases).filter(id => ids.has(id) && (TP.cases[id].frame || TP.cases[id].fond || TP.cases[id].bord || TP.cases[id].noms)).length + Object.keys(TP.liens).length + Object.keys(TP.lcol || {}).length;
     let h = '';
     if (isCase()) {
-      const c = TP.cases[SEL] || {}, root = SEL === T.rootId;
-      h = `<b>${nm(SEL)}</b> <label class="ck"><input type="checkbox" id="tpshow" ${c.hide && !root ? '' : 'checked'} ${root ? 'disabled' : ''}>Imprimer cette case${root ? ' (personne centrale)' : ''}</label><span class="note">Son cadre se choisit dans « Cadre des cases ».</span><button type="button" class="sm ghost" data-tpdesel>Désélectionner</button>`;
-    } else if (isLink()) h = `<b>Lien ${linkName(SEL)}</b><span class="note">Son style se choisit dans « Liens entre les cases ».</span><button type="button" class="sm ghost" data-tpdesel>Désélectionner</button>`;
-    else h = '<span class="note">Cliquez une case ou un lien de l\'aperçu pour le régler seul. Ctrl + molette pour zoomer.</span>';
-    if (masked.length || custom) h += `<span class="tp-reset">${masked.length ? `<span class="note">${masked.length} case${masked.length > 1 ? 's' : ''} non imprimée${masked.length > 1 ? 's' : ''}</span> <button type="button" class="sm ghost" data-tpreset="hide">Tout réimprimer</button>` : ''}${custom ? `<button type="button" class="sm ghost" data-tpreset="style">Cadres et liens identiques partout</button>` : ''}</span>`;
+      const c = TP.cases[SEL] || {}, root = SEL === T.rootId, g = (FRAMES.find(x => x.id === (c.frame || TP.frame)) || FRAMES[0]).genre;
+      h = `<b>${nm(SEL)}</b> <label class="ck"><input type="checkbox" id="tpshow" ${c.hide && !root ? '' : 'checked'} ${root ? 'disabled' : ''}>Imprimer cette case${root ? ' (personne centrale)' : ''}</label>
+        ${colorIn('tpec-fond', c.fond || colorValue(TP, 'caseFond', g), !!c.fond, 'Fond de la case')}${colorIn('tpec-bord', c.bord || (TP.colors.caseBord || (TP.palette === 'couleurs' ? T.people[SEL].color : colorValue(TP, 'caseBord', g))), !!c.bord, 'Bord')}
+        <label class="tp-inlsel">Nom ${`<select id="tpcn"><option value="">comme les autres</option>${NOMS.map(x => `<option value="${x.id}" ${x.id === c.noms ? 'selected' : ''}>${esc(x.nom.toLowerCase())}</option>`).join('')}</select>`}</label>
+        <button type="button" class="sm ghost" data-tpdesel>Désélectionner</button>`;
+    } else if (isLink()) {
+      const col = TP.lcol?.[SEL];
+      h = `<b>Lien ${linkName(SEL)}</b>${colorIn('tpel-col', col || colorValue(TP, SEL[0] === 'c' ? 'couple' : 'lien', FG()), !!col, 'Couleur du lien')}<span class="note">Son style se choisit dans « Liens entre les cases ».</span><button type="button" class="sm ghost" data-tpdesel>Désélectionner</button>`;
+    } else h = '<span class="note">Cliquez une case ou un lien de l\'aperçu pour le régler seul. Ctrl + molette pour zoomer.</span>';
+    if (masked.length || custom) h += `<span class="tp-reset">${masked.length ? `<span class="note">Non imprimées :</span>${masked.map(id => `<button type="button" class="chip" data-tpunhide="${esc(id)}" title="Imprimer de nouveau ${nm(id)}">${nm(id)} ↺</button>`).join('')}<button type="button" class="sm ghost" data-tpreset="hide">Tout réimprimer</button>` : ''}${custom ? `<button type="button" class="sm ghost" data-tpreset="style">Cases et liens identiques partout</button>` : ''}</span>`;
     $('#tpsel').innerHTML = h;
   }
-  function preview() {
+  function preview(keepPanel = false) {
     const r = pageSVG(T, { ...opts(true), uid: 'v' });
     $('#tpv').innerHTML = r.svg; $('#tpv').className = r.orient; fit();
     $('#tpn').innerHTML = `A4 ${r.orient} · noms imprimés à environ ${String(r.pt).replace('.', ',')} pt${r.pt < 6 ? ' : <b>petit</b>, réduisez le nombre de générations ou passez en paysage' : ''}`;
-    selPanel();
+    if (!keepPanel) selPanel();
   }
   /** Taille de la page dans l'aperçu : ajustée à la place disponible, multipliée par le zoom. */
   function fit(anchor) {
@@ -158,7 +165,7 @@ export function openTreePrint(ctx, T, TP, titre) {
   const caseSet = (patch) => {
     push();
     const c = { ...(TP.cases[SEL] || {}), ...patch };
-    if (!c.hide) delete c.hide; if (!c.frame) delete c.frame;
+    for (const k of Object.keys(c)) if (!c[k]) delete c[k];
     const all = { ...TP.cases }; if (Object.keys(c).length) all[SEL] = c; else delete all[SEL];
     TP.cases = all;
   };
@@ -181,12 +188,17 @@ export function openTreePrint(ctx, T, TP, titre) {
         return fit();
       }
       if (d.tpcr) { push(); const c = { ...TP.colors }; delete c[d.tpcr]; TP.colors = c; renderOpts(); return preview(); }
+      if (d.tpunhide) { SEL = d.tpunhide; caseSet({ hide: false }); renderOpts(); return preview(); }
+      if (d.tpecr) {
+        if (d.tpecr === 'tpel-col') { push(); const l = { ...(TP.lcol || {}) }; delete l[SEL]; TP.lcol = l; } else caseSet({ [d.tpecr.slice(5)]: '' });
+        return preview();
+      }
       if ('tpfootr' in d) { set('foot', null); renderOpts(); return preview(); }
       if (d.tpreset) {
         push();
         const all = {};
-        for (const [id, c] of Object.entries(TP.cases)) { const n = { ...c }; delete n[d.tpreset === 'hide' ? 'hide' : 'frame']; if (Object.keys(n).length) all[id] = n; }
-        TP.cases = all; if (d.tpreset === 'style') TP.liens = {};
+        for (const [id, c] of Object.entries(TP.cases)) { const n = d.tpreset === 'hide' ? { ...c, hide: false } : { hide: c.hide }; for (const k of Object.keys(n)) if (!n[k]) delete n[k]; if (Object.keys(n).length) all[id] = n; }
+        TP.cases = all; if (d.tpreset === 'style') { TP.liens = {}; TP.lcol = {}; }
         renderOpts(); return preview();
       }
     },
@@ -197,7 +209,9 @@ export function openTreePrint(ctx, T, TP, titre) {
         if (isLink()) { push(); const l = { ...TP.liens }; if (t.value) l[SEL] = t.value; else delete l[SEL]; TP.liens = l; } else set('link', t.value);
         return preview();
       }
-      const keys = { tpk: 'palette', tpfo: 'fond', tpp: 'page', tpo: 'orient', tpd: 'divorce', tpph: 'photos', tpki: 'kin', tpye: 'years' };
+      if (t.id === 'tpcn') { caseSet({ noms: t.value }); return preview(); }
+      if (t.id?.startsWith('tpec-') || t.id === 'tpel-col') { colorPushed = ''; return selPanel(); }
+      const keys = { tpnm: 'noms', tpk: 'palette', tpfo: 'fond', tpp: 'page', tpo: 'orient', tpd: 'divorce', tpph: 'photos', tpki: 'kin', tpye: 'years' };
       if (keys[t.id]) { set(keys[t.id], t.type === 'checkbox' ? t.checked : t.value); if (t.id === 'tpk') renderOpts(); return preview(); }
       if (t.id === 'tpshow') { caseSet({ hide: !t.checked }); return preview(); }
       if (t.id?.startsWith('tpc-')) { colorPushed = ''; renderOpts(); }
@@ -210,6 +224,12 @@ export function openTreePrint(ctx, T, TP, titre) {
         TP.colors = { ...TP.colors, [id]: t.value };
         const sm = t.closest('.tp-col')?.querySelector('small'); if (sm) sm.outerHTML = `<button type="button" class="sm ghost" data-tpcr="${id}" title="Revenir à la couleur de la palette">Auto</button>`;
         preview(); thumbsSoon(); return;
+      }
+      if (t.id?.startsWith('tpec-') || t.id === 'tpel-col') {
+        if (colorPushed !== t.id) { push(); colorPushed = t.id; }
+        if (t.id === 'tpel-col') TP.lcol = { ...(TP.lcol || {}), [SEL]: t.value };
+        else { const c = { ...(TP.cases[SEL] || {}), [t.id.slice(5)]: t.value }; TP.cases = { ...TP.cases, [SEL]: c }; }
+        preview(true); return;
       }
       if (['tpt', 'tps', 'tpfoot'].includes(t.id)) {
         const now = Date.now(); if (lastText.id !== t.id || now - lastText.t > 1500) push(); lastText = { id: t.id, t: now };

@@ -64,7 +64,7 @@ describe('réglages case par case', () => {
     expect(svg).toContain('CL &lt;x&gt;');
     expect((svg.match(/<g transform="translate/g) || []).length).toBe(P.length);
     const ed = pageSVG(T, { cases: { th: { hide: true } }, edit: true }).svg;
-    expect(ed).toContain('data-n="th" opacity=".3"');
+    expect(ed).not.toContain('data-n="th"');
   });
   it('applique un cadre et un style de lien propres', () => {
     const f = T.filiations.find(x => x.child === 'th');
@@ -89,5 +89,34 @@ describe('fond et couleurs', () => {
   it('met une flèche au bout des filiations', () => {
     const { svg } = pageSVG(T, { link: 'fleche' });
     expect((svg.match(/Z" fill="#8a93a3"/g) || []).length).toBe(T.filiations.length);
+  });
+});
+
+import { compactNodes, splitName } from '../src/treeprint.js';
+describe('mise en page et couleurs par élément', () => {
+  it('resserre l\'arbre autour des cases retirées', () => {
+    const N = compactNodes(T, new Set(['th']));
+    expect(N.find(n => n.id === 'th')).toBeUndefined();
+    for (const g of new Set(N.map(n => n.gen))) {
+      const xs = N.filter(n => n.gen === g).map(n => n.x).sort((a, b) => a - b);
+      for (let i = 1; i < xs.length; i++) expect(xs[i] - xs[i - 1]).toBeGreaterThanOrEqual(0.999);
+    }
+    const w = r => +r.svg.match(/scale\(([\d.]+)\)/)[1];
+    expect(w(pageSVG(T, { cases: { th: { hide: true } }, orient: 'paysage' }))).toBeGreaterThanOrEqual(w(pageSVG(T, { orient: 'paysage' })));
+  });
+  it('colore un lien et le fond d\'une case', () => {
+    const f = T.filiations[0], k = 'f:' + f.child + '<' + [...f.parents].sort().join('+');
+    const { svg } = pageSVG(T, { lcol: { [k]: '#00aa11' }, cases: { th: { fond: '#ffeecc' } } });
+    expect(svg).toContain('stroke="#00aa11"');
+    expect(svg).toContain('fill="#ffeecc"');
+  });
+  it('affiche les noms longs en entier si on le demande', () => {
+    expect(splitName('Jean-Marie DE LA FONTAINE')).toEqual(['Jean-Marie DE', 'LA FONTAINE']);
+    const T2 = { ...T, people: { ...T.people, cl: { ...T.people.cl, nom: 'Marie-Christine DE LA ROCHEFOUCAULD' } } };
+    expect(pageSVG(T2, { noms: 'couper' }).svg).toContain('…');
+    const el = pageSVG(T2, { noms: 'elargir' }).svg, li = pageSVG(T2, { noms: 'ligne' }).svg;
+    expect(el).toContain('Marie-Christine DE LA ROCHEFOUCAULD');
+    expect(li).toContain('LA ROCHEFOUCAULD</text>');
+    expect(li).toContain('>Marie-Christine DE</text>');
   });
 });
