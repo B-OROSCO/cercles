@@ -529,8 +529,8 @@ body.fs-lock { overflow: hidden; }
 .tp-g + .tp-g { margin-top: 8px; }
 .tp-g small { display: block; color: var(--mute); font-size: 12.5px; margin-bottom: 4px; }
 .tp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
-.tp-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 6px; cursor: pointer; font-size: 12.5px; text-align: center; background: #fff; color: #1d2230; }
-.tp-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.tp-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 6px; cursor: pointer; font-size: 12.5px; text-align: center; background: #fff; color: #1d2230; }
+.tp-tile input { position: absolute; inset: 0; opacity: 0; pointer-events: none; margin: 0; }
 .tp-tile svg { width: 100%; height: 46px; }
 .tp-tile:has(input:checked) { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc); font-weight: 600; }
 .tp-tile:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
@@ -543,6 +543,37 @@ body.fs-lock { overflow: hidden; }
 #tpv [data-n], #tpv [data-l] { cursor: pointer; }
 #tpv [data-n]:hover { filter: drop-shadow(0 0 3px rgb(0 0 0/.35)); }
 #tpv .sel { filter: drop-shadow(0 0 2px #e0533c) drop-shadow(0 0 5px #e0533c); }
+/* Fenêtre d'impression en plein écran : aperçu le plus grand possible, réglages à gauche ou en dessous */
+#ov:has(#fm.tpfull) { padding: 0; }
+#fm.tpfull { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; padding: 12px 18px; display: flex; flex-direction: column; overflow: hidden; }
+#fm.tpfull .tp-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+#fm.tpfull .tp-head h3 { margin: 0; }
+#fm.tpfull .tp-head .seg button { min-height: 34px; font-size: 13.5px; }
+#fm.tpfull .tp { flex: 1; min-height: 0; gap: 14px; align-items: stretch; }
+#fm.tpfull .acts { margin-top: 10px; }
+#fm.tpfull .tp.gauche { grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+#fm.tpfull .tp.gauche .tp-opts { overflow: auto; padding-right: 6px; min-height: 0; }
+#fm.tpfull .tp.dessous { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 38%); }
+#fm.tpfull .tp.dessous .tp-prev { order: -1; }
+#fm.tpfull .tp.dessous .tp-opts { overflow: auto; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 14px; align-content: start; }
+#fm.tpfull .tp.dessous .tp-opts .tp-wide { grid-column: span 2; }
+@media (max-width: 760px) {
+  #fm.tpfull .tp.gauche, #fm.tpfull .tp.dessous { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 45%); }
+  #fm.tpfull .tp .tp-prev { order: -1; }
+  #fm.tpfull .tp .tp-opts { overflow: auto; display: block; }
+  #fm.tpfull .tp-head .seg { display: none; }
+}
+#fm.tpfull .tp-prev { position: static; display: flex; flex-direction: column; min-height: 0; height: 100%; }
+#fm.tpfull #tpv { flex: 1; min-height: 0; align-items: center; padding: 10px; }
+#fm.tpfull #tpv svg { max-height: none; width: auto; }
+#fm.tpfull .tp.dessous .tp-info { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: flex-start; }
+#fm.tpfull .tp-info .note { margin: 6px 0 0; }
+.tp-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px 10px; }
+.tp-col { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.tp-col input[type=color] { width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; flex: none; }
+.tp-col span { flex: 1; min-width: 0; }
+.tp-col small { color: var(--mute); font-size: 12px; }
+.tp-col .sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
 .tp-sel { margin-top: 8px; }
 .tp-sel h4 { margin: 0 0 6px; font-size: 15px; }
 .tp-sel label.f { margin: 8px 0 0 !important; }

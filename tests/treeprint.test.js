@@ -73,3 +73,21 @@ describe('réglages case par case', () => {
     expect((svg.match(/\dC-?\d/g) || []).length).toBe(1);
   });
 });
+
+import { FONDS, colorValue } from '../src/treeprint.js';
+describe('fond et couleurs', () => {
+  it('dessine chaque fond sans erreur', () => {
+    for (const f of FONDS) expect(pageSVG(T, { fond: f.id }).svg).not.toMatch(/NaN|undefined/);
+    expect(pageSVG(T, { fond: 'quadrille' }).svg).toContain('<pattern');
+  });
+  it('applique les couleurs choisies', () => {
+    const { svg } = pageSVG(T, { colors: { fond: '#123456', caseFond: '#abcdef', lien: '#0f0f0f', couple: '#ff00aa' } });
+    for (const c of ['#123456', '#abcdef', '#0f0f0f', '#ff00aa']) expect(svg).toContain(c);
+    expect(colorValue({ palette: 'sepia', colors: {} }, 'fond', 'moderne')).toBe('#fbf5e6');
+    expect(colorValue({ palette: 'sepia', colors: { fond: '#000000' } }, 'fond', 'moderne')).toBe('#000000');
+  });
+  it('met une flèche au bout des filiations', () => {
+    const { svg } = pageSVG(T, { link: 'fleche' });
+    expect((svg.match(/Z" fill="#8a93a3"/g) || []).length).toBe(T.filiations.length);
+  });
+});
