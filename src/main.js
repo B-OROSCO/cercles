@@ -1165,6 +1165,7 @@ function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
   fsExit();
   fm.dataset.review = '';
   fm.classList.toggle('wide', wide);
+  fm.classList.remove('tpfull');
   fm.innerHTML = html + `<div class="acts">${del ? `<span class="del">${del}</span>` : ''}<button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
   onOk = ok; ov.hidden = false; fm.querySelector('input:not([type=checkbox]):not([type=file]),select,textarea,.pri')?.focus();
 }
