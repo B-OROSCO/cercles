@@ -45,3 +45,31 @@ describe('impression de l\'arbre en A4', () => {
     for (const l of LINKS) expect(linkThumb(l.id, 'sepia')).toMatch(/^<svg/);
   });
 });
+
+import { divorcedPairs, linkKey } from '../src/treeprint.js';
+describe('réglages case par case', () => {
+  it('repère les couples divorcés', () => {
+    const D2 = { personnes: [{ id: 'a', dates: [{ type: 'mariage', date: '1980-01-01', avec: 'b' }, { type: 'divorce', date: '1990-01-01', avec: 'b' }] }, { id: 'b' }, { id: 'c', dates: [{ type: 'divorce', date: '1990', avec: 'd' }, { type: 'mariage', date: '1995', avec: 'd' }] }, { id: 'd' }, { id: 'e' }, { id: 'f' }],
+      liens: [{ type: 'conjoint', a: 'e', b: 'f', libelle: 'ex-épouse' }, { type: 'conjoint', a: 'a', b: 'b' }] };
+    expect([...divorcedPairs(D2)].sort()).toEqual(['a|b', 'e|f']);
+  });
+  it('dessine autrement un couple divorcé', () => {
+    const base = pageSVG(T, { link: 'coude' }).svg, div = pageSVG({ ...T, divorces: new Set(['he|ja']) }, { link: 'coude', divorce: 'pointille' }).svg;
+    expect(div).toContain('stroke-dasharray="2 5"');
+    expect(base).not.toContain('stroke-dasharray="2 5"');
+  });
+  it('n\'imprime pas les cases masquées ni leurs liens, sauf la personne centrale', () => {
+    const { svg } = pageSVG(T, { cases: { th: { hide: true }, cl: { hide: true } } });
+    expect(svg).not.toContain('TH &lt;x&gt;');
+    expect(svg).toContain('CL &lt;x&gt;');
+    expect((svg.match(/<g transform="translate/g) || []).length).toBe(P.length);
+    const ed = pageSVG(T, { cases: { th: { hide: true } }, edit: true }).svg;
+    expect(ed).toContain('data-n="th" opacity=".3"');
+  });
+  it('applique un cadre et un style de lien propres', () => {
+    const f = T.filiations.find(x => x.child === 'th');
+    const { svg } = pageSVG(T, { frame: 'moderne', link: 'coude', cases: { th: { frame: 'medaillon' } }, liens: { [linkKey.filiation(f)]: 'courbe' } });
+    expect((svg.match(/<ellipse/g) || []).length).toBe(2);
+    expect((svg.match(/\dC-?\d/g) || []).length).toBe(1);
+  });
+});

@@ -540,6 +540,13 @@ body.fs-lock { overflow: hidden; }
 #tpv svg { display: block; width: 100%; height: auto; max-height: 62vh; box-shadow: 0 2px 10px rgb(0 0 0/.25); background: #fff; }
 #tpv.paysage svg { width: 100%; }
 .pa4 { font-kerning: normal; }
+#tpv [data-n], #tpv [data-l] { cursor: pointer; }
+#tpv [data-n]:hover { filter: drop-shadow(0 0 3px rgb(0 0 0/.35)); }
+#tpv .sel { filter: drop-shadow(0 0 2px #e0533c) drop-shadow(0 0 5px #e0533c); }
+.tp-sel { margin-top: 8px; }
+.tp-sel h4 { margin: 0 0 6px; font-size: 15px; }
+.tp-sel label.f { margin: 8px 0 0 !important; }
+.tp-reset { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 10px 0 0; }
 @media print {
   body.printing > *:not(#print) { display: none !important; }
   body.printing #print { display: block; color: #000; background: #fff; font: 11pt/1.4 Inter, sans-serif; }
