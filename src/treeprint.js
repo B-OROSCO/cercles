@@ -37,7 +37,7 @@ export const PALETTES = [
   { id: 'sepia', nom: 'Sépia' },
   { id: 'nb', nom: 'Noir et blanc' },
 ];
-export const DEFAULTS = { frame: 'moderne', link: 'coude', page: 'filet', palette: 'couleurs', orient: 'auto', photos: true, kin: true, years: true, sub: '' };
+export const DEFAULTS = { frame: 'moderne', link: 'coude', page: 'filet', palette: 'couleurs', orient: 'auto', photos: true, kin: true, years: true, sub: '', divorce: 'barre' };
 
 const FR = new Map(FRAMES.map(f => [f.id, f]));
 const GX = 26, GY = 72;
@@ -149,42 +149,111 @@ function stroke(style, d, color, K, dash = '') {
 }
 
 /* ---------- arbre et page ---------- */
+/** Styles du trait entre deux personnes divorcées. */
+export const DIVORCES = [
+  { id: 'barre', nom: 'Trait barré //' },
+  { id: 'pointille', nom: 'Pointillé' },
+  { id: 'rompu', nom: 'Trait interrompu' },
+  { id: 'aucun', nom: 'Comme les autres couples' },
+];
+
 /**
- * Arbre en SVG (groupe), aux coordonnées du cadre choisi.
- * T : { nodes:[{id,gen,x}], couples, filiations, fratries, rootId, people: { id: { nom, kin, years, photo, color, dead, ini } } }
+ * Couples divorcés, en clés « a|b » triées : un divorce saisi sur l'une des deux fiches avec l'autre
+ * (et pas de mariage ou de PACS plus récent entre eux), ou un lien de conjoints libellé « ex », « divorcé », « séparé ».
+ */
+export function divorcedPairs(D) {
+  const out = new Set(), key = (a, b) => [a, b].sort().join('|');
+  const last = (p, types, o) => (p.dates || []).filter(d => types.includes(d.type) && d.avec === o).map(d => d.date || '0').sort().pop();
+  const byId = new Map(D.personnes.map(p => [p.id, p]));
+  for (const p of D.personnes) for (const d of p.dates || []) {
+    if (d.type !== 'divorce' || !d.avec || !byId.has(d.avec)) continue;
+    const o = byId.get(d.avec), div = [last(p, ['divorce'], o.id), last(o, ['divorce'], p.id)].filter(Boolean).sort().pop();
+    const uni = [last(p, ['mariage', 'pacs'], o.id), last(o, ['mariage', 'pacs'], p.id)].filter(Boolean).sort().pop();
+    if (!uni || !div || div === '0' || uni <= div) out.add(key(p.id, o.id));
+  }
+  for (const l of D.liens) if (l.type === 'conjoint' && /\bex\b|ex-|divorc|s[ée]par/i.test(l.libelle || '')) out.add(key(l.a, l.b));
+  return out;
+}
+
+/** Clés des liens, pour les réglages lien par lien. */
+export const linkKey = {
+  couple: (a, b) => 'c:' + [a, b].sort().join('|'),
+  filiation: f => 'f:' + f.child + '<' + [...f.parents].sort().join('+'),
+  fratrie: (a, b) => 's:' + [a, b].sort().join('|'),
+};
+
+/** Trait de couple, selon le style des liens et le divorce éventuel. */
+function coupleStroke(style, div, xa, xb, y, C, K) {
+  const d = `M${r1(xa)},${r1(y)}H${r1(xb)}`, xm = (xa + xb) / 2;
+  const base = (dash = '') => stroke(style === 'plume' || style === 'double' ? style : 'x', d, C, K, dash).replace('stroke-width="1.6"', 'stroke-width="2.5"');
+  if (div === 'pointille') return base('2 5');
+  if (div === 'rompu') return stroke('x', `M${r1(xa)},${r1(y)}H${r1(xm - 7)}M${r1(xm + 7)},${r1(y)}H${r1(xb)}`, C, K).replace('stroke-width="1.6"', 'stroke-width="2.5"');
+  if (div === 'barre') return base() + `<path d="M${r1(xm - 6)},${r1(y + 7)}L${r1(xm - 1)},${r1(y - 7)}M${r1(xm + 1)},${r1(y + 7)}L${r1(xm + 6)},${r1(y - 7)}" stroke="${C}" stroke-width="2" fill="none"/>`;
+  return base();
+}
+
+/**
+ * Arbre en SVG (groupe), aux coordonnées des cadres choisis.
+ * T : { nodes:[{id,gen,x}], couples, filiations, fratries, rootId, divorces: Set de « a|b »,
+ *       people: { id: { nom, kin, years, photo, color, dead, ini } } }
+ * opts.cases : { id: { frame, hide } } réglages case par case ; opts.liens : { clé: style } ; opts.divorce : style des couples divorcés ;
+ * opts.edit : aperçu modifiable (cases masquées en transparence, zones cliquables data-n / data-l).
  * Renvoie { body, box: { x, y, w, h } }.
  */
 export function treeBody(T, opts = {}) {
   const o = { ...DEFAULTS, ...opts }, f = FR.get(o.frame) || FRAMES[0], K = inks(o.palette, f.genre);
   if (o.page === 'parchemin') K.paper = '#fbf4e0'; // le double filet se détache sur le papier de la page
-  const at = new Map(T.nodes.map(n => [n.id, { X: n.x * (f.w + GX), Y: n.gen * (f.h + GY) }]));
-  const lineC = K.line, coupleC = K.couple;
+  const cases = o.cases || {}, styles = o.liens || {}, divs = T.divorces || new Set(), edit = !!o.edit;
+  const hidden = new Set(T.nodes.filter(n => cases[n.id]?.hide && n.id !== T.rootId).map(n => n.id));
+  const frameOf = id => FR.get(cases[id]?.frame) || f;
+  // Écart entre les cases : celui du plus grand cadre utilisé.
+  const used = [...new Set(T.nodes.map(n => frameOf(n.id)))];
+  const CWm = Math.max(...used.map(x => x.w), f.w), CHm = Math.max(...used.map(x => x.h), f.h);
+  const at = new Map(T.nodes.map(n => [n.id, { X: n.x * (CWm + GX), Y: n.gen * (CHm + GY), f: frameOf(n.id) }]));
+  const shown = id => at.has(id) && (edit || !hidden.has(id));
+  const ghost = (...ids) => (edit && ids.some(id => hidden.has(id)) ? ' opacity=".22"' : '');
+  const wrap = (k, d, inner, ids) => (edit ? `<g data-l="${esc(k)}"${ghost(...ids)}><path d="${d}" fill="none" stroke="transparent" stroke-width="14"/>${inner}</g>` : inner);
   let links = '', deco = '';
   for (const fl of T.filiations) {
-    const ps = fl.parents.map(p => at.get(p)).filter(Boolean), c = at.get(fl.child); if (!ps.length || !c) continue;
-    const x0 = ps.reduce((s, p) => s + p.X, 0) / ps.length, y0 = ps[0].Y + (ps.length === 2 ? 0 : f.h / 2);
-    links += stroke(o.link, linkPath(o.link, x0, y0, c.X, c.Y - f.h / 2, GY), lineC, K);
+    const c = at.get(fl.child); if (!c || !shown(fl.child)) continue;
+    const pids = fl.parents.filter(p => shown(p) && (edit || !hidden.has(p))), ps = pids.map(p => at.get(p)); if (!ps.length) continue;
+    const pair = pids.length === 2, x0 = ps.reduce((s2, p) => s2 + p.X, 0) / ps.length, y0 = ps[0].Y + (pair ? 0 : ps[0].f.h / 2);
+    const k = linkKey.filiation(fl), st = styles[k] || o.link, d = linkPath(st, x0, y0, c.X, c.Y - c.f.h / 2, GY + CHm - c.f.h);
+    links += wrap(k, d, stroke(st, d, K.line, K), [fl.child, ...fl.parents]);
   }
   for (const [a, b] of T.couples) {
-    const A = at.get(a), B = at.get(b); if (!A || !B) continue;
-    const xa = Math.min(A.X, B.X) + f.w / 2, xb = Math.max(A.X, B.X) - f.w / 2, y = A.Y;
-    links += stroke(o.link === 'plume' ? 'plume' : o.link === 'double' ? 'double' : 'x', `M${r1(xa)},${r1(y)}H${r1(xb)}`, coupleC, K).replace('stroke-width="1.6"', 'stroke-width="2.5"');
-    if (o.link === 'plume' || o.link === 'double') deco += diamond((xa + xb) / 2, y, 4.5, coupleC);
-    else if (o.link === 'courbe' || o.link === 'arrondi') deco += `<circle cx="${r1((xa + xb) / 2)}" cy="${r1(y)}" r="3.2" fill="${coupleC}"/>`;
+    if (!shown(a) || !shown(b)) continue;
+    const A = at.get(a), B = at.get(b), [L, R] = A.X <= B.X ? [A, B] : [B, A];
+    const xa = L.X + L.f.w / 2, xb = R.X - R.f.w / 2, y = A.Y, k = linkKey.couple(a, b), st = styles[k] || o.link;
+    const div = divs.has([a, b].sort().join('|')) ? (o.divorce || 'barre') : '';
+    let s2 = coupleStroke(st, div === 'aucun' ? '' : div, xa, xb, y, K.couple, K);
+    if (!div || div === 'aucun') {
+      if (st === 'plume' || st === 'double') s2 += diamond((xa + xb) / 2, y, 4.5, K.couple);
+      else if (st === 'courbe' || st === 'arrondi') s2 += `<circle cx="${r1((xa + xb) / 2)}" cy="${r1(y)}" r="3.2" fill="${K.couple}"/>`;
+    }
+    deco += wrap(k, `M${r1(xa)},${r1(y)}H${r1(xb)}`, s2, [a, b]);
   }
   for (const [a, b] of T.fratries) {
-    const A = at.get(a), B = at.get(b); if (!A || !B) continue;
-    const top = A.Y - f.h / 2;
-    links += stroke(o.link, `M${r1(A.X)},${r1(top)}V${r1(top - 16)}H${r1(B.X)}V${r1(top)}`, lineC, K, '4 4');
+    if (!shown(a) || !shown(b)) continue;
+    const A = at.get(a), B = at.get(b), top = Math.min(A.Y - A.f.h / 2, B.Y - B.f.h / 2), k = linkKey.fratrie(a, b), st = styles[k] || o.link;
+    const d = `M${r1(A.X)},${r1(A.Y - A.f.h / 2)}V${r1(top - 16)}H${r1(B.X)}V${r1(B.Y - B.f.h / 2)}`;
+    links += wrap(k, d, stroke(st, d, K.line, K, '4 4'), [a, b]);
   }
   let cards = '', i = 0;
-  for (const n of T.nodes) {
+  const vis = T.nodes.filter(n => shown(n.id));
+  for (const n of vis) {
     const who = T.people[n.id]; if (!who) continue;
-    const p = at.get(n.id), root = n.id === T.rootId;
-    cards += `<g transform="translate(${r1(p.X)},${r1(p.Y)})">${frameSVG(f.id, who.color || '#8a90a0', K, root)}${cardContent(f, { ...who, kin: root ? '' : who.kin }, K, o, `tpc${o.uid || ''}${i++}`)}</g>`;
+    const p = at.get(n.id), root = n.id === T.rootId, Kc = p.f.genre === f.genre ? K : { ...inks(o.palette, p.f.genre), paper: K.paper };
+    const attrs = edit ? ` data-n="${esc(n.id)}"${hidden.has(n.id) ? ' opacity=".3"' : ''}${o.sel === n.id ? ' class="sel"' : ''}` : '';
+    cards += `<g transform="translate(${r1(p.X)},${r1(p.Y)})"${attrs}>${frameSVG(p.f.id, who.color || '#8a90a0', Kc, root)}${cardContent(p.f, { ...who, kin: root ? '' : who.kin }, Kc, o, `tpc${o.uid || ''}${i++}`)}</g>`;
   }
-  const xs = [...at.values()].map(p => p.X), ys = [...at.values()].map(p => p.Y);
-  const box = xs.length ? { x: Math.min(...xs) - f.w / 2 - 8, y: Math.min(...ys) - f.h / 2 - 22, w: Math.max(...xs) - Math.min(...xs) + f.w + 16, h: Math.max(...ys) - Math.min(...ys) + f.h + 30 } : { x: 0, y: 0, w: 1, h: 1 };
+  const pts = vis.map(n => at.get(n.id));
+  const box = pts.length ? {
+    x: Math.min(...pts.map(p => p.X - p.f.w / 2)) - 8, y: Math.min(...pts.map(p => p.Y - p.f.h / 2)) - 22,
+    w: Math.max(...pts.map(p => p.X + p.f.w / 2)) - Math.min(...pts.map(p => p.X - p.f.w / 2)) + 16,
+    h: Math.max(...pts.map(p => p.Y + p.f.h / 2)) - Math.min(...pts.map(p => p.Y - p.f.h / 2)) + 30,
+  } : { x: 0, y: 0, w: 1, h: 1 };
+  if (o.sel && o.sel.includes(':')) links = links.replace(`data-l="${esc(o.sel)}"`, `data-l="${esc(o.sel)}" class="sel"`), deco = deco.replace(`data-l="${esc(o.sel)}"`, `data-l="${esc(o.sel)}" class="sel"`);
   return { body: `<g>${links}${deco}</g><g>${cards}</g>`, box };
 }
 
@@ -215,7 +284,8 @@ function pageFrame(id, W, H, K, genre) {
 export function pageSVG(T, opts = {}) {
   const o = { ...DEFAULTS, ...opts }, f = FR.get(o.frame) || FRAMES[0], K = inks(o.palette, f.genre);
   const { body, box } = treeBody(T, o);
-  const orient = pickOrient(o.orient, box), [mw, mh] = PAGE_MM[orient], W = mw * U, H = mh * U;
+  // L'aperçu montre aussi les cases masquées (en transparence) : l'orientation suit la page imprimée.
+  const orient = pickOrient(o.orient, o.edit ? treeBody(T, { ...o, edit: false }).box : box), [mw, mh] = PAGE_MM[orient], W = mw * U, H = mh * U;
   const framed = o.page !== 'aucun', inset = framed ? 46 : 8, head = o.title ? (o.sub ? 120 : 92) : 20, foot = 34;
   const aw = W - 2 * inset, ah = H - inset - head - foot - (framed ? 26 : 0);
   const s = Math.min(aw / box.w, ah / box.h, 2.2);

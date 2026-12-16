@@ -6,7 +6,7 @@ import * as d3 from 'd3';
 import { LINK_TYPES, LT, byLinkCat, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
-import { FRAMES, LINKS, PAGES, PALETTES, DEFAULTS, pageSVG, frameThumb, linkThumb } from './treeprint.js';
+import { FRAMES, LINKS, PAGES, PALETTES, DIVORCES, DEFAULTS, pageSVG, frameThumb, linkThumb, divorcedPairs, linkKey } from './treeprint.js';
 
 export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#ef8a3a', grandparent: '#b5487a', arrieregp: '#8e3f87', famille: '#c4891a', ami: '#1c9a85', collegue: '#3a6bd4', manager: '#6a4fc9', autre: '#8a90a0' };
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
@@ -18,7 +18,7 @@ export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
   const { esc } = ctx;
   const R = keep('arbre', { asc: true, desc: true, lat: true, morts: false, allies: true, vue: 'arbre', root: null, up: 3, down: 3 }, { skip: ['root'] });
-  const TP = keep('impression-arbre', { ...DEFAULTS });
+  const TP = keep('impression-arbre', { ...DEFAULTS, cases: {}, liens: {} });
   let svg, root, zoom, LAST = null, tpLive = null;
 
   function setup() {
@@ -64,7 +64,7 @@ export function initRelations(ctx) {
     const T = familyLayout(D, R.root, R.up, R.down, { mode: 'choix', asc: R.asc, desc: R.desc, lat: R.lat, hidden, allies: R.allies }), K = buildFamily(D);
     const at = new Map(T.nodes.map(n => [n.id, { ...n, X: n.x * (CW + GX), Y: n.gen * (CH + GY) }]));
     // Données de l'arbre affiché, pour l'impression A4 (cadres et liens au choix).
-    LAST = { ...T, rootId: R.root, people: Object.fromEntries(T.nodes.map(n => { const p = Pm.get(n.id); return [n.id, { nom: p.nom, kin: kin(K, R.root, n.id) || '', years: lifeYears(p), photo: p.photo || '', color: ctx.pColor(p), dead: !!p.deces, ini: ctx.initials(p.nom) }]; })) };
+    LAST = { ...T, rootId: R.root, divorces: divorcedPairs(D), people: Object.fromEntries(T.nodes.map(n => { const p = Pm.get(n.id); return [n.id, { nom: p.nom, kin: kin(K, R.root, n.id) || '', years: lifeYears(p), photo: p.photo || '', color: ctx.pColor(p), dead: !!p.deces, ini: ctx.initials(p.nom) }]; })) };
     const g = root.append('g').attr('class', 'tree');
     // Filiations : un trait coudé depuis le couple (ou le parent) jusqu'à l'enfant.
     g.append('g').selectAll('path').data(T.filiations).join('path').attr('class', 'tl')
@@ -152,12 +152,13 @@ export function initRelations(ctx) {
     const tr = t.closest('[data-rtree]'); if (tr) { R.root = tr.dataset.rtree; if (location.hash !== '#arbre') location.hash = 'arbre'; else render(true); return; }
     const uh = t.closest('[data-runhide]'); if (uh) { const D2 = ctx.getD(), id = uh.dataset.runhide; D2.masques = id === '*' ? [] : (D2.masques || []).filter(x => x !== id); ctx.onChange(); return; }
     const sh = t.closest('[data-rshow]'); if (sh) { ctx.onShow(sh.dataset.rshow); return; }
+    const tp = t.closest('#tpv [data-n], #tpv [data-l], [data-tpreset]'); if (tp) { tpLive?.(tp); return; }
     if (t.id === 'rfit') fitView(0);
     if (t.closest('[data-rreview]')) ctx.openReview();
   });
   document.addEventListener('change', e => {
     const t = e.target;
-    if (t.closest('#fm .tp')) { tpLive?.(t.id === 'tpk'); return; }
+    if (t.closest('#fm .tp')) { tpLive?.(t); return; }
     if (t.id === 'rroot') { R.root = t.value; render(true); }
     else if (t.id === 'rup') { R.up = +t.value; render(true); }
     else if (t.id === 'r-asc' || t.id === 'r-desc' || t.id === 'r-lat') { R[t.id.slice(2)] = t.checked; render(true); }
@@ -165,7 +166,7 @@ export function initRelations(ctx) {
     else if (t.id === 'rallies') { R.allies = !t.checked; render(true); }
     else if (t.id === 'rdown') { R.down = +t.value; render(true); }
   });
-  document.addEventListener('input', e => { if (e.target.id === 'tpt' || e.target.id === 'tps') tpLive?.(false); });
+  document.addEventListener('input', e => { if (e.target.id === 'tpt' || e.target.id === 'tps') tpLive?.(null); });
   /** Arbre affiché, en SVG autonome cadré sur son contenu, pour l'impression. */
   function treeSVG() {
     if (!root) return '';
@@ -194,26 +195,62 @@ export function initRelations(ctx) {
           <div class="two"><label class="f">Orientation${sel('tpo', [{ id: 'auto', nom: 'Automatique' }, { id: 'portrait', nom: 'Portrait' }, { id: 'paysage', nom: 'Paysage' }], TP.orient)}</label>
             <label class="f">Titre<input id="tpt" value="${esc(titre)}"></label></div>
           <label class="f">Sous-titre (facultatif)<input id="tps" value="${esc(TP.sub)}" placeholder="Par exemple : Famille DURAND, 1850 – 2026"></label>
+          <label class="f">Couples divorcés${sel('tpd', DIVORCES, TP.divorce)}</label>
           <p class="tp-cks"><label class="ck"><input type="checkbox" id="tpph" ${TP.photos ? 'checked' : ''}>Photos et initiales</label><label class="ck"><input type="checkbox" id="tpki" ${TP.kin ? 'checked' : ''}>Lien de parenté</label><label class="ck"><input type="checkbox" id="tpye" ${TP.years ? 'checked' : ''}>Années</label></p>
         </div>
-        <div class="tp-prev"><div id="tpv"></div><p class="note" id="tpn"></p></div>
+        <div class="tp-prev"><div id="tpv"></div><p class="note" id="tpn"></p><div id="tpsel" class="tp-sel"></div></div>
       </div>`, () => { const r = build(); ctx.printPage(`<article class="parbre-a4">${r.svg}</article>`, { title: $('#tpt')?.value || 'Arbre', paysage: r.orient === 'paysage', foot: false }); }, 'Imprimer / PDF', true);
     const date = `Imprimé le ${new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })} depuis Cercles`;
     function read() {
       const v = n => document.querySelector(`#fm [name=${n}]:checked`)?.value;
-      Object.assign(TP, { frame: v('tpf') || TP.frame, link: v('tpl') || TP.link, page: $('#tpp').value, palette: $('#tpk').value, orient: $('#tpo').value, sub: $('#tps').value, photos: $('#tpph').checked, kin: $('#tpki').checked, years: $('#tpye').checked });
+      Object.assign(TP, { frame: v('tpf') || TP.frame, link: v('tpl') || TP.link, page: $('#tpp').value, palette: $('#tpk').value, divorce: $('#tpd').value, orient: $('#tpo').value, sub: $('#tps').value, photos: $('#tpph').checked, kin: $('#tpki').checked, years: $('#tpye').checked });
     }
-    function build(uid = 'p') { read(); return pageSVG(T, { ...TP, title: $('#tpt').value.trim(), date, uid }); }
+    let SEL = null;
+    function build(uid = 'p', edit = false) { read(); return pageSVG(T, { ...TP, title: $('#tpt').value.trim(), date, uid, edit, sel: edit ? SEL : null }); }
+    const nm = id => esc(T.people[id]?.nom || '?');
+    const opts = (list, cur, def) => `<option value="">${esc(def)}</option>` + ['moderne', 'ancien'].map(g => `<optgroup label="${g === 'moderne' ? 'Modernes' : 'Anciens'}">${list.filter(x => x.genre === g).map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}</optgroup>`).join('');
+    function linkName(k) {
+      const [t, rest] = [k[0], k.slice(2)];
+      if (t === 'f') { const [c, ps] = rest.split('<'); return `Filiation : ${ps.split('+').map(nm).join(' et ')} → ${nm(c)}`; }
+      const [a, b] = rest.split('|');
+      return `${t === 'c' ? (T.divorces.has(rest) ? 'Couple divorcé' : 'Couple') : 'Frères et sœurs'} : ${nm(a)} et ${nm(b)}`;
+    }
+    function selPanel() {
+      const ids = new Set(T.nodes.map(n => n.id)), masked = Object.keys(TP.cases).filter(id => TP.cases[id].hide && ids.has(id) && id !== T.rootId);
+      const custom = Object.keys(TP.cases).filter(id => TP.cases[id].frame && ids.has(id)).length + Object.keys(TP.liens).length;
+      let h = '';
+      if (SEL && !SEL.includes(':') && T.people[SEL]) {
+        const c = TP.cases[SEL] || {}, root = SEL === T.rootId;
+        h = `<h4>${nm(SEL)}</h4><label class="ck"><input type="checkbox" id="tpshow" ${c.hide && !root ? '' : 'checked'} ${root ? 'disabled' : ''}>Imprimer cette case${root ? ' (personne centrale)' : ''}</label>
+          <label class="f">Cadre de cette case<select id="tpcf">${opts(FRAMES, c.frame, 'Comme les autres cases')}</select></label>`;
+      } else if (SEL) {
+        h = `<h4>${linkName(SEL)}</h4><label class="f">Style de ce lien<select id="tplf">${opts(LINKS, TP.liens[SEL], 'Comme les autres liens')}</select></label>`;
+      } else h = '<p class="note">Cliquez une case de l\'aperçu pour la retirer de l\'impression ou lui donner son propre cadre, ou un lien pour changer son style.</p>';
+      if (masked.length || custom) h += `<p class="tp-reset">${masked.length ? `<span class="note">${masked.length} case${masked.length > 1 ? 's' : ''} non imprimée${masked.length > 1 ? 's' : ''}</span> <button type="button" class="sm ghost" data-tpreset="hide">Tout réimprimer</button>` : ''}${custom ? `<button type="button" class="sm ghost" data-tpreset="style">Cadres et liens identiques partout</button>` : ''}</p>`;
+      $('#tpsel').innerHTML = h;
+    }
     function preview(thumbs) {
-      const r = build('v');
+      const r = build('v', true);
       $('#tpv').innerHTML = r.svg; $('#tpv').className = r.orient;
       $('#tpn').innerHTML = `A4 ${r.orient} · noms imprimés à environ ${String(r.pt).replace('.', ',')} pt${r.pt < 6 ? ' : <b>petit</b>, réduisez le nombre de générations ou passez en paysage' : ''}.`;
+      selPanel();
       if (thumbs) {
         document.querySelectorAll('#fm [name=tpf]').forEach(i => i.nextElementSibling.outerHTML = frameThumb(i.value, TP.palette));
         document.querySelectorAll('#fm [name=tpl]').forEach(i => i.nextElementSibling.outerHTML = linkThumb(i.value, TP.palette));
       }
     }
-    tpLive = preview;
+    tpLive = t => {
+      if (t?.id === 'tpshow' || t?.id === 'tpcf') {
+        const c = { ...(TP.cases[SEL] || {}) };
+        if (t.id === 'tpshow') c.hide = !t.checked; else c.frame = t.value;
+        if (!c.hide) delete c.hide; if (!c.frame) delete c.frame;
+        if (Object.keys(c).length) TP.cases[SEL] = c; else delete TP.cases[SEL];
+      } else if (t?.id === 'tplf') { if (t.value) TP.liens[SEL] = t.value; else delete TP.liens[SEL]; }
+      else if (t?.dataset?.tpreset === 'hide') for (const id of Object.keys(TP.cases)) { delete TP.cases[id].hide; if (!Object.keys(TP.cases[id]).length) delete TP.cases[id]; }
+      else if (t?.dataset?.tpreset === 'style') { TP.liens = {}; for (const id of Object.keys(TP.cases)) { delete TP.cases[id].frame; if (!Object.keys(TP.cases[id]).length) delete TP.cases[id]; } }
+      else if (t?.dataset?.n || t?.dataset?.l) SEL = t.dataset.n || t.dataset.l;
+      preview(t?.id === 'tpk');
+    };
     preview(false);
   }
   return { printTree, render, state: R };
