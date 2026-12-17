@@ -1,0 +1,145 @@
+// Onglet Données : rappels, sauvegardes, historique, export et import JSON.
+import { today, norm, sample, roleOf } from '../model.js';
+import { clearFiles, exportFiles, importFiles, fmtSize } from '../files.js';
+import { S, COLLS, api, flush } from '../server.js';
+import { dataTable } from '../table.js';
+import { sortPeople, personLabel } from '../psort.js';
+import { icsCalendar } from '../ics.js';
+import { commit, view } from '../main.js';
+import { $, D, F, ask, emptyData, esc, fm, modal, pById, pairs, plural, setD } from './core.js';
+import { pos, setSel } from './graphe.js';
+import { renderQuality } from './qualite.js';
+
+/* ---------- rappels, sauvegardes automatiques et historique (onglet Données) ---------- */
+function download(name, text, type) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const fdt = s => { if (!s) return ''; const d = new Date(s.replace(' ', 'T')); return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+let RAP = null;
+async function renderSuivi() {
+  const el = $('#suivi'); if (!el) return;
+  const local = !S.remote;
+  const off = what => `<p class="note">${what} fonctionne avec un compte sur le serveur. Dans ce navigateur, utilisez « Télécharger la sauvegarde complète » ci-dessous.</p>`;
+  el.innerHTML = `<div class="grid2" style="margin-top:20px">
+    <div class="box" id="s-rap"><h3>Rappels d'anniversaires</h3>
+      <p class="note" style="margin:0 0 10px">Anniversaires de naissance, de mariage et de PACS (sans divorce enregistré), pour ne plus en oublier.</p>
+      <div class="btns"><button type="button" data-act="icsdl">Télécharger le calendrier (.ics)</button></div>
+      <p class="note">À importer une fois dans Google Agenda, Apple Calendrier ou Outlook ; chaque anniversaire revient tous les ans, avec un rappel la veille.</p>
+      <div id="s-rap2">${local ? '<p class="note">L\'abonnement d\'agenda (mis à jour tout seul) et les e-mails hebdomadaires fonctionnent avec un compte sur le serveur.</p>' : '<p class="note">Chargement…</p>'}</div></div>
+    <div class="box" id="s-sauv"><h3>Sauvegardes automatiques</h3>${local ? off('La sauvegarde automatique') : '<p class="note">Chargement…</p>'}</div>
+  </div>
+  <div class="box" style="margin-top:20px"><h3>Historique des modifications</h3>
+    ${local ? off('L\'historique') : `<p class="note" style="margin:0 0 10px">Qui a changé quoi et quand (vous, ou les personnes à qui vous avez partagé un cercle), sur les 90 derniers jours. Chaque modification peut être annulée.</p><div class="btns"><button type="button" data-act="hist">Voir l'historique</button></div>`}</div>`;
+  if (local) return;
+  try {
+    const [r, b] = await Promise.all([api('reminders'), api('backups')]);
+    RAP = r; rapBox(); sauvBox(b.liste);
+  } catch (e) { $('#s-rap2').innerHTML = $('#s-sauv').innerHTML = `<p class="msg">${esc(e.message)}</p>`; }
+}
+function rapBox() {
+  const r = RAP, el = $('#s-rap2'); if (!el || !r) return;
+  el.innerHTML = `<fieldset><legend>Abonnement d'agenda</legend>${r.ics
+    ? `<p class="note" style="margin:0 0 6px">Ajoutez cette adresse dans votre agenda (« S'abonner à un agenda » ou « À partir de l'URL ») : il se met à jour tout seul. Gardez-la pour vous : elle donne accès aux noms et dates d'anniversaire.</p>
+       <input readonly value="${esc(r.ics)}" id="s-ics" aria-label="Adresse d'abonnement"><div class="btns"><button type="button" class="sm" data-act="icscopy">Copier</button><button type="button" class="sm ghost danger" data-act="icsdel">Supprimer ce lien</button></div>`
+    : `<p class="note" style="margin:0 0 6px">Un lien privé que votre agenda relit régulièrement : les nouveaux anniversaires y apparaissent d'eux-mêmes.</p><button type="button" class="sm" data-act="icsnew">Créer le lien d'abonnement</button>`}</fieldset>
+    <label class="ck" style="margin-top:10px"><input type="checkbox" id="s-mail" ${r.mail ? 'checked' : ''}>Recevoir chaque semaine, par e-mail à ${esc(S.user.email)}, les anniversaires des 7 jours à venir</label>
+    ${r.cron ? `<details class="note" style="margin-top:8px"><summary>Administrateur : envoi garanti chaque lundi</summary><p>Les e-mails partent à la première ouverture de l'application dans la semaine. Pour qu'ils partent même si personne ne l'ouvre, créez dans l'espace client LWS une tâche planifiée (« Tâches Cron ») hebdomadaire, le lundi à 7 h, qui appelle cette adresse :</p><input readonly value="${esc(r.cron)}" aria-label="Adresse de la tâche planifiée"></details>` : ''}`;
+  for (const i of el.querySelectorAll('input[readonly]')) i.addEventListener('focus', () => i.select());
+  $('#s-mail').onchange = async e => { try { RAP = await api('reminders_set', { mail: e.target.checked }); rapBox(); } catch (err) { alertMsg(err.message); } };
+}
+function sauvBox(list) {
+  const el = $('#s-sauv'); if (!el) return;
+  const n = x => [x.n.personnes && plural(x.n.personnes, 'personne', 'personnes'), x.n.cercles && plural(x.n.cercles, 'cercle', 'cercles'), x.n.evenements && plural(x.n.evenements, 'évènement', 'évènements'), x.n.liens && plural(x.n.liens, 'lien', 'liens')].filter(Boolean).join(', ');
+  el.innerHTML = `<h3>Sauvegardes automatiques</h3><p class="note" style="margin:0 0 10px">Une copie de vos données est faite sur le serveur chaque jour où vous ouvrez l'application, si quelque chose a changé. Les 30 dernières sont gardées. Les images et documents joints n'en font pas partie.</p>
+    ${list.length ? `<ul class="list sauv">${list.map(x => `<li><span><b>${esc(fdt(x.quand))}</b>${x.tag ? ' <span class="note">(avant une restauration)</span>' : ''}<br><span class="note">${esc(n(x))} · ${fmtSize(x.taille)}</span></span><span class="ltools"><a class="sm btnlink" href="api/index.php?a=backup_get&amp;cle=${encodeURIComponent(x.cle)}" download>Télécharger</a><button type="button" class="sm" data-act="restore" data-id="${esc(x.cle)}">Restaurer</button></span></li>`).join('')}</ul>`
+      : '<p class="empty">Pas encore de sauvegarde : la première sera faite au prochain chargement de l\'application.</p>'}`;
+}
+const alertMsg = m => modal(`<h3>Erreur</h3><p>${esc(m)}</p>`, null, 'Fermer');
+async function icsAct(kind) {
+  if (kind === 'icsdl') { download('anniversaires-cercles.ics', icsCalendar(D.personnes), 'text/calendar;charset=utf-8'); return; }
+  if (kind === 'icscopy') { const i = $('#s-ics'); i.select(); try { await navigator.clipboard.writeText(i.value); } catch { document.execCommand('copy'); } const b = document.querySelector('[data-act=icscopy]'); b.textContent = '✓ Copié'; setTimeout(() => { b.textContent = 'Copier'; }, 1500); return; }
+  try { RAP = await api('reminders_set', { ics: kind === 'icsnew' ? 'creer' : 'supprimer' }); rapBox(); } catch (e) { alertMsg(e.message); }
+}
+function doRestore(cle) {
+  ask(`Remettre vos données dans l'état de cette sauvegarde ? Vos données actuelles seront d'abord sauvegardées, vous pourrez donc revenir en arrière.`, async () => {
+    try { await flush(); await api('restore', { cle }); location.reload(); } catch (e) { alertMsg(e.message); }
+  }, 'Restaurer');
+}
+/* Historique */
+const HCOLL = { personnes: 'de la fiche', cercles: 'du cercle', evenements: 'de l\'évènement', liens: 'du lien' };
+const HACT = { ajout: 'Ajout', modification: 'Modification', suppression: 'Suppression', annulation: 'Annulation', restauration: 'Restauration' };
+const HFIELD = { visibilite: 'visibilité', nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
+async function openHist(page = 0) {
+  let r; try { await flush(); r = await api(`hist&page=${page}`); } catch (e) { alertMsg(e.message); return; }
+  const Pm = pById(), who = x => (x.par ? esc(x.par) : 'vous');
+  const label = x => {
+    if (x.action === 'restauration') return 'd\'une sauvegarde';
+    const o = x.apres?.nom !== undefined || x.apres?.a ? x.apres : x.avant;
+    if (x.coll === 'liens') { const l = { a: o.a, b: o.b, type: o.type }; return `${HCOLL.liens} ${esc(Pm.get(o.a)?.nom || '?')} ${esc(roleOf(l, o.a))} ${esc(Pm.get(o.b)?.nom || '?')}`; }
+    const nom = x.coll === 'personnes' && Pm.get(x.item) ? Pm.get(x.item).nom : o?.nom;
+    return `${HCOLL[x.coll] || ''} <b>${esc(nom || '?')}</b>${x.avant?.nom && x.apres?.nom && x.avant.nom !== x.apres.nom ? ` <span class="note">(${esc(x.avant.nom)} → ${esc(x.apres.nom)})</span>` : ''}`;
+  };
+  const fields = x => (x.champs.length ? `<br><span class="note">${esc([...new Set(x.champs.map(k => HFIELD[k] || k))].join(', '))}</span>` : '');
+  modal(`<h3>Historique des modifications</h3><p class="note" style="margin:-6px 0 10px">Les 90 derniers jours, de la plus récente à la plus ancienne. « Annuler » remet l'élément tel qu'il était avant cette modification (un ajout annulé est supprimé).</p>
+    ${r.liste.length ? `<div id="histt" class="hist"></div>
+      <div class="btns" style="margin-top:8px">${page ? `<button type="button" class="sm" data-act="histp" data-id="${page - 1}">← Plus récentes</button>` : ''}${r.suite ? `<button type="button" class="sm" data-act="histp" data-id="${page + 1}">Plus anciennes →</button>` : ''}</div>`
+      : '<p class="empty">Aucune modification enregistrée pour l\'instant.</p>'}`, null, 'Fermer', true);
+  const ht = fm.querySelector('#histt'); if (!ht) return;
+  const plain = h => h.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  dataTable(ht, [
+    { label: 'Quand', range: 'date', get: x => x.quand, text: x => fdt(x.quand), html: x => `<span class="nw note">${esc(fdt(x.quand))}</span>` },
+    { label: 'Qui', get: x => plain(who(x)), html: x => `<span class="note">${who(x)}</span>` },
+    { label: 'Quoi', get: x => `${HACT[x.action] || x.action} ${plain(label(x))}`, html: x => `<b class="h-${esc(x.action)}">${HACT[x.action] || esc(x.action)}</b> ${label(x)}${fields(x)}` },
+  ], r.liste, { key: 'historique', sort: { i: 0, dir: -1 }, empty: '', actions: x => (x.coll ? `<button type="button" class="sm ghost" data-act="undo" data-id="${x.id}">Annuler</button>` : '') });
+}
+function doUndo(id) {
+  ask('Annuler cette modification ? L\'élément reprend la version d\'avant ; cette annulation apparaîtra elle-même dans l\'historique.', async () => {
+    try { await flush(); await api('undo', { id: +id }); location.reload(); } catch (e) { alertMsg(e.message); }
+  }, 'Annuler la modification');
+}
+
+const exportJSON = () => JSON.stringify({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores }, null, 1);
+function renderStats() {
+  const n = pairs(D.evenements, () => true).size;
+  $('#stats').innerHTML = [[D.personnes.length, 'personnes'], [D.cercles.length, 'cercles'], [D.evenements.length, 'évènements'], [n + D.liens.length, 'liens']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('#names').innerHTML = sortPeople(D.personnes).map(p => `<option value="${esc(personLabel(p))}">`).join('');
+  $('#sample').hidden = !D.exemple;
+  $('#out').value = exportJSON();
+  if (view === 'donnees') renderQuality();
+}
+
+/* ---------- données ---------- */
+$('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#out').value); $('#m1').textContent = 'JSON copié dans le presse-papiers.'; } catch { $('#out').select(); $('#m1').textContent = 'Copie bloquée : le texte est sélectionné, utilisez Ctrl+C.'; } });
+// Sauvegarde complète : les données et le contenu de toutes les pièces jointes.
+$('#dl').addEventListener('click', async () => {
+  $('#m1').textContent = 'Préparation de la sauvegarde…';
+  const ids = D.evenements.flatMap(e => e.fichiers.map(f => f.id));
+  const fichiers = await exportFiles(ids).catch(() => ({}));
+  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores, fichiers };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
+});
+function reset(d, keepFiles = false) {
+  if (!keepFiles) clearFiles().catch(() => {});
+  // Les données partagées par d'autres ne font pas partie de « vos » données : elles restent.
+  if (S.remote) for (const c of COLLS) { const sh = D[c].filter(x => x._o), ids = new Set(sh.map(x => x.id)); d[c] = [...d[c].filter(x => !ids.has(x.id)), ...sh]; }
+  setD(d); F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); setSel(null); commit(); }
+async function importText(t, m) {
+  let o, d;
+  try { o = JSON.parse(t); d = norm(o); } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; return; }
+  d.exemple = false;
+  await clearFiles().catch(() => {});
+  let lost = 0;
+  try { await importFiles(o.fichiers); } catch { lost = 1; }
+  reset(d, true);
+  const nf = d.evenements.reduce((n, e) => n + e.fichiers.length, 0);
+  m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf ? `, ${plural(nf, 'pièce jointe', 'pièces jointes')}` : ''}.${lost ? ' Certaines pièces jointes n\'ont pas pu être restaurées.' : ''}`;
+}
+$('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
+$('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
+$('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
+$('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset(emptyData())));
+
+export { alertMsg, doRestore, doUndo, download, fdt, icsAct, openHist, renderStats, renderSuivi };

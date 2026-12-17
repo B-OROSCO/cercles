@@ -71,7 +71,9 @@ Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.
 | `src/boot.js` | Démarrage : connexion si l'API PHP répond, sinon mode navigateur |
 | `src/server.js` | Appels à l'API, écran de connexion, enregistrement des changements sur le serveur |
 | `public/api/` | API PHP (`index.php`), outils communs (`lib.php`), installation (`install.php`) |
-| `src/main.js` | Interface : graphe, tableaux, formulaires, import |
+| `src/main.js` | Point d'entrée de l'interface : navigation entre onglets, actions des boutons, rafraîchissement |
+| `src/ui/core.js` | Socle commun : données, enregistrement, fenêtres, petites fonctions d'affichage (n'importe aucun autre module de `src/ui/`) |
+| `src/ui/*.js` | Un module par partie de l'interface : `graphe`, `fiche`, `personnes`, `evenements`, `cercles`, `donnees`, `qualite`, `indicateurs`, `formulaires`, `imports`, `impression`, `compte` |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
 | `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |
 | `src/relations.js` | Onglet Relations : réseau des liens et arbre familial |
