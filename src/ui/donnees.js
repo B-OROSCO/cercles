@@ -142,4 +142,4 @@ $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f)
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
 $('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset(emptyData())));
 
-export { alertMsg, doRestore, doUndo, download, fdt, icsAct, openHist, renderStats, renderSuivi };
+export { alertMsg, doRestore, doUndo, download, fdt, icsAct, openHist, renderStats, renderSuivi, reset };

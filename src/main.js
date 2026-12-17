@@ -1,5 +1,7 @@
 import * as d3 from 'd3';
-import { today, inCircle, LINK_TYPES, LINK_CATS, roleOf, searchText } from './model.js';
+import { today, inCircle, LINK_TYPES, LINK_CATS, roleOf, searchText, sample } from './model.js';
+import { startTour, tourSeen } from './tour.js';
+import { S } from './server.js';
 import { deleteFiles, forgetURL } from './files.js';
 import { initRelations } from './relations.js';
 import { deducedPairs } from './review.js';
@@ -19,7 +21,7 @@ import { isDirect, kinTools, openReview, panel } from './ui/fiche.js';
 import { renderPeople } from './ui/personnes.js';
 import { CH, EV, openDay, openEvent, renderAnniv, renderCal, renderChrono, renderEvents } from './ui/evenements.js';
 import { openPath, printChrono, printPage, printPerson, showPathInGraph } from './ui/impression.js';
-import { doRestore, doUndo, download, icsAct, openHist, renderStats, renderSuivi } from './ui/donnees.js';
+import { doRestore, doUndo, download, icsAct, openHist, renderStats, renderSuivi, reset } from './ui/donnees.js';
 import { openMembers, renderCircles } from './ui/cercles.js';
 import { openCase, openDup, openIncoh, openLinks, renderQuality, reopenReview } from './ui/qualite.js';
 import { renderKpi } from './ui/indicateurs.js';
@@ -135,5 +137,11 @@ initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = 
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
 renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();
+
+// Visite guidée : d'elle-même pour un nouvel utilisateur (compte neuf, ou carnet vide / exemple dans le navigateur), sinon à la demande.
+const ownEmpty = () => !['personnes', 'evenements', 'liens'].some(c => D[c].some(x => !x._o));
+const tourCtx = { canSample: ownEmpty, loadSample: () => { if (ownEmpty()) reset(sample(), true); } };
+document.addEventListener('click', e => { if (e.target.closest('[data-tour-start]')) startTour(tourCtx); });
+if (!tourSeen() && (S.remote ? S.data.vide : D.exemple || !D.personnes.length)) setTimeout(() => { if (ov.hidden && !document.getElementById('login')?.offsetParent) startTour(tourCtx); }, 900);
 
 export { MAP, REL, all, commit, view };

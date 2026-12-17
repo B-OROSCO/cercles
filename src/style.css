@@ -929,3 +929,13 @@ main:focus{outline:none}
 svg [tabindex]:focus{outline:none}
 svg .nd:focus-visible circle,svg .nd:focus-visible rect{stroke:var(--acc)!important;stroke-width:5!important}
 svg .card:focus-visible rect{stroke:var(--acc)!important;stroke-width:4!important}
+
+/* ---------- visite guidée ---------- */
+.tour{position:fixed;z-index:2000;width:min(360px,calc(100vw - 24px));padding:16px 18px 14px;border-radius:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.28)}
+.tour h3{margin:2px 0 8px;font-size:17px}
+.tour p{margin:0 0 10px;line-height:1.45}
+.tour .tour-n{font-size:12px;color:var(--mute);margin:0}
+.tour-b{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tour-ring{position:fixed;z-index:1999;border-radius:14px;outline:3px solid var(--acc);box-shadow:0 0 0 9999px rgb(0 0 0/.35);pointer-events:none;transition:all .2s}
+@media (prefers-reduced-motion:reduce){.tour-ring{transition:none}}
+@media print{.tour,.tour-ring{display:none!important}}

@@ -30,6 +30,9 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 - **Tableaux** : tri par clic sur l'en-tête et filtre sur chaque colonne (« >2 » ou « =0 » pour les nombres).
 - **Suppression depuis les fiches** : une personne, une relation ou un évènement se supprime depuis sa fiche ou son formulaire, toujours après confirmation.
 
+- **Visite guidée** : au premier passage d'un nouvel utilisateur (compte neuf, invité ou carnet vide), quelques étapes montrent le graphe, la fiche, les filtres, l'arbre, les évènements, la recherche et l'onglet Données. Un carnet vide peut charger l'exemple d'un clic. Le bouton « ? » du bandeau (ou l'onglet Données) relance la visite.
+- **Accessibilité** : le graphe et l'arbre se parcourent au clavier (Tab pour y entrer, flèches pour passer d'une personne à sa voisine, Entrée pour la choisir, Échap pour désélectionner, Suppr pour masquer dans l'arbre). Lien « Aller au contenu », fenêtres annoncées comme boîtes de dialogue (le focus y reste et revient au bouton d'origine), contrastes vérifiés en clair et en sombre.
+
 ## Développement
 
 ```bash
