@@ -1,5 +1,6 @@
 // Onglet Graphe : calcul et dessin du graphe, sélection, chemin surligné, filtres, plein écran.
 import * as d3 from 'd3';
+import { keyNav } from '../a11y.js';
 import { col, LINK_TYPES, LT, LINK_CATS, linkCat, linkLabel, roleOf } from '../model.js';
 import { LINK_COLORS } from '../relations.js';
 import { deducedPairs } from '../review.js';
@@ -91,6 +92,10 @@ function drawGraph() {
   });
   node.filter(d => d.k === 'e').append('rect').attr('x', -8).attr('y', -8).attr('width', 16).attr('height', 16).attr('rx', 3).attr('transform', 'rotate(45)').attr('fill', 'var(--bg)').attr('stroke', d => color(d.c)).attr('stroke-width', 2.5);
   node.append('text').attr('dy', d => d.r + 15).text(d => d.label + (d.k === 'p' && d.ref.deces ? ' †' : ''));
+  keyNav(node, {
+    label: d => (d.k === 'p' ? d.ref.nom + (d.ref.deces ? ', décédé' + (d.ref.genre === 'f' ? 'e' : '') : '') : 'Évènement : ' + d.label) + (d.ghost ? ' (hors des critères)' : ''),
+    xy: d => ({ x: d.x, y: d.y }), current: d => d.id === sel, escape: () => clearSel(),
+  });
   node.filter(d => d.ghost).append('title').text('Hors des critères d\'affichage (cercles, liens ou visibilité) : affichée en grisé parce que c\'est la personne de la fiche.');
   node.call(d3.drag().on('start', (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; }).on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
   sim = d3.forceSimulation(V.nodes)

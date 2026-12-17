@@ -76,12 +76,16 @@ let backTo = null;
 
 /* ---------- fenêtres ---------- */
 const ov = $('#ov'), fm = $('#fm'); let onOk = null;
+// Élément qui avait le focus avant la fenêtre : il le retrouve à la fermeture.
+let opener = null;
 function modal(html, ok, label = 'Enregistrer', wide = false, del = '') {
   hooks.fsExit();
+  if (ov.hidden) opener = document.activeElement;
   fm.dataset.review = '';
   fm.classList.toggle('wide', wide);
   fm.classList.remove('tpfull');
   fm.innerHTML = html + `<div class="acts">${del ? `<span class="del">${del}</span>` : ''}<button type="button" class="ghost" data-x>${ok ? 'Annuler' : 'Fermer'}</button>${ok ? `<button class="pri">${label}</button>` : ''}</div>`;
+  fm.setAttribute('aria-label', fm.querySelector('h3')?.textContent.trim() || 'Fenêtre');
   onOk = ok; ov.hidden = false; fm.querySelector('input:not([type=checkbox]):not([type=file]),select,textarea,.pri')?.focus();
 }
 const delBtn = (act, id, label) => `<button type="button" class="ghost danger" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
@@ -89,7 +93,18 @@ function closeM() {
   ov.hidden = true; onOk = null;
   const r = backTo; backTo = null;
   if (r && fm.dataset.review !== r) setTimeout(() => { if (ov.hidden) hooks.reopenReview(r); });
+  setTimeout(() => { if (ov.hidden && opener?.isConnected && (document.activeElement === document.body || ov.contains(document.activeElement))) opener.focus(); if (ov.hidden) opener = null; });
 }
+// Tabulation gardée dans la fenêtre ouverte.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || ov.hidden) return;
+  const f = [...fm.querySelectorAll('button,input,select,textarea,a[href],[tabindex="0"]')].filter(x => !x.disabled && !x.hidden && x.type !== 'hidden' && x.offsetParent !== null);
+  if (!f.length) return;
+  const [a, z] = [f[0], f[f.length - 1]];
+  if (!fm.contains(document.activeElement)) { e.preventDefault(); a.focus(); }
+  else if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+  else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+});
 fm.addEventListener('submit', async e => { e.preventDefault(); if (onOk && (await onOk(fm.elements)) !== false) closeM(); });
 fm.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeM(); });
 ov.addEventListener('click', e => { if (e.target === ov) closeM(); });

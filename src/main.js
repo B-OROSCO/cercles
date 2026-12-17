@@ -9,6 +9,7 @@ import { initFold } from './fold.js';
 import { initPrefs } from './prefs.js';
 import { initBlocks, initTabs } from './blocks.js';
 import { keep } from './keep.js';
+import { initSkip } from './a11y.js';
 import { initSearch } from './search.js';
 import { toGedcom } from './gedcom.js';
 import { visFilter, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
@@ -129,6 +130,7 @@ initFold();
 initPrefs();
 initBlocks($('#filters'));
 initTabs($('#filters'));
+initSkip();
 initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = a; b.dataset.id = id; document.body.append(b); b.click(); b.remove(); } });
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
