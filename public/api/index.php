@@ -376,14 +376,14 @@ function new_invite(int $uid): string {
 }
 function invite_user(string $t): ?array {
     if (!preg_match('/^[a-f0-9]{48}$/', $t)) return null;
-    $st = cx_db()->prepare('SELECT id, email FROM cx_users WHERE invite_token = ? AND invite_expires > ?');
+    $st = cx_db()->prepare('SELECT id, email, pass FROM cx_users WHERE invite_token = ? AND invite_expires > ?');
     $st->execute([hash('sha256', $t), cx_time()]);
     return $st->fetch() ?: null;
 }
 function invitation_info(): void {
     $u = invite_user((string)($_GET['t'] ?? ''));
     if (!$u) cx_fail('Ce lien d\'invitation n\'est plus valable. Demandez-en un nouveau à l\'administrateur.', 404);
-    cx_json(['email' => $u['email']]);
+    cx_json(['email' => $u['email'], 'actif' => !str_starts_with((string)$u['pass'], '!')]);
 }
 /** L'invité choisit son mot de passe et se trouve connecté. */
 function accept(): void {

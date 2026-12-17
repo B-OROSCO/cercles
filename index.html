@@ -23,7 +23,7 @@
     <a class="brand bmini" href="#graphe" title="Cercles de relations" aria-label="Cercles de relations"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><circle cx="11" cy="12" r="7" fill="#e0533c"/><circle cx="22" cy="12" r="6" fill="#1c9a85"/><circle cx="16" cy="23" r="6" fill="#3a6bd4"/></svg></a>
     <button type="button" class="nmenu" id="nmenu" aria-expanded="false" aria-controls="nav">☰ <span id="ncur">Graphe</span></button>
     <nav id="nav">
-      <a href="#graphe">Graphe</a><a href="#arbre">Arbre</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a>
+      <a href="#graphe">Graphe</a><a href="#arbre">Arbre</a><a href="#personnes">Personnes</a><a href="#evenements">Évènements</a><a href="#anniversaires">Anniversaires</a><a href="#chronologie">Chronologie</a><a href="#cercles">Cercles</a><a href="#carte">Carte</a><a href="#indicateurs">Indicateurs</a><a href="#donnees">Données</a><a href="#utilisateurs" id="navusers" hidden>Utilisateurs</a>
     </nav>
     <button type="button" class="hfold" data-fold="top" data-on="⌃" data-off="⌄" data-t-on="Réduire le bandeau" data-t-off="Agrandir le bandeau" title="Réduire le bandeau" aria-label="Réduire ou agrandir le bandeau">⌃</button>
   </div>
@@ -99,6 +99,11 @@
   <p class="note" style="margin:-8px 0 16px">Une personne peut appartenir à plusieurs cercles : sa couleur principale vient du premier, le contour du second.</p>
   <div class="btns" id="cfold" style="margin:0 0 8px"></div>
   <div id="tc"></div>
+</section>
+
+<section class="view wrap ufull" id="v-utilisateurs" hidden>
+  <div class="bar"><h2>Utilisateurs</h2></div>
+  <div id="uview"><p class="note">Réservé à l'administrateur.</p></div>
 </section>
 
 <section class="view wrap" id="v-donnees" hidden>
