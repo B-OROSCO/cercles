@@ -592,6 +592,10 @@ fieldset.tp-one { border-color: var(--acc) !important; box-shadow: 0 0 0 1px var
 .tp-col .sm { min-height: 26px; padding: 0 8px; font-size: 12px; }
 .tp-sel { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 14px; }
 .tp-sel .sm { min-height: 28px; font-size: 12.5px; }
+.tp-sel .tp-ecol { flex: none; }
+.tp-sel .chip { font-size: 12.5px; }
+.tp-inlsel { font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; }
+.tp-inlsel select { min-height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 13px; }
 .tp-sel h4 { margin: 0 0 6px; font-size: 15px; }
 .tp-sel label.f { margin: 8px 0 0 !important; }
 .tp-reset { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 0; }

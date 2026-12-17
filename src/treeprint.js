@@ -69,7 +69,13 @@ export const PALETTES = [
   { id: 'sepia', nom: 'Sépia' },
   { id: 'nb', nom: 'Noir et blanc' },
 ];
-export const DEFAULTS = { frame: 'moderne', link: 'coude', page: 'filet', palette: 'couleurs', orient: 'auto', photos: true, kin: true, years: true, sub: '', divorce: 'barre', fond: 'uni' };
+export const DEFAULTS = { frame: 'moderne', link: 'coude', page: 'filet', palette: 'couleurs', orient: 'auto', photos: true, kin: true, years: true, sub: '', divorce: 'barre', fond: 'uni', noms: 'couper' };
+/** Affichage des noms trop longs pour la case. */
+export const NOMS = [
+  { id: 'couper', nom: 'Tronqués (…)' },
+  { id: 'elargir', nom: 'Complets, case élargie' },
+  { id: 'ligne', nom: 'Complets, sur deux lignes' },
+];
 
 const FR = new Map(FRAMES.map(f => [f.id, f]));
 const GX = 26, GY = 72;
@@ -131,8 +137,8 @@ const diamond = (x, y, s, c) => `<path d="M${r1(x)},${r1(y - s)}L${r1(x + s)},${
  * Fond et bord d'une case centrée sur 0,0.
  * c : couleur de la personne ; root : personne centrale ; K : encres (inks()).
  */
-export function frameSVG(id, c, K, root = false, uid = 'f') {
-  const f = FR.get(id) || FRAMES[0], w = f.w, h = f.h, edge = K.edge || c, sw = root ? 1.6 : 1, acc = root ? K.accent : edge;
+export function frameSVG(id, c, K, root = false) {
+  const f = typeof id === 'object' ? id : FR.get(id) || FRAMES[0], w = f.w, h = f.h, edge = K.edge || c, sw = root ? 1.6 : 1, acc = root ? K.accent : edge;
   switch (f.id) {
     case 'epure':
       return `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="3" fill="${K.fill}" stroke="${root ? acc : '#c9ced8'}" stroke-width="${root ? 2 : 1}"/><rect x="${-w / 2}" y="${-h / 2}" width="6" height="${h}" rx="2" fill="${edge}"/>`;
@@ -187,12 +193,37 @@ export function frameSVG(id, c, K, root = false, uid = 'f') {
 }
 
 /** Contenu d'une case : photo ou initiales, nom, parenté, années. */
+/** Largeur approximative d'un caractère, selon la police du cadre. */
+const charW = (size, f) => size * (f.genre === 'ancien' ? .58 : .55);
+/** Zone de texte d'une case : début, fin, largeur disponible. */
+function textArea(f, photos) {
+  const R = 17, ax = -f.w / 2 + f.pad + 8 + R;
+  const tx0 = photos ? ax + R + 9 : -f.w / 2 + f.pad + 12, tx1 = f.w / 2 - f.pad - 10;
+  return { ax, R, tx0, tx1, avail: tx1 - tx0 };
+}
+/** Coupe un nom en deux lignes, à l'espace (ou au trait d'union) le plus proche du milieu. */
+export function splitName(t) {
+  const cuts = [...t.matchAll(/[ -]/g)].map(m => m.index);
+  if (!cuts.length) return [t];
+  const c = cuts.reduce((b, i) => (Math.abs(i - t.length / 2) < Math.abs(b - t.length / 2) ? i : b));
+  return [t.slice(0, t[c] === '-' ? c + 1 : c).trim(), t.slice(c + 1).trim()];
+}
+/** Cadre effectif d'une case : élargi ou rehaussé si le nom doit tenir en entier. */
+function sizeFor(f, who, mode, o) {
+  const name = who.nom + (who.dead ? ' †' : ''), { avail } = textArea(f, o.photos), cw = charW(13, f);
+  if (name.length * cw <= avail || mode === 'couper') return { ...f, lines: [name] };
+  if (mode === 'elargir') return { ...f, w: Math.ceil(f.w + name.length * cw - avail + 4), lines: [name] };
+  const two = splitName(name);
+  const longest = Math.max(...two.map(t => t.length)) * cw;
+  return { ...f, w: longest > avail ? Math.ceil(f.w + longest - avail + 4) : f.w, h: two.length > 1 ? f.h + 15 : f.h, lines: two };
+}
 function cardContent(f, who, K, o, uid) {
   const font = f.genre === 'ancien' ? `Georgia,'Times New Roman',serif` : 'Inter,sans-serif';
-  const photo = o.photos, R = 17, ax = -f.w / 2 + f.pad + 8 + R;
-  const tx0 = photo ? ax + R + 9 : -f.w / 2 + f.pad + 12, tx1 = f.w / 2 - f.pad - 10, avail = tx1 - tx0;
-  const lines = [[who.nom + (who.dead ? ' †' : ''), 600, 13, K.ink, ''], o.kin && who.kin && [who.kin, 400, 11.5, K.mute, f.genre === 'ancien' ? 'italic' : ''], o.years && who.years && [who.years, 400, 11, K.mute, '']].filter(Boolean);
-  const y0 = -(lines.length - 1) * 8.5;
+  const photo = o.photos, { ax, R, tx0, tx1, avail } = textArea(f, photo);
+  const names = (f.lines || [who.nom + (who.dead ? ' †' : '')]).map(t => [t, 600, 13, K.ink, '', 15]);
+  names[names.length - 1][5] = 17;
+  const lines = [...names, o.kin && who.kin && [who.kin, 400, 11.5, K.mute, f.genre === 'ancien' ? 'italic' : '', 17], o.years && who.years && [who.years, 400, 11, K.mute, '', 17]].filter(Boolean);
+  const total = lines.slice(0, -1).reduce((h, l) => h + l[5], 0);
   const x = f.centre ? (tx0 + tx1) / 2 : tx0, anchor = f.centre ? 'middle' : 'start';
   let s = '';
   if (photo) {
@@ -201,9 +232,11 @@ function cardContent(f, who, K, o, uid) {
     else s += `<text x="${ax}" dy=".35em" text-anchor="middle" fill="#fff" style="font:600 12px Sora,sans-serif">${esc(who.ini)}</text>`;
     if (f.genre === 'ancien') s += `<circle cx="${ax}" r="${R + 2.5}" fill="none" stroke="${K.edge || K.line}" stroke-width=".8"/>`;
   }
-  lines.forEach(([t, wgt, size, fill, st], i) => {
-    s += `<text x="${r1(x)}" y="${r1(y0 + i * 17)}" dy=".35em" text-anchor="${anchor}" fill="${fill}" style="font:${st} ${wgt} ${size}px ${font}">${esc(clip(t, Math.floor(avail / (size * (f.genre === 'ancien' ? .58 : .55)))))}</text>`;
-  });
+  let y = -total / 2;
+  for (const [t, wgt, size, fill, st, step] of lines) {
+    s += `<text x="${r1(x)}" y="${r1(y)}" dy=".35em" text-anchor="${anchor}" fill="${fill}" style="font:${st} ${wgt} ${size}px ${font}">${esc(clip(t, Math.floor(avail / charW(size, f))))}</text>`;
+    y += step;
+  }
   return s;
 }
 const clip = (s, n) => (s.length > n ? s.slice(0, Math.max(1, n - 1)) + '…' : s);
@@ -293,58 +326,97 @@ function coupleStroke(style, div, xa, xb, y, C, K) {
 export function treeBody(T, opts = {}) {
   const o = { ...DEFAULTS, ...opts }, f = FR.get(o.frame) || FRAMES[0], K = inksFor(o, f.genre);
   if (o.page === 'parchemin') K.paper = '#fbf4e0'; // le double filet se détache sur le papier de la page
-  const cases = o.cases || {}, styles = o.liens || {}, divs = T.divorces || new Set(), edit = !!o.edit;
+  const cases = o.cases || {}, styles = o.liens || {}, lcol = o.lcol || {}, divs = T.divorces || new Set(), edit = !!o.edit;
   const hidden = new Set(T.nodes.filter(n => cases[n.id]?.hide && n.id !== T.rootId).map(n => n.id));
-  const frameOf = id => FR.get(cases[id]?.frame) || f;
-  // Écart entre les cases : celui du plus grand cadre utilisé.
-  const used = [...new Set(T.nodes.map(n => frameOf(n.id)))];
-  const CWm = Math.max(...used.map(x => x.w), f.w), CHm = Math.max(...used.map(x => x.h), f.h);
-  const at = new Map(T.nodes.map(n => [n.id, { X: n.x * (CWm + GX), Y: n.gen * (CHm + GY), f: frameOf(n.id) }]));
-  const shown = id => at.has(id) && (edit || !hidden.has(id));
-  const ghost = (...ids) => (edit && ids.some(id => hidden.has(id)) ? ' opacity=".22"' : '');
-  const wrap = (k, d, inner, ids) => (edit ? `<g data-l="${esc(k)}"${ghost(...ids)}><path d="${d}" fill="none" stroke="transparent" stroke-width="14"/>${inner}</g>` : inner);
+  const nodes = compactNodes(T, hidden);
+  const frameOf = id => sizeFor(FR.get(cases[id]?.frame) || f, T.people[id] || { nom: '' }, cases[id]?.noms || o.noms, o);
+  const fr = new Map(nodes.map(n => [n.id, frameOf(n.id)]));
+  // Écart entre les cases : celui de la plus grande case.
+  const CWm = Math.max(...nodes.map(n => (FR.get(cases[n.id]?.frame) || f).w), f.w), CHm = Math.max(...[...fr.values()].map(x => x.h), f.h);
+  const at = new Map(nodes.map(n => [n.id, { X: n.x * (CWm + GX), Y: n.gen * (CHm + GY), f: fr.get(n.id) }]));
+  // Cases élargies : on écarte leurs voisines dans la rangée, puis la rangée garde son centre.
+  for (const g of new Set(nodes.map(n => n.gen))) {
+    const row = nodes.filter(n => n.gen === g).map(n => at.get(n.id)).sort((a, b) => a.X - b.X);
+    const m0 = row.reduce((t, p) => t + p.X, 0) / row.length;
+    for (let i = 1; i < row.length; i++) row[i].X = Math.max(row[i].X, row[i - 1].X + (row[i - 1].f.w + row[i].f.w) / 2 + GX);
+    const d = m0 - row.reduce((t, p) => t + p.X, 0) / row.length;
+    if (row.some(p => p.f.w > CWm)) for (const p of row) p.X += d;
+  }
+  const shown = id => at.has(id);
+  const wrap = (k, d, inner) => (edit ? `<g data-l="${esc(k)}"${o.sel === k ? ' class="sel"' : ''}><path d="${d}" fill="none" stroke="transparent" stroke-width="14"/>${inner}</g>` : inner);
   let links = '', deco = '';
   for (const fl of T.filiations) {
-    const c = at.get(fl.child); if (!c || !shown(fl.child)) continue;
-    const pids = fl.parents.filter(p => shown(p) && (edit || !hidden.has(p))), ps = pids.map(p => at.get(p)); if (!ps.length) continue;
+    const c = at.get(fl.child); if (!c) continue;
+    const pids = fl.parents.filter(shown), ps = pids.map(p => at.get(p)); if (!ps.length) continue;
     const pair = pids.length === 2, x0 = ps.reduce((s2, p) => s2 + p.X, 0) / ps.length, y0 = ps[0].Y + (pair ? 0 : ps[0].f.h / 2);
-    const k = linkKey.filiation(fl), st = styles[k] || o.link, d = linkPath(st, x0, y0, c.X, c.Y - c.f.h / 2, GY + CHm - c.f.h);
-    links += wrap(k, d, stroke(st, d, K.line, K) + (st === 'fleche' ? arrowHead(c.X, c.Y - c.f.h / 2, K.line) : ''), [fl.child, ...fl.parents]);
+    const k = linkKey.filiation(fl), st = styles[k] || o.link, col = lcol[k] || K.line, d = linkPath(st, x0, y0, c.X, c.Y - c.f.h / 2, GY + CHm - c.f.h);
+    links += wrap(k, d, stroke(st, d, col, K) + (st === 'fleche' ? arrowHead(c.X, c.Y - c.f.h / 2, col) : ''));
   }
   for (const [a, b] of T.couples) {
     if (!shown(a) || !shown(b)) continue;
     const A = at.get(a), B = at.get(b), [L, R] = A.X <= B.X ? [A, B] : [B, A];
-    const xa = L.X + L.f.w / 2, xb = R.X - R.f.w / 2, y = A.Y, k = linkKey.couple(a, b), st = styles[k] || o.link;
+    const xa = L.X + L.f.w / 2, xb = R.X - R.f.w / 2, y = A.Y, k = linkKey.couple(a, b), st = styles[k] || o.link, col = lcol[k] || K.couple;
     const div = divs.has([a, b].sort().join('|')) ? (o.divorce || 'barre') : '';
-    let s2 = coupleStroke(st, div === 'aucun' ? '' : div, xa, xb, y, K.couple, K);
+    let s2 = coupleStroke(st, div === 'aucun' ? '' : div, xa, xb, y, col, K);
     if (!div || div === 'aucun') {
-      if (st === 'plume' || st === 'double') s2 += diamond((xa + xb) / 2, y, 4.5, K.couple);
-      else if (st === 'courbe' || st === 'arrondi') s2 += `<circle cx="${r1((xa + xb) / 2)}" cy="${r1(y)}" r="3.2" fill="${K.couple}"/>`;
+      if (st === 'plume' || st === 'double') s2 += diamond((xa + xb) / 2, y, 4.5, col);
+      else if (st === 'courbe' || st === 'arrondi') s2 += `<circle cx="${r1((xa + xb) / 2)}" cy="${r1(y)}" r="3.2" fill="${col}"/>`;
     }
-    deco += wrap(k, `M${r1(xa)},${r1(y)}H${r1(xb)}`, s2, [a, b]);
+    deco += wrap(k, `M${r1(xa)},${r1(y)}H${r1(xb)}`, s2);
   }
   for (const [a, b] of T.fratries) {
     if (!shown(a) || !shown(b)) continue;
     const A = at.get(a), B = at.get(b), top = Math.min(A.Y - A.f.h / 2, B.Y - B.f.h / 2), k = linkKey.fratrie(a, b), st = styles[k] || o.link;
     const d = `M${r1(A.X)},${r1(A.Y - A.f.h / 2)}V${r1(top - 16)}H${r1(B.X)}V${r1(B.Y - B.f.h / 2)}`;
-    links += wrap(k, d, stroke(st, d, K.line, K, '4 4'), [a, b]);
+    links += wrap(k, d, stroke(st, d, lcol[k] || K.line, K, '4 4'));
   }
   let cards = '', i = 0;
-  const vis = T.nodes.filter(n => shown(n.id));
-  for (const n of vis) {
+  for (const n of nodes) {
     const who = T.people[n.id]; if (!who) continue;
-    const p = at.get(n.id), root = n.id === T.rootId, Kc = p.f.genre === f.genre ? K : { ...inksFor(o, p.f.genre), paper: K.paper };
-    const attrs = edit ? ` data-n="${esc(n.id)}"${hidden.has(n.id) ? ' opacity=".3"' : ''}${o.sel === n.id ? ' class="sel"' : ''}` : '';
-    cards += `<g transform="translate(${r1(p.X)},${r1(p.Y)})"${attrs}>${frameSVG(p.f.id, who.color || '#8a90a0', Kc, root)}<g${p.f.dy ? ` transform="translate(0,${p.f.dy})"` : ''}>${cardContent(p.f, { ...who, kin: root ? '' : who.kin }, Kc, o, `tpc${o.uid || ''}${i++}`)}</g></g>`;
+    const p = at.get(n.id), root = n.id === T.rootId, c = cases[n.id] || {};
+    let Kc = p.f.genre === f.genre ? K : { ...inksFor(o, p.f.genre), paper: K.paper };
+    if (c.fond || c.bord) Kc = { ...Kc, ...(c.fond ? { fill: c.fond } : {}), ...(c.bord ? { edge: c.bord } : {}) };
+    const attrs = edit ? ` data-n="${esc(n.id)}"${o.sel === n.id ? ' class="sel"' : ''}` : '';
+    cards += `<g transform="translate(${r1(p.X)},${r1(p.Y)})"${attrs}>${frameSVG(p.f, who.color || '#8a90a0', Kc, root)}<g${p.f.dy ? ` transform="translate(0,${p.f.dy})"` : ''}>${cardContent(p.f, { ...who, kin: root ? '' : who.kin }, Kc, o, `tpc${o.uid || ''}${i++}`)}</g></g>`;
   }
-  const pts = vis.map(n => at.get(n.id));
+  const pts = [...at.values()];
   const box = pts.length ? {
     x: Math.min(...pts.map(p => p.X - p.f.w / 2)) - 8, y: Math.min(...pts.map(p => p.Y - p.f.h / 2)) - 22,
     w: Math.max(...pts.map(p => p.X + p.f.w / 2)) - Math.min(...pts.map(p => p.X - p.f.w / 2)) + 16,
     h: Math.max(...pts.map(p => p.Y + p.f.h / 2)) - Math.min(...pts.map(p => p.Y - p.f.h / 2)) + 30,
   } : { x: 0, y: 0, w: 1, h: 1 };
-  if (o.sel && o.sel.includes(':')) links = links.replace(`data-l="${esc(o.sel)}"`, `data-l="${esc(o.sel)}" class="sel"`), deco = deco.replace(`data-l="${esc(o.sel)}"`, `data-l="${esc(o.sel)}" class="sel"`);
   return { body: `<g>${links}${deco}</g><g>${cards}</g>`, box };
+}
+
+/**
+ * Retire les cases non imprimées et resserre l'arbre : chaque génération referme les places libérées,
+ * puis se recentre sous ses parents, sans chevauchement et dans le même ordre.
+ */
+export function compactNodes(T, hidden) {
+  if (!hidden.size) return T.nodes;
+  const gone = T.nodes.filter(n => hidden.has(n.id));
+  const nodes = T.nodes.filter(n => !hidden.has(n.id)).map(n => ({ ...n, x: n.x - gone.filter(h => h.gen === n.gen && h.x < n.x).length }));
+  const byId = new Map(nodes.map(n => [n.id, n])), parents = new Map();
+  for (const f of T.filiations) for (const p of f.parents) if (byId.has(p) && byId.has(f.child)) parents.set(f.child, [...(parents.get(f.child) || []), p]);
+  const gens = [...new Set(nodes.map(n => n.gen))].sort((a, b) => a - b), mean = a => a.reduce((s, v) => s + v, 0) / a.length;
+  for (const g of gens.slice(1)) {
+    const row = nodes.filter(n => n.gen === g).sort((a, b) => a.x - b.x);
+    const want = row.map(n => (parents.get(n.id) ? mean(parents.get(n.id).map(p => byId.get(p).x)) : n.x));
+    const shift = mean(want) - mean(row.map(n => n.x));
+    let last = -Infinity;
+    for (const n of row) { n.x = Math.max(last + 1, n.x + shift); last = n.x; }
+  }
+  // Les ascendants se recentrent au-dessus de leurs enfants.
+  const kids = new Map();
+  for (const [c, ps] of parents) for (const p of ps) kids.set(p, [...(kids.get(p) || []), c]);
+  for (const g of gens.filter(x => x < 0).reverse()) {
+    const row = nodes.filter(n => n.gen === g).sort((a, b) => a.x - b.x);
+    const want = row.map(n => (kids.get(n.id) ? mean(kids.get(n.id).map(c => byId.get(c).x)) : n.x));
+    const shift = mean(want) - mean(row.map(n => n.x));
+    let last = -Infinity;
+    for (const n of row) { n.x = Math.max(last + 1, n.x + shift); last = n.x; }
+  }
+  return nodes;
 }
 
 /** Orientation retenue : celle demandée, ou la mieux adaptée à la forme de l'arbre. */
