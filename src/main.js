@@ -1715,11 +1715,12 @@ function acctBtn(p) {
 }
 async function loadUsers() { if (!isAdmin()) return; try { const r = await api('admin_users'); ADM.users = r.users; ADM.now = r.now; } catch { /* ignoré */ } }
 const inviteLink = t => `${location.origin}${location.pathname}#invitation=${t}`;
-function showLink(email, token, nouveau) {
-  const link = inviteLink(token);
-  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre accès à Cercles')}&body=${encodeURIComponent(`Bonjour,\n\nVoici votre lien pour ${nouveau ? 'activer votre compte' : 'choisir un nouveau mot de passe'} sur Cercles (valable 7 jours) :\n${link}\n`)}`;
-  modal(`<h3>${nouveau ? 'Compte créé' : 'Nouveau lien'}</h3>
-    <p>Envoyez ce lien à <b>${esc(email)}</b>. Il permet de choisir ${nouveau ? 'son' : 'un nouveau'} mot de passe et reste valable 7 jours.</p>
+/** `kind` : 'cree' (compte créé), 'invit' (nouveau lien d'invitation), 'mdp' (nouveau mot de passe d'un compte actif). */
+function showLink(email, token, kind) {
+  const link = inviteLink(token), mdp = kind === 'mdp';
+  const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Votre accès à Cercles')}&body=${encodeURIComponent(`Bonjour,\n\nVoici votre lien pour ${mdp ? 'choisir un nouveau mot de passe' : 'activer votre compte'} sur Cercles (valable 7 jours) :\n${link}\n`)}`;
+  modal(`<h3>${{ cree: 'Compte créé', invit: 'Nouveau lien d\'invitation', mdp: 'Lien de nouveau mot de passe' }[kind]}</h3>
+    <p>Envoyez ce lien à <b>${esc(email)}</b>. Il permet de choisir ${mdp ? 'un nouveau' : 'son'} mot de passe et reste valable 7 jours.${kind === 'cree' ? '' : ' Le lien envoyé précédemment ne fonctionne plus.'}</p>
     <input id="ilink" readonly value="${esc(link)}" aria-label="Lien d'invitation" style="width:100%">
     <div class="btns" style="margin-top:10px"><button type="button" class="pri" id="icopy">Copier le lien</button><a class="btn" href="${esc(mail)}">Préparer un e-mail</a></div>
     <p class="note" id="imsg" style="margin-top:8px"></p>`, null);
@@ -1743,7 +1744,7 @@ async function openInvite(pid) {
       const r = await api('invite', { personne_id: p.id, email, partages });
       await loadUsers();
       SH.donnes.push(...partages.map(x => ({ ...x, user: r.id, email: email.toLowerCase() })));
-      setTimeout(() => { showLink(email, r.token, true); panel(); renderCircles(); });
+      setTimeout(() => { showLink(email, r.token, 'cree'); panel(); renderCircles(); if (view === 'utilisateurs') renderUsers(false); });
     } catch (e) { fm.querySelector('#err').textContent = e.message; return false; }
   }, 'Créer le compte');
 }
@@ -1753,8 +1754,11 @@ const userState = u => {
   if (u.active) return u.invite ? { k: 'ok', t: expired ? 'actif' : 'actif · lien de nouveau mot de passe envoyé' } : { k: 'ok', t: 'actif' };
   return expired ? { k: 'exp', t: 'invitation expirée' } : { k: 'wait', t: `invitation en attente${u.expires ? ` (jusqu'au ${new Date(u.expires.replace(' ', 'T')).toLocaleDateString('fr-FR')})` : ''}` };
 };
-async function openUsers() {
-  await loadUsers();
+async function openUsers() { if (isAdmin()) location.hash = '#utilisateurs'; }
+/** Page pleine de gestion des utilisateurs (#utilisateurs). */
+async function renderUsers(reload = true) {
+  const box = $('#uview'); if (!box || !isAdmin()) return;
+  if (reload) await loadUsers();
   const P = new Map(D.personnes.map(p => [p.id, p]));
   const C = new Map(D.cercles.filter(c => !c._o).map(c => [c.id, c]));
   const st = ADM.users.map(userState);
@@ -1762,11 +1766,10 @@ async function openUsers() {
   const linked = new Set(ADM.users.map(u => u.personne_id).filter(Boolean));
   const free = D.personnes.filter(p => !p._o && !linked.has(p.id));
   const shares = u => SH.donnes.filter(d => d.user === u.id && C.has(d.cercle));
-  modal(`<h3>Utilisateurs</h3>
-    <div class="ukpi"><span><b>${n('ok')}</b> actif${n('ok') > 1 ? 's' : ''}</span><span class="u-wait"><b>${n('wait')}</b> invitation${n('wait') > 1 ? 's' : ''} en attente</span>${n('exp') ? `<span class="u-exp"><b>${n('exp')}</b> invitation${n('exp') > 1 ? 's' : ''} expirée${n('exp') > 1 ? 's' : ''}</span>` : ''}<span><b>${ADM.users.filter(u => u.role === 'admin').length}</b> administrateur${ADM.users.filter(u => u.role === 'admin').length > 1 ? 's' : ''}</span></div>
+  box.innerHTML = `<div class="ukpi"><span><b>${n('ok')}</b> actif${n('ok') > 1 ? 's' : ''}</span><span class="u-wait"><b>${n('wait')}</b> invitation${n('wait') > 1 ? 's' : ''} en attente</span>${n('exp') ? `<span class="u-exp"><b>${n('exp')}</b> invitation${n('exp') > 1 ? 's' : ''} expirée${n('exp') > 1 ? 's' : ''}</span>` : ''}<span><b>${ADM.users.filter(u => u.role === 'admin').length}</b> administrateur${ADM.users.filter(u => u.role === 'admin').length > 1 ? 's' : ''}</span></div>
     <div class="unew"><label class="f inline">Nouveau compte pour <select id="unew" class="psel"><option value="">— quelqu'un sans fiche —</option>${personOptions(free, '')}</select></label>${psortToggle()}<button type="button" class="pri sm" data-uact="new">Créer le compte…</button></div>
-    <div id="admt"></div><p class="msg" id="err"></p>`, null, '', true);
-  dataTable(fm.querySelector('#admt'), [
+    <p class="msg" id="uerr" role="status"></p><div id="admt"></div>`;
+  dataTable(box.querySelector('#admt'), [
     { label: 'Utilisateur', get: u => u.email, html: u => `<b>${esc(u.email)}</b>${u.id === S.user.id ? ' <span class="moi">vous</span>' : ''}${P.get(u.personne_id) ? `<br><button type="button" class="link note" data-uact="fiche" data-uid="${u.id}">Fiche : ${esc(P.get(u.personne_id).nom)}</button>` : ''}<br><span class="note">${u.last ? `actif le ${esc(fdt(u.last))}` : 'aucune modification pour l\'instant'}</span>` },
     { label: 'Statut', choices: true, get: u => `${u.role === 'admin' ? 'administrateur' : 'utilisateur'} · ${userState(u).t.split(' (')[0]}`, html: u => { const x = userState(u); return `<div class="chips"><span class="ubadge ${u.role === 'admin' ? 'u-admin' : ''}">${u.role === 'admin' ? 'administrateur' : 'utilisateur'}</span><span class="ubadge u-${x.k}">${esc(x.t)}</span></div>`; } },
     { label: 'Cercles partagés', get: u => shares(u).map(d => C.get(d.cercle).nom).join(', '), html: u => u.id === S.user.id ? '' : `<div class="chips">${shares(u).map(d => `<span class="chip" title="${d.droit === 'modifier' ? 'modification' : 'lecture seule'}"><i class="dot" style="background:${col(C.get(d.cercle).couleur)}"></i>${esc(C.get(d.cercle).nom)}${d.droit === 'modifier' ? ' ✎' : ''}</span>`).join('') || '<span class="note">aucun</span>'}</div>` },
@@ -1789,18 +1792,38 @@ function openUserShares(u) {
         if (v) SH.donnes.push({ cercle: c.id, user: u.id, email: u.email, droit: v });
       }
     } catch (e) { fm.querySelector('#err').textContent = e.message; return false; }
-    renderCircles(); setTimeout(openUsers);
+    renderCircles(); renderUsers();
   }, 'Enregistrer');
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-uact]'); if (!b || !isAdmin()) return;
   const u = ADM.users.find(x => x.id === +b.dataset.uid);
-  if (b.dataset.uact === 'new') { const pid = fm.querySelector('#unew').value; openInvite(pid || null); }
+  if (b.dataset.uact === 'new') { const pid = $('#unew').value; openInvite(pid || null); }
   else if (b.dataset.uact === 'partages' && u) openUserShares(u);
-  else if (b.dataset.uact === 'fiche' && u) { closeM(); formPerson(D.personnes.find(p => p.id === u.personne_id)); }
+  else if (b.dataset.uact === 'fiche' && u) { formPerson(D.personnes.find(p => p.id === u.personne_id)); }
+});
+// Actions sur un compte : nouveau lien (invitation ou nouveau mot de passe), rôle, suppression.
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-adm]'); if (!b || !isAdmin()) return;
+  const u = ADM.users.find(x => x.id === +b.dataset.uid); if (!u) return;
+  const err = $('#uerr'); if (err) err.textContent = '';
+  try {
+    if (b.dataset.adm === 'lien') {
+      b.disabled = true;
+      const r = await api('admin_user', { id: u.id, action: 'lien' });
+      showLink(u.email, r.token, u.active ? 'mdp' : 'invit');
+      renderUsers();
+    } else if (b.dataset.adm === 'role') {
+      await api('admin_user', { id: u.id, action: 'role', role: u.role === 'admin' ? 'user' : 'admin' }); renderUsers();
+    } else if (b.dataset.adm === 'supprimer') {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Confirmer la suppression'; if (err) err.textContent = `Le compte ${u.email}, ses données et ses partages seront supprimés définitivement. Cliquez sur « Confirmer la suppression » pour continuer.`; return; }
+      await api('admin_user', { id: u.id, action: 'supprimer' }); SH.donnes = SH.donnes.filter(d => d.user !== u.id); renderUsers(); renderCircles();
+    }
+  } catch (x) { b.disabled = false; if (err) err.textContent = x.message; else alertBox(x.message); }
 });
 if (isAdmin()) {
-  document.addEventListener('click', e => { const b = e.target.closest('[data-act=invite]'); if (b) openInvite(b.dataset.id); else if (e.target.closest('[data-act=users]')) openUsers(); });
+  $('#navusers').hidden = false;
+  document.addEventListener('click', e => { const b = e.target.closest('[data-act=invite]'); if (b) openInvite(b.dataset.id); else if (e.target.closest('[data-act=users]')) { closeM(); openUsers(); } });
   loadUsers().then(() => { if (sel) panel(); });
 }
 
@@ -1950,7 +1973,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-act=privac
 /* ---------- navigation ---------- */
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
 const REL = initRelations({ printPage: (h, o) => printPage(h, o), modal: (...a) => modal(...a), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id) });
-const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees']; let view = '';
+const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees', 'utilisateurs']; let view = '';
 // Personne sélectionnée, gardée d'un onglet à l'autre (fiche du graphe, personne centrale de l'arbre, chronologie).
 let CUR = null;
 function keepPerson(from) {
@@ -1959,8 +1982,8 @@ function keepPerson(from) {
   else if (from === 'arbre' && REL.state.root) CUR = REL.state.root;
   else if (from === 'chronologie' && CH.personne) CUR = CH.personne;
 }
-function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); keepPerson(view); view = VIEWS.includes(h) ? h : 'graphe';
-  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') sel = CUR; else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
+function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); keepPerson(view); view = VIEWS.includes(h) && (h !== 'utilisateurs' || isAdmin()) ? h : 'graphe';
+  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') sel = CUR; else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); if (view === 'utilisateurs') renderUsers(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Niveaux de visibilité affichés dans les graphes (communs au graphe et aux relations).
 document.addEventListener('click', e => {

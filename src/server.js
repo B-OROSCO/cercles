@@ -302,15 +302,15 @@ export async function invitationScreen(token) {
   catch (e) { return loginScreen(e.status === 404 ? e.message : 'Connectez-vous pour accéder à vos cercles.'); }
   return new Promise(resolve => {
     el.innerHTML = `<form class="lbox" novalidate>
-      <h1>Bienvenue</h1>
-      <p class="note">Votre compte Cercles est prêt : <b>${esc(info.email)}</b>. Choisissez votre mot de passe pour l'activer.</p>
+      <h1>${info.actif ? 'Nouveau mot de passe' : 'Bienvenue'}</h1>
+      <p class="note">${info.actif ? `Choisissez un nouveau mot de passe pour votre compte Cercles <b>${esc(info.email)}</b>.` : `Votre compte Cercles est prêt : <b>${esc(info.email)}</b>. Choisissez votre mot de passe pour l'activer.`}</p>
       <input type="email" name="email" value="${esc(info.email)}" autocomplete="username" hidden>
       <label>Mot de passe (10 caractères minimum)<input name="p1" type="password" autocomplete="new-password" minlength="10" required></label>
       <label>Mot de passe, à nouveau<input name="p2" type="password" autocomplete="new-password" required></label>
       <p class="msg" role="alert"></p>
       ${remember()}
       <p class="note">Votre compte sert à consulter et partager des cercles de proches. Lisez ci-dessous comment ces données sont gérées.</p>
-      <button class="pri">Activer mon compte</button>
+      <button class="pri">${info.actif ? 'Enregistrer et me connecter' : 'Activer mon compte'}</button>
       ${privacyBox()}
     </form>`;
     const f = el.querySelector('form'), m = el.querySelector('.msg');
