@@ -93,6 +93,8 @@ export function mergePersons(D, keepId, dropId) {
   if (fold(drop.prenoms).startsWith(fold(keep.prenoms)) && drop.prenoms.length > (keep.prenoms || '').length) keep.prenoms = drop.prenoms;
   if (drop.note && drop.note !== keep.note) keep.note = [keep.note, drop.note].filter(Boolean).join('\n\n');
   keep.cercles = [...new Set([...keep.cercles, ...drop.cercles])];
+  const pk = new Set((keep.portraits || []).map(x => x.id));
+  keep.portraits = [...(keep.portraits || []), ...(drop.portraits || []).filter(x => !pk.has(x.id))].sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
   const dk = d => `${d.type}|${d.date}|${d.avec || ''}`, have = new Set((keep.dates || []).map(dk));
   keep.dates = [...(keep.dates || []), ...(drop.dates || []).filter(d => d.avec !== keepId && !have.has(dk(d)))];
   keep.nom = displayName(keep);

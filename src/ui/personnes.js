@@ -5,9 +5,11 @@ import { RESEAUX, RS, reseauURL, reseauText } from '../social.js';
 import { casedNames } from '../quality.js';
 import { VIS, visOf, visBadge } from '../visibility.js';
 import { upcoming } from '../calendar.js';
+import { deleteFiles } from '../files.js';
 import { commit } from '../main.js';
 import { $, CT, D, ask, avatar, birthText, cById, esc, fdate, fold, indent, pById, pairs, plural } from './core.js';
 import { birthField, formCircle, formEvent } from './formulaires.js';
+import { openAges } from './portraits.js';
 
 /* ---------- tables ---------- */
 /* ---------- sélection multiple de personnes ---------- */
@@ -15,7 +17,7 @@ const GENRE = { h: 'Homme', f: 'Femme' };
 const SELP = new Set();
 const BULK = [
   ['cer+', 'Ajouter au cercle'], ['cer-', 'Retirer du cercle'], ['ev+', 'Ajouter à l\'évènement'], ['ev-', 'Retirer de l\'évènement'],
-  ['cernew', 'Créer un cercle avec elles'], ['evnew', 'Créer un évènement avec elles'], ['genre', 'Définir le genre'], ['vis', 'Définir la visibilité'], ['del', 'Supprimer'],
+  ['cernew', 'Créer un cercle avec elles'], ['evnew', 'Créer un évènement avec elles'], ['ages', 'Comparer par âge (portraits)'], ['genre', 'Définir le genre'], ['vis', 'Définir la visibilité'], ['del', 'Supprimer'],
 ];
 let bulkAct = 'cer+', bulkMsg = '';
 function renderBulk() {
@@ -38,11 +40,12 @@ function renderBulk() {
 function applyBulk() {
   const ids = [...SELP], t = $('#btarget')?.value, n = ids.length, who = plural(n, 'personne', 'personnes');
   if (bulkAct === 'del') return ask(`Supprimer <b>${who}</b> ? Elles seront retirées de tous les évènements et liens.`, () => {
-    const s = new Set(ids); D.personnes = D.personnes.filter(p => !s.has(p.id)); D.evenements.forEach(e => { e.participants = e.participants.filter(x => !s.has(x)); }); D.liens = D.liens.filter(l => !s.has(l.a) && !s.has(l.b));
+    const s = new Set(ids), fids = D.personnes.filter(p => s.has(p.id)).flatMap(p => (p.portraits || []).map(x => x.id)); if (fids.length) deleteFiles(fids).catch(() => {}); D.personnes = D.personnes.filter(p => !s.has(p.id)); D.evenements.forEach(e => { e.participants = e.participants.filter(x => !s.has(x)); }); D.liens = D.liens.filter(l => !s.has(l.a) && !s.has(l.b));
     SELP.clear(); bulkMsg = `${who} supprimée${n > 1 ? 's' : ''}.`; commit();
   });
   if (bulkAct === 'evnew') return formEvent(null, null, ids);
   if (bulkAct === 'cernew') return formCircle(null, ids);
+  if (bulkAct === 'ages') return openAges(ids, true);
   if (t === undefined) return;
   const P = pById(), C = cById(), E = D.evenements.find(e => e.id === t);
   let k = 0;
@@ -87,7 +90,8 @@ function renderPeople() {
   const cerNames = p => p.cercles.filter(c => C.has(c)).map(c => C.get(c).nom);
   const bAge = p => ageOf(p);
   dataTable($('#tp'), [
-    { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell">${avatar(p, 36, C)}<div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
+    { label: 'Photo', before: 'Nom', nosort: true, nofilter: true, w: 64, cls: 'ph', get: p => (p.photo ? 1 : 0), html: p => avatar(p, 40, C) },
+    { label: 'Nom', get: p => p.nomFamille, text: p => `${p.nomFamille} ${p.nomNaissance}`, html: p => `<div class="namecell"><div><button type="button" class="link pname" data-act="ep" data-id="${esc(p.id)}" title="Ouvrir la fiche"><b>${esc(p.nomFamille.toUpperCase() || p.nom)}</b></button>${p.deces ? ' <span class="note" title="décédé·e">†</span>' : ''}${p.nomNaissance ? `<br><span class="note" style="white-space:nowrap">${esc(birthNameText(p))}</span>` : ''}</div></div>` },
     { label: 'Prénoms', edit: pEdit('prenoms'), get: p => p.prenoms, html: p => `<b>${esc(p.prenoms)}</b>` },
     { label: 'Genre', edit: pEdit('genre', 'select', [['', 'Non précisé'], ['h', 'Homme'], ['f', 'Femme']]), choices: true, emptyLabel: 'Non précisé', get: p => GENRE[p.genre] || '', html: p => (p.genre ? `<span class="note">${GENRE[p.genre]}</span>` : '') },
     { label: 'Visibilité', choices: true, w: 70, get: p => VIS.find(v => v.id === visOf(p)).nom, html: p => visBadge(p.visibilite, false, !p._o || p._w ? p.id : null) },
@@ -105,6 +109,7 @@ function renderPeople() {
     { label: 'Réseaux', hide: true, choices: true, emptyLabel: 'Aucun', get: p => (p.reseaux || []).map(x => RS.get(x.type)?.nom).filter(Boolean).join(', '), html: p => rsBadges(p) },
     { label: 'Voie', edit: pEdit('voie'), hide: true, get: p => p.voie, html: p => `<span class="note">${esc(p.voie)}</span>` },
     { label: 'Évènements', num: true, cls: 'n', get: p => ev.get(p.id) || 0 },
+    { label: 'Portraits', num: true, range: true, cls: 'n', w: 90, get: p => (p.portraits || []).length, html: p => { const n = (p.portraits || []).length; return n ? `<button type="button" class="link" data-por="ages" data-id="${esc(p.id)}" title="Comparer par âge">${n}</button>` : !p._o || p._w ? `<button type="button" class="sm ghost" data-por="edit" data-id="${esc(p.id)}" title="Ajouter des portraits" aria-label="Ajouter des portraits de ${esc(p.nom)}">＋</button>` : ''; } },
     { label: 'Croisées', hide: true, num: true, cls: 'n', get: p => cnt.get(p.id) || 0 },
   ], rows, { onEdit: () => commit(), key: D.personnes.some(p => p.deces) ? 'personnes' : 'personnes-sd', sort: { i: 0, dir: 1 }, columns: true, count: ['personne', 'personnes'], csv: peopleCSV, select: { set: SELP, id: p => p.id, onChange: renderBulk }, empty: q ? 'Aucun résultat.' : 'Aucune personne pour l\'instant. Ajoutez vos proches, ou importez vos contacts depuis l\'onglet <a href="#donnees">Données</a>.',
     actions: p => `<span class="pact"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm ghost" data-act="show" data-id="${esc(p.id)}" title="Voir dans le graphe">Graphe</button><button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}" title="Supprimer ${esc(p.nom)}" aria-label="Supprimer ${esc(p.nom)}">✕</button></span>` });

@@ -11,6 +11,7 @@ import { HLPATH, V, linkPanel, sel, selL } from './graphe.js';
 import { evIcon } from './evenements.js';
 import { formLink } from './formulaires.js';
 import { acctBtn, moiId, sharedBy } from './compte.js';
+import { portraitsBox } from './portraits.js';
 
 /* ---------- pièces jointes : affichage ---------- */
 /* ---------- parentés déduites : confirmer, ajuster, rejeter ---------- */
@@ -154,7 +155,7 @@ function panelInner() {
       ${factsHTML(p)}${p.note ? `<p class="note" style="margin-top:10px;white-space:pre-line">${esc(p.note)}</p>` : ''}
       <p class="note" style="margin-top:10px">${plural(evs.length, 'évènement', 'évènements')} sur la période · ${plural(co.length, 'personne croisée', 'personnes croisées')}</p>
       <div class="btns"><button class="sm" data-act="ep" data-id="${esc(p.id)}">Modifier</button><button class="sm" data-act="nl" data-id="${esc(p.id)}">Ajouter un lien</button><button class="sm" data-act="path" data-id="${esc(p.id)}">Chemin vers…</button><button class="sm" data-act="pprint" data-id="${esc(p.id)}">Imprimer / PDF</button><button class="sm" data-chp="${esc(p.id)}">Chronologie</button><button class="sm" data-rtree="${esc(p.id)}">Arbre</button>${acctBtn(p)}<button class="sm ghost danger" data-act="dp" data-id="${esc(p.id)}">Supprimer</button><button class="sm ghost" data-act="unsel">Fermer</button></div></div>
-      ${photosBox(p)}${famBox(p)}
+      ${portraitsBox(p)}${photosBox(p)}${famBox(p)}
       ${byLinkCat(rel, x => x.l.type).map(([c, l]) => `<div class="box"><h3>${c.nom}</h3><ul class="list">${l.map(x => `<li><button class="link" data-act="show" data-id="${esc(x.o.id)}">${esc(x.o.nom)}</button><small>${esc(p.nom.split(' ')[0])} est ${esc(roleOf(x.l, p.id))} ${esc(x.o.nom.split(' ')[0])}${x.l.libelle ? ` · ${esc(x.l.libelle)}` : ''}</small>${linkTools(x.l)}</li>`).join('')}</ul></div>`).join('')}
       ${co.length ? `<div class="box"><h3>Connexions par évènements</h3><ul class="list">${co.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${plural(x.l.w, 'évènement', 'évènements')} : ${x.l.evs.map(e => esc(e.titre)).join(', ')}</small></li>`).join('')}</ul></div>` : ''}
       ${pe.length ? `<div class="box"><h3>Évènements</h3><ul class="list">${pe.map(x => `<li><button class="link" data-act="sel" data-id="${esc(x.n.id)}">${esc(x.n.label)}</button><small>${fdate(x.n.ref.date)}</small></li>`).join('')}</ul></div>` : ''}`;

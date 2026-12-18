@@ -324,10 +324,14 @@ function file_get(array $u): void {
     $view = null;
     foreach ($st->fetchAll() as $r) {
         if ((int)$r['owner_id'] === (int)$u['id']) { $f = $r; break; }
-        // Fichier d'un autre : visible seulement s'il est joint à un évènement partagé avec moi.
+        // Fichier d'un autre : visible seulement s'il est joint à un évènement partagé avec moi,
         $view ??= cx_shared_view((int)$u['id']);
         foreach ($view[(int)$r['owner_id']]['items']['evenements'] ?? [] as [$e]) {
             foreach ((array)($e['fichiers'] ?? []) as $x) if (($x['id'] ?? '') === $id) { $f = $r; break 3; }
+        }
+        // ou portrait d'une personne partagée avec moi.
+        foreach ($view[(int)$r['owner_id']]['items']['personnes'] ?? [] as [$p]) {
+            foreach ((array)($p['portraits'] ?? []) as $x) if (($x['id'] ?? '') === $id) { $f = $r; break 3; }
         }
     }
     if (!$f || !is_file(cx_data_dir() . '/' . $f['path'])) cx_fail('Fichier introuvable.', 404);

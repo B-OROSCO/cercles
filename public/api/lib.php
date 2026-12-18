@@ -426,11 +426,15 @@ function cx_shared_delete_ok(array $v, string $coll, array $old): bool {
     if ($coll === 'personnes') return cx_shared_locked($v, $old) === [];
     return true;
 }
-/** Le fichier $id du propriétaire est-il joint à un évènement que l'invité peut modifier ? */
+/** Le fichier $id du propriétaire est-il joint à un évènement, ou un portrait d'une personne, que l'invité peut modifier ? */
 function cx_shared_file_writable(array $v, string $id): bool {
     foreach ($v['items']['evenements'] ?? [] as [$e, $w]) {
         if (!$w) continue;
         foreach ((array)($e['fichiers'] ?? []) as $x) if (($x['id'] ?? '') === $id) return true;
+    }
+    foreach ($v['items']['personnes'] ?? [] as [$p, $w]) {
+        if (!$w) continue;
+        foreach ((array)($p['portraits'] ?? []) as $x) if (($x['id'] ?? '') === $id) return true;
     }
     return false;
 }

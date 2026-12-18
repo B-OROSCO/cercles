@@ -1,0 +1,201 @@
+// Portraits d'une personne (galerie datée) et chronologies comparées par âge.
+import { uid, dateLabel, DT, ET, normBirth } from '../model.js';
+import { putFile, deleteFiles, fileURL, forgetURL, persist, MAX_SIZE } from '../files.js';
+import { normPortraits, normPDate, pdateText, pdateField, ageAt, ageText, ageGrid, bucketText } from '../portraits.js';
+import { keep } from '../keep.js';
+import { commit } from '../main.js';
+import { $, D, avatar, dayText, esc, fm, modal, pById, plural } from './core.js';
+import { toPhoto } from './formulaires.js';
+
+const canEdit = p => !p._o || p._w;
+
+/** Réduit une image à `max` px de côté (JPEG), sans la recadrer. */
+async function shrink(file, max = 1200) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    if (k === 1 && /^image\/jpe?g$/i.test(file.type) && file.size < 600_000) return file;
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    return await new Promise(res => cv.toBlob(b => res(b || file), 'image/jpeg', 0.86));
+  } finally { URL.revokeObjectURL(url); }
+}
+/** Remplit les vignettes [data-fid] (blob local ou serveur). */
+async function hydrate(root, local = new Map()) {
+  for (const a of root.querySelectorAll('[data-fid]')) {
+    const id = a.dataset.fid, u = local.get(id) || await fileURL(id).catch(() => '');
+    if (!u) { a.classList.add('por-miss'); a.title = 'Image absente de ce navigateur'; continue; }
+    if (a.tagName === 'A') a.href = u;
+    const img = a.querySelector('img') || (a.tagName === 'IMG' ? a : null); if (img) img.src = u;
+  }
+}
+
+/* ---------- fiche : galerie de la personne ---------- */
+function portraitsBox(p) {
+  const ps = p.portraits || [];
+  if (!ps.length && !canEdit(p)) return '';
+  const cap = x => [p.nom, ageText(ageAt(p.naissance, x.date)), pdateText(x.date), x.legende].filter(Boolean).join(' · ');
+  return `<div class="box"><h3>Portraits${ps.length ? ` (${ps.length})` : ''}</h3>
+    ${ps.length ? `<div class="gallery por">${ps.map((x, i) => `<a data-fid="${esc(x.id)}" data-slide="${i}" data-cap="${esc(cap(x))}" title="${esc(cap(x))}"><img alt="${esc(cap(x))}"><span class="por-age">${esc(ageText(ageAt(p.naissance, x.date)) || pdateText(x.date) || 'non daté')}</span></a>`).join('')}</div>` : '<p class="note" style="margin-top:0">Ajoutez des photos datées de cette personne à différents âges pour les comparer avec d\'autres.</p>'}
+    <div class="btns">${canEdit(p) ? `<button type="button" class="sm" data-por="edit" data-id="${esc(p.id)}">${ps.length ? 'Gérer les portraits' : 'Ajouter des portraits'}</button>` : ''}${ps.length ? `<button type="button" class="sm" data-por="ages" data-id="${esc(p.id)}">Comparer par âge</button>` : ''}</div></div>`;
+}
+
+/* ---------- fenêtre : ajouter, dater, retirer ---------- */
+function formPortraits(p, back = false) {
+  if (!canEdit(p)) return;
+  const list = (p.portraits || []).map(x => ({ ...x, date: pdateField(x.date) })), added = new Map(), urls = new Map(), removed = new Set();
+  let photo = null; // nouvelle photo de profil (data URL), si choisie
+  const born = normBirth(p.naissance) && !normBirth(p.naissance).startsWith('--');
+  modal(`<h3>Portraits de ${esc(p.nom)}</h3>
+    <p class="note" style="margin-top:0">${born ? `Né${p.genre === 'f' ? 'e' : p.genre === 'h' ? '' : '·e'} le ${esc(dayText(p.naissance))}. L'âge de chaque portrait se calcule d'après sa date.` : 'Ajoutez la date de naissance dans la fiche pour connaître l\'âge sur chaque portrait.'} Une année seule suffit (« 1987 »), ou « 06/1987 », ou « 12/06/1987 ».</p>
+    <div id="porl" class="porl"></div>
+    <label class="dropzone" id="pdrop">Ajouter des portraits<span class="note">ou glissez les images ici · elles sont réduites à 1200 px</span><input type="file" id="pin" accept="image/*" multiple hidden></label>
+    <p class="msg" id="err"></p>`,
+  async () => {
+    const out = [];
+    for (const r of fm.querySelectorAll('[data-prow]')) {
+      const x = list.find(y => y.id === r.dataset.prow); if (!x) continue;
+      const raw = r.querySelector('[data-pd]').value.trim(), d = normPDate(raw);
+      if (raw && !d) { $('#err').textContent = `Date non reconnue : « ${raw} ». Écrivez par exemple 1987, 06/1987 ou 12/06/1987.`; r.querySelector('[data-pd]').focus(); return false; }
+      out.push({ ...x, date: d, legende: r.querySelector('[data-pl]').value });
+    }
+    try {
+      for (const [id, blob] of added) if (out.some(x => x.id === id)) await putFile(id, blob, p._o);
+      if (removed.size) await deleteFiles([...removed]);
+    } catch { $('#err').textContent = 'Les images n\'ont pas pu être enregistrées : l\'espace est peut-être plein.'; return false; }
+    for (const id of removed) forgetURL(id);
+    for (const u of urls.values()) URL.revokeObjectURL(u);
+    if (added.size) persist();
+    p.portraits = normPortraits(out);
+    if (photo) p.photo = photo;
+    commit();
+    if (back) setTimeout(() => openAges());
+  }, 'Enregistrer', true);
+
+  const draw = () => {
+    const el = $('#porl');
+    el.innerHTML = list.length ? list.map(x => {
+      const a = ageAt(p.naissance, normPDate(x.date));
+      return `<div class="porw" data-prow="${esc(x.id)}"><a data-fid="${esc(x.id)}" class="porth" target="_blank" rel="noopener"><img alt=""></a>
+        <div class="porf"><label class="f">Date<input data-pd value="${esc(x.date)}" placeholder="1987, 06/1987, 12/06/1987" inputmode="numeric" autocomplete="off"></label>
+        <label class="f">Légende<input data-pl value="${esc(x.legende)}" placeholder="Lieu, circonstance…"></label>
+        <p class="note pora">${a ? `Âge : ${esc(ageText(a))}` : x.date ? (born ? 'Avant la naissance ?' : '') : '<b>À dater</b>'}</p>
+        <div class="btns" style="margin:0"><button type="button" class="sm ghost" data-pprof="${esc(x.id)}">Photo de profil</button><button type="button" class="sm ghost danger" data-prm="${esc(x.id)}">Retirer</button></div></div></div>`;
+    }).join('') : '<p class="empty">Aucun portrait pour l\'instant.</p>';
+    hydrate(el, urls);
+  };
+  // Les dates et légendes saisies restent dans `list` quand on redessine.
+  const sync = () => { for (const r of fm.querySelectorAll('[data-prow]')) { const x = list.find(y => y.id === r.dataset.prow); if (x) { x.date = r.querySelector('[data-pd]').value; x.legende = r.querySelector('[data-pl]').value; } } };
+  const add = async files => {
+    sync();
+    for (const f of files) {
+      if (!/^image\//.test(f.type)) continue;
+      if (f.size > MAX_SIZE) { $('#err').textContent = `${f.name} : trop volumineux (25 Mo maximum).`; continue; }
+      try {
+        const blob = await shrink(f), id = uid();
+        added.set(id, blob); urls.set(id, URL.createObjectURL(blob));
+        list.push({ id, date: '', legende: '', nom: f.name.replace(/\.[^.]+$/, '') + '.jpg', type: blob.type || 'image/jpeg', taille: blob.size });
+      } catch { $('#err').textContent = `${f.name} n'a pas pu être lue.`; }
+    }
+    draw();
+    fm.querySelector('[data-prow]:last-of-type [data-pd]')?.focus();
+  };
+  $('#pin').addEventListener('change', e => { add([...e.target.files]); e.target.value = ''; });
+  const dz = $('#pdrop');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); add([...e.dataTransfer.files]); });
+  $('#porl').addEventListener('input', e => {
+    const r = e.target.closest('[data-prow]'); if (!r || !e.target.matches('[data-pd]')) return;
+    const v = e.target.value.trim(), d = normPDate(v), a = ageAt(p.naissance, d);
+    r.querySelector('.pora').innerHTML = a ? `Âge : ${esc(ageText(a))}` : !v ? '<b>À dater</b>' : !d ? 'Date non reconnue' : born ? 'Avant la naissance ?' : '';
+  });
+  $('#porl').addEventListener('click', async e => {
+    const rm = e.target.closest('[data-prm]'), pr = e.target.closest('[data-pprof]');
+    if (rm) {
+      sync(); const id = rm.dataset.prm, i = list.findIndex(x => x.id === id); if (i < 0) return;
+      list.splice(i, 1);
+      if (added.has(id)) { added.delete(id); URL.revokeObjectURL(urls.get(id)); urls.delete(id); } else removed.add(id);
+      draw();
+    }
+    if (pr) {
+      const img = pr.closest('[data-prow]').querySelector('img');
+      if (!img?.src) return;
+      try { photo = await toPhoto(img.src); for (const b of fm.querySelectorAll('[data-pprof]')) b.textContent = 'Photo de profil'; pr.textContent = '✓ Photo de profil'; $('#err').textContent = ''; } catch { $('#err').textContent = 'Cette image n\'a pas pu servir de photo de profil.'; }
+    }
+  });
+  draw();
+}
+
+/* ---------- chronologies comparées par âge ---------- */
+const AG = keep('portraits-ages', { ids: [], step: 5, ev: true, all: true });
+const STEPS = [[1, '1 an'], [2, '2 ans'], [5, '5 ans'], [10, '10 ans']];
+
+/** Évènements et dates d'une personne, pour les placer à leur âge. */
+function lifeEvents(p) {
+  const out = [];
+  for (const e of D.evenements) if (e.date && e.participants.includes(p.id)) out.push({ date: e.date, titre: e.titre, icon: ET.get(e.type)?.icone || '📌' });
+  for (const d of p.dates || []) if (!d.date.startsWith('--')) out.push({ date: d.date, titre: dateLabel(d), icon: DT.get(d.type)?.icon || '📌' });
+  if (p.deces && !normBirth(p.deces).startsWith('--')) out.push({ date: normBirth(p.deces), titre: 'Décès', icon: '†' });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+/** Ouvre la comparaison ; `ids` ajoute ces personnes à celles déjà choisies (ou les remplace si `only`). */
+function openAges(ids = [], only = false) {
+  if (only) AG.ids = [...ids]; else for (const id of ids) if (!AG.ids.includes(id)) AG.ids.push(id);
+  modal('<div id="agbox"></div>', null, 'Fermer', true);
+  fm.classList.add('agefull');
+  fm.setAttribute('aria-label', 'Chronologies comparées par âge');
+  drawAges();
+}
+function drawAges() {
+  const box = $('#agbox'); if (!box) return;
+  const Pm = pById();
+  AG.ids = AG.ids.filter(id => Pm.has(id));
+  const people = AG.ids.map(id => Pm.get(id));
+  const withPor = D.personnes.filter(p => (p.portraits || []).length).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  const others = [...D.personnes].filter(p => !AG.ids.includes(p.id)).sort((a, b) => ((b.portraits || []).length > 0) - ((a.portraits || []).length > 0) || a.nom.localeCompare(b.nom, 'fr'));
+  const G = ageGrid(people.map(p => ({ ...p, evts: lifeEvents(p) })), { step: AG.step, events: AG.ev, all: AG.all });
+  const yearOf = p => +normBirth(p.naissance).slice(0, 4);
+  let slide = 0;
+  const cell = (r, b) => {
+    const c = r.cells.get(b), p = r.p, y = r.noBirth ? '' : `${yearOf(p) + b}${AG.step > 1 ? `–${yearOf(p) + b + AG.step - 1}` : ''}`;
+    if (!c) return `<td class="ag-c ag-e"${y ? ` title="${esc(p.nom)} · ${y}"` : ''}></td>`;
+    const ph = c.ph.map(x => { const cap = [p.nom, ageText(x.a), pdateText(x.date), x.legende].filter(Boolean).join(' · '); return `<a data-fid="${esc(x.id)}" data-slide="${slide++}" data-cap="${esc(cap)}" title="${esc(cap)}"><img alt="${esc(cap)}"><span class="por-age">${esc(ageText(x.a))}</span></a>`; }).join('');
+    const ev = c.ev.map(x => `<li title="${esc(`${x.titre} · ${pdateText(x.date)} · ${ageText(x.a)}`)}"><span aria-hidden="true">${esc(x.icon)}</span> ${esc(x.titre)} <small>${esc(pdateText(x.date).slice(-4))}</small></li>`).join('');
+    return `<td class="ag-c"${y ? ` title="${esc(p.nom)} · ${y}"` : ''}>${ph ? `<div class="ag-ph">${ph}</div>` : ''}${ev ? `<ul class="ag-ev">${ev}</ul>` : ''}</td>`;
+  };
+  box.innerHTML = `<div class="ag-head"><h3>Chronologies comparées par âge</h3>
+      <div class="ag-tools"><span class="note">Tranches</span><div class="seg" role="group" aria-label="Largeur des tranches d'âge">${STEPS.map(([v, l]) => `<button type="button" data-agstep="${v}" aria-pressed="${AG.step === v}">${l}</button>`).join('')}</div>
+      <label class="ck"><input type="checkbox" data-agev ${AG.ev ? 'checked' : ''}>Évènements et dates</label>
+      <label class="ck"><input type="checkbox" data-agall ${AG.all ? 'checked' : ''}>Âges sans rien</label></div></div>
+    <div class="ag-who">${people.map(p => `<span class="chip">${avatar(p, 22)}${esc(p.nom)}<button type="button" class="sm ghost" data-agx="${esc(p.id)}" aria-label="Retirer ${esc(p.nom)}" title="Retirer">✕</button></span>`).join('')}
+      <select data-agadd aria-label="Ajouter une personne"><option value="">＋ Ajouter une personne…</option>${others.map(p => `<option value="${esc(p.id)}">${esc(p.nom)}${(p.portraits || []).length ? ` (${plural(p.portraits.length, 'portrait', 'portraits')})` : ''}</option>`).join('')}</select>
+      ${withPor.some(p => !AG.ids.includes(p.id)) ? `<button type="button" class="sm" data-agporall>Toutes celles qui ont des portraits (${withPor.length})</button>` : ''}${people.length ? '<button type="button" class="sm ghost" data-agnone>Vider</button>' : ''}</div>
+    ${!people.length ? '<p class="empty">Choisissez au moins une personne. Les portraits se rangent alors dans la colonne de l\'âge qu\'elle avait, pour comparer les vies d\'une personne à l\'autre au même âge.</p>'
+    : !G.cols.length ? '<p class="empty">Rien à placer : il faut une date de naissance et des portraits (ou des évènements) datés.</p>'
+    : `<div class="box ag-scroll"><table class="agegrid"><thead><tr><th class="ag-p" scope="col">Personne</th>${G.cols.map(b => `<th scope="col">${esc(bucketText(b, AG.step))}</th>`).join('')}</tr></thead>
+      <tbody>${G.rows.map(r => `<tr><th class="ag-p" scope="row"><button type="button" class="link" data-act="show" data-id="${esc(r.p.id)}">${avatar(r.p, 32)}<span>${esc(r.p.nom)}</span></button><small>${r.noBirth ? 'naissance inconnue' : `née ${esc(dayText(r.p.naissance))}`.replace(/^née/, r.p.genre === 'f' ? 'née' : r.p.genre === 'h' ? 'né' : 'né·e')}${r.undated ? ` · ${plural(r.undated, 'portrait', 'portraits')} sans âge` : ''}</small>${canEdit(r.p) ? `<button type="button" class="sm ghost" data-por="edit" data-id="${esc(r.p.id)}">Portraits</button>` : ''}</th>${G.cols.map(b => cell(r, b)).join('')}</tr>`).join('')}</tbody></table></div>`}`;
+  hydrate(box);
+}
+// Réglages et choix des personnes dans la comparaison.
+document.addEventListener('click', e => {
+  const t = e.target;
+  const por = t.closest('[data-por]');
+  if (por && !por.dataset.id) { openAges(); return; }
+  if (por) { const p = D.personnes.find(x => x.id === por.dataset.id); if (!p) return; if (por.dataset.por === 'edit') formPortraits(p, !!$('#agbox')); else openAges([p.id]); return; }
+  if (!$('#agbox')?.contains(t)) return;
+  const s = t.closest('[data-agstep]'), x = t.closest('[data-agx]');
+  if (s) { AG.step = +s.dataset.agstep; drawAges(); $(`[data-agstep="${AG.step}"]`)?.focus(); }
+  else if (x) { AG.ids = AG.ids.filter(id => id !== x.dataset.agx); drawAges(); $('[data-agadd]')?.focus(); }
+  else if (t.closest('[data-agporall]')) { for (const p of D.personnes) if ((p.portraits || []).length && !AG.ids.includes(p.id)) AG.ids.push(p.id); drawAges(); }
+  else if (t.closest('[data-agnone]')) { AG.ids = []; drawAges(); }
+});
+document.addEventListener('change', e => {
+  if (!$('#agbox')?.contains(e.target)) return;
+  if (e.target.matches('[data-agadd]') && e.target.value) { AG.ids.push(e.target.value); drawAges(); $('[data-agadd]')?.focus(); }
+  if (e.target.matches('[data-agev]')) { AG.ev = e.target.checked; drawAges(); $('[data-agev]')?.focus(); }
+  if (e.target.matches('[data-agall]')) { AG.all = e.target.checked; drawAges(); $('[data-agall]')?.focus(); }
+});
+
+export { drawAges, formPortraits, openAges, portraitsBox };

@@ -54,7 +54,7 @@ if (typeof document !== 'undefined') {
  * Affiche un tableau dans `el`.
  * cols : [{ label, get(row) (valeur de tri), text(row) (texte filtré, par défaut get), html(row), cls, num, nosort, nofilter,
  *          choices (filtre par liste des valeurs présentes ; emptyLabel pour les cases vides),
- *          range (true : nombres min–max ; 'date' : dates du… au…), hide (masquée par défaut), w (largeur de départ en px),
+ *          range (true : nombres min–max ; 'date' : dates du… au…), hide (masquée par défaut), w (largeur de départ en px), before (libellé : place d'une colonne nouvelle dans un ordre déjà choisi),
  *          edit: { type: 'text'|'select'|'date', options: [[valeur, libellé]], can(row), value(row), set(row, valeur) } (double-clic pour modifier ; opts.onEdit(row) enregistre) }]
  * opts : { key, empty, actions(row) (html de la dernière colonne), sort: { i, dir } par défaut, count: [singulier, pluriel], csv(lignes affichées),
  *          columns (false pour retirer le menu « Colonnes »), select: { set (Set d'ids cochés), id(row), onChange() } pour une colonne de cases à cocher }
@@ -82,7 +82,8 @@ export function dataTable(el, cols, rows, opts) {
   // Ordre choisi (par libellé ; une colonne nouvelle se place à la fin).
   const ok = 'dt-order-' + base;
   const order = (useCols && load(ok)) || [];
-  const pos = (c, i) => { const k = order.indexOf(c.label); return k < 0 ? 1000 + i : k; };
+  // Une colonne nouvelle avec `before` se place juste avant la colonne nommée.
+  const pos = (c, i) => { const k = order.indexOf(c.label); if (k >= 0) return k; const b = c.before ? order.indexOf(c.before) : -1; return b >= 0 ? b - 0.5 : 1000 + i; };
   const ordered = cols.map((c, i) => [c, i]).sort((x, y) => pos(...x) - pos(...y));
   const vis = ordered.filter(([c]) => !hidden.has(c.label));
   for (const [i, f] of Object.entries(st.f)) if (f && hidden.has(cols[i]?.label)) delete st.f[i];

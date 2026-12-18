@@ -2,6 +2,7 @@
 import { normVis } from './visibility.js';
 import { normReseaux } from './social.js';
 import { normAddress } from './geo.js';
+import { normPortraits } from './portraits.js';
 
 export const KEY = 'cercles-relations-v1';
 
@@ -193,6 +194,7 @@ export function normPerson(p) {
     dates: normDates(p.dates),
     reseaux: normReseaux(p.reseaux),
     visibilite: normVis(p.visibilite),
+    portraits: normPortraits(p.portraits),
   };
 }
 
@@ -276,3 +278,6 @@ export function sample() {
 
 /** Clé de comparaison des noms pour repérer les doublons (casse, accents, ordre des mots). */
 export const nameKey = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').sort().join(' ');
+
+/** Identifiants de tous les fichiers rangés à part : pièces jointes des évènements et portraits des personnes. */
+export const fileIds = d => [...d.evenements.flatMap(e => e.fichiers.map(f => f.id)), ...d.personnes.flatMap(p => (p.portraits || []).map(x => x.id))];
