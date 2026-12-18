@@ -17,9 +17,14 @@ const boxKey = (root, h) => `${root.id}:${h.textContent.trim()}`;
 function applyBoxes(root) {
   for (const h of root.querySelectorAll('.box > h3:first-child')) {
     const k = boxKey(root, h), box = h.parentElement;
-    if (!h.hasAttribute('tabindex')) { h.tabIndex = 0; h.setAttribute('role', 'button'); h.classList.add('fh'); }
-    const shut = st.has(k);
-    box.classList.toggle('shut', shut); h.setAttribute('aria-expanded', String(!shut));
+    // Le titre reste un titre ; un petit bouton (sans texte, pour ne pas changer la clé) porte le repli au clavier.
+    h.classList.add('fh');
+    let b = h.querySelector(':scope > .fbt');
+    if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'fbt'; h.append(b); }
+    const shut = st.has(k), lab = `${shut ? 'Déplier' : 'Replier'} « ${k.slice(k.indexOf(':') + 1)} »`;
+    box.classList.toggle('shut', shut);
+    if (b.getAttribute('aria-expanded') !== String(!shut)) b.setAttribute('aria-expanded', String(!shut));
+    if (b.getAttribute('aria-label') !== lab) b.setAttribute('aria-label', lab);
   }
 }
 /** Applique l'état gardé aux boutons [data-fold] d'un morceau de page créé après coup (ex. la carte). */
@@ -41,5 +46,4 @@ export function initFold() {
     if (b) { const el = document.getElementById(b.dataset.fold); if (!el) return; setFold(el.id, !st.has(el.id)); applyPanel(el); dispatchEvent(new Event('resize')); return; }
     const h = e.target.closest('.foldable .box > h3.fh'); if (h) toggleBox(h);
   });
-  document.addEventListener('keydown', e => { const h = e.target.closest?.('.foldable .box > h3.fh'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleBox(h); } });
 }

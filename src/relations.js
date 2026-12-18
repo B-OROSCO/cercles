@@ -3,6 +3,7 @@ import { keep } from './keep.js';
 import { personOptions, psortToggle } from './psort.js';
 import { visFilter, visVisible, visBadge } from './visibility.js';
 import * as d3 from 'd3';
+import { keyNav } from './a11y.js';
 import { LINK_TYPES, LT, byLinkCat, lifeYears } from './model.js';
 import { buildFamily, kin, relatives } from './kinship.js';
 import { familyLayout, familyEdges, familyDegree } from './familytree.js';
@@ -84,6 +85,11 @@ export function initRelations(ctx) {
     cards.append('text').attr('class', 'ck2').attr('x', -CW / 2 + 50).attr('y', 6).text(d => (d.id === R.root ? 'personne centrale' : clip(kin(K, R.root, d.id) || '', 20)));
     cards.append('text').attr('class', 'ck3').attr('x', -CW / 2 + 50).attr('y', 22).text(d => lifeYears(Pm.get(d.id)));
     cards.classed('dead', d => !!Pm.get(d.id).deces);
+    keyNav(cards, {
+      label: d => { const p = Pm.get(d.id); return [p.nom + (p.deces ? ' †' : ''), d.id === R.root ? 'personne centrale' : kin(K, R.root, d.id), lifeYears(p)].filter(Boolean).join(', '); },
+      xy: d => ({ x: d.X, y: d.Y }), current: d => d.id === R.root,
+      keys: { Delete: d => { if (d.id === R.root) return; const D2 = ctx.getD(); D2.masques = [...new Set([...(D2.masques || []), d.id])]; ctx.onChange(); } },
+    });
     // Bouton ⊘ pour masquer la personne (pas la personne centrale).
     const hb = cards.filter(d => d.id !== R.root).append('g').attr('class', 'hide').attr('transform', `translate(${CW / 2 - 12},${-CH / 2 + 12})`)
       .on('click', (e, d) => { e.stopPropagation(); const D2 = ctx.getD(); D2.masques = [...new Set([...(D2.masques || []), d.id])]; ctx.onChange(); });

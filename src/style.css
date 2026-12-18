@@ -2,7 +2,7 @@
    IDEA: une constellation — chaque personne une étoile, chaque évènement partagé un fil
    COLOUR and TYPE: bandeau encre profonde ; famille corail, amis sarcelle, pro bleu ; Sora + Inter
    LAYOUT: filtres | graphe | fiche ; onglets pour personnes, évènements, cercles, données */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1218);--ink:light-dark(#151820,#eceff4);--mute:light-dark(#5b6170,#9aa1b0);--line:light-dark(#e2e5eb,#272c36);--panel:light-dark(#f4f5f7,#171b23);--deep:#10262d;--acc:light-dark(#d9462f,#ff7a63);--fam:#e0533c;--ami:#1c9a85;--pro:#3a6bd4}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1218);--ink:light-dark(#151820,#eceff4);--mute:light-dark(#5b6170,#9aa1b0);--line:light-dark(#e2e5eb,#272c36);--panel:light-dark(#f4f5f7,#171b23);--deep:#10262d;--acc:light-dark(#c83c26,#ff7a63);--fam:#e0533c;--ami:#1c9a85;--pro:#3a6bd4}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:Sora,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0;text-wrap:balance}
@@ -11,7 +11,7 @@ a{color:inherit}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#10131a);font-weight:600}
 .ghost{background:transparent}
 .sm{min-height:36px;padding:0 10px;font-size:14px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -69,8 +69,9 @@ nav a[aria-current]{background:var(--bg);color:var(--ink)}
 @media(max-width:900px){.rwrap .side:has(>.folded)>.srail{writing-mode:horizontal-tb;transform:none;min-height:40px;max-height:none;flex:none;position:static}}
 @media(max-width:800px){.map-wrap .side:has(>.folded)>.srail{writing-mode:horizontal-tb;transform:none;min-height:40px;max-height:none;flex:none;position:static}}
 .foldable .box>h3.fh{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;user-select:none}
-.foldable .box>h3.fh::after{content:"⌃";font:400 15px Inter,sans-serif;color:var(--mute)}
-.foldable .box.shut>h3.fh::after{content:"⌄"}
+.foldable .box>h3.fh>.fbt{order:99;margin-left:auto;min-height:28px;min-width:28px;padding:0;border:0;background:transparent;border-radius:8px;flex:none}
+.foldable .box>h3.fh>.fbt::after{content:"⌃";font:400 15px Inter,sans-serif;color:var(--mute)}
+.foldable .box.shut>h3.fh>.fbt::after{content:"⌄"}
 .foldable .box.shut:not(html.compact #filters>.box)>:not(h3:first-child){display:none!important}
 .foldable .box.shut{padding-bottom:12px}
 @media(max-width:900px){.gwrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"g g" "p f"}}
@@ -202,9 +203,9 @@ textarea{width:100%;border:1px solid var(--line);border-radius:10px;background:v
 .cal-d{min-height:110px;border-top:1px solid var(--line);border-left:1px solid var(--line);padding:4px;display:flex;flex-direction:column;gap:3px}
 .cal-d:first-child{border-left:0}
 .cal-d.out{background:light-dark(#fafbfc,#12161d)}
-.cal-d.out .cal-dn span{color:var(--mute);opacity:.6}
+.cal-d.out .cal-dn span{color:var(--mute);font-weight:400}
 .cal-dn{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;padding:2px 4px}
-.cal-d.today .cal-dn span{background:var(--acc);color:#fff;border-radius:99px;padding:1px 7px}
+.cal-d.today .cal-dn span{background:var(--acc);color:light-dark(#fff,#10131a);border-radius:99px;padding:1px 7px}
 .cal-add{min-height:22px;width:22px;padding:0;border-radius:6px;border:0;background:transparent;color:var(--mute);opacity:0;font-size:16px;line-height:1}
 .cal-d:hover .cal-add,.cal-add:focus-visible{opacity:1}
 .cal-it{display:block;width:100%;min-height:24px;padding:2px 6px;border:0;border-left:3px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 14%,var(--bg));font-size:12.5px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -319,7 +320,7 @@ ul.devs li{line-height:1.4}
 #banner .bn{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px clamp(16px,4vw,48px);background:light-dark(#fff4d6,#33290f);border-bottom:1px solid var(--line)}
 #banner .bn p{margin:0;max-width:80ch}
 #banner .bn div{display:flex;gap:8px;flex-wrap:wrap}
-.moi{font-size:12px;font-weight:600;background:var(--acc);color:#fff;border-radius:99px;padding:2px 8px;vertical-align:middle}
+.moi{font-size:12px;font-weight:600;background:var(--acc);color:light-dark(#fff,#10131a);border-radius:99px;padding:2px 8px;vertical-align:middle}
 
 /* autres dates d'une personne */
 .dlist{display:grid;gap:8px;margin:-4px 0 12px}
@@ -811,7 +812,6 @@ td.dt-ed:hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
 .bgrip::before { content: "⠿"; font: 400 16px/1 Inter, system-ui, sans-serif; }
 .bgrip:hover { background: var(--line); color: var(--ink); }
 .foldable .box > h3.fh:has(.bgrip) { justify-content: flex-start; }
-.foldable .box > h3.fh:has(.bgrip)::after { margin-left: auto; }
 .bdragging, .bdragging * { cursor: grabbing !important; user-select: none; }
 .box.bdrag { outline: 2px dashed var(--acc); outline-offset: 2px; opacity: .85; }
 
@@ -875,7 +875,6 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .lkbox { border-left: 4px solid var(--lc, var(--line)); }
 
 .foldable .lkbox > h3.fh { justify-content: flex-start; }
-.foldable .lkbox > h3.fh::after { margin-left: auto; }
 
 /* graphe sur grand écran : la vue occupe exactement l'écran sous le bandeau. Le graphe et la fiche ne bougent pas ;
    les filtres et la fiche défilent chacun dans leur colonne. */
@@ -919,3 +918,24 @@ html.compact .ftabs button[aria-selected="true"] { background: var(--ink); color
 .side:has(> .folded) > .ftabs { display: none; }
 html.compact #filters > .box:not(.ftab-on) { display: none; }
 html.compact #filters > .box > h3:first-child { display: none; }
+
+/* ---------- accessibilité ---------- */
+.skip{position:absolute;left:8px;top:-60px;z-index:1000;padding:10px 14px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:600}
+.skip:focus{top:8px}
+main:focus{outline:none}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ava{text-shadow:0 0 2px rgb(0 0 0/.55)}
+/* Dessins SVG au clavier : l'élément qui a le focus est entouré. */
+svg [tabindex]:focus{outline:none}
+svg .nd:focus-visible circle,svg .nd:focus-visible rect{stroke:var(--acc)!important;stroke-width:5!important}
+svg .card:focus-visible rect{stroke:var(--acc)!important;stroke-width:4!important}
+
+/* ---------- visite guidée ---------- */
+.tour{position:fixed;z-index:2000;width:min(360px,calc(100vw - 24px));padding:16px 18px 14px;border-radius:14px;background:var(--bg);color:var(--ink);border:1px solid var(--line);box-shadow:0 12px 40px rgb(0 0 0/.28)}
+.tour h3{margin:2px 0 8px;font-size:17px}
+.tour p{margin:0 0 10px;line-height:1.45}
+.tour .tour-n{font-size:12px;color:var(--mute);margin:0}
+.tour-b{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.tour-ring{position:fixed;z-index:1999;border-radius:14px;outline:3px solid var(--acc);box-shadow:0 0 0 9999px rgb(0 0 0/.35);pointer-events:none;transition:all .2s}
+@media (prefers-reduced-motion:reduce){.tour-ring{transition:none}}
+@media print{.tour,.tour-ring{display:none!important}}
