@@ -226,7 +226,7 @@ async function reprise() {
   F.cer = new Set([...D.cercles.map(c => c.id), '_']); rekeep('graphe'); pos.clear();
   commit();
   let lost = 0;
-  for (const f of L.evenements.flatMap(e => e.fichiers)) {
+  for (const f of [...L.evenements.flatMap(e => e.fichiers), ...L.personnes.flatMap(p => p.portraits || [])]) {
     try { const blob = await localGet(f.id); if (blob) await putFile(f.id, new File([blob], f.nom, { type: f.type || blob.type })); else lost++; } catch { lost++; }
   }
   await flush();

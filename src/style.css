@@ -939,3 +939,66 @@ svg .card:focus-visible rect{stroke:var(--acc)!important;stroke-width:4!importan
 .tour-ring{position:fixed;z-index:1999;border-radius:14px;outline:3px solid var(--acc);box-shadow:0 0 0 9999px rgb(0 0 0/.35);pointer-events:none;transition:all .2s}
 @media (prefers-reduced-motion:reduce){.tour-ring{transition:none}}
 @media print{.tour,.tour-ring{display:none!important}}
+
+/* Personnes : tableau sur toute la page, titres de colonnes fixes, photo à part */
+#v-personnes.wrap { max-width: none; }
+#tp td.ph, #tp th.ph { text-align: center; }
+.pnote { margin-top: 12px; }
+@media (min-width: 701px) {
+  #v-personnes { display: flex; flex-direction: column; height: calc(100vh - var(--toph, 0px)); height: calc(100dvh - var(--toph, 0px)); padding-bottom: 12px; }
+  #v-personnes[hidden] { display: none; }
+  #v-personnes > .bar, #bday, #pbulk, .pnote { flex: none; }
+  #tp { flex: 1; min-height: 260px; display: flex; flex-direction: column; }
+  #tp > .dt-bar { flex: none; }
+  #tp > .dt-scroll:not(.dt-sized) { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  #tp table.dt thead th { position: sticky; top: 0; background: var(--bg); z-index: 2; box-shadow: inset 0 -1px var(--line); }
+  #tp .dt-szgrip { flex: none; }
+  .pnote { margin: 8px 0 0; }
+}
+
+/* portraits : galerie de la fiche et fenêtre d'édition */
+.gallery.por a { position: relative; }
+.por-age { position: absolute; left: 4px; bottom: 4px; background: rgb(0 0 0 / .62); color: #fff; font-size: 11px; line-height: 1.4; padding: 0 5px; border-radius: 6px; pointer-events: none; }
+.por-miss { background: repeating-linear-gradient(45deg, var(--line) 0 6px, transparent 6px 12px) !important; }
+.porl { display: grid; gap: 10px; margin-bottom: 12px; }
+.porw { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.porth { display: block; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--line); }
+.porth img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.porf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 10px; }
+#fm .porf label.f { margin-bottom: 4px; }
+.porf .pora, .porf .btns { grid-column: 1 / -1; }
+.porf .pora { margin: 0 0 4px; }
+@media (max-width: 560px) { .porw { grid-template-columns: 80px minmax(0, 1fr); } .porf { grid-template-columns: 1fr; } }
+
+/* chronologies comparées par âge (fenêtre plein écran) */
+#ov:has(#fm.agefull) { padding: 0; }
+#fm.agefull { width: 100vw; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; padding: 12px 18px; display: flex; flex-direction: column; overflow: hidden; }
+#fm.agefull #agbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#fm.agefull .acts { margin-top: 10px; position: static; }
+.ag-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+#fm .ag-head h3 { margin: 0; }
+.ag-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.ag-tools .seg button { min-height: 34px; font-size: 13.5px; }
+.ag-who { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.ag-who .chip { padding: 2px 2px 2px 3px; }
+.ag-who .chip button { min-height: 26px; padding: 0 7px; border: 0; }
+.ag-who select { min-height: 34px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 0 8px; max-width: 260px; }
+.ag-who > button { min-height: 34px; }
+.box.ag-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0; margin: 0; background: var(--bg); border: 1px solid var(--line); }
+table.agegrid { border-collapse: separate; border-spacing: 0; }
+.agegrid th, .agegrid td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); vertical-align: top; padding: 6px; }
+.agegrid thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; font-size: 13px; font-weight: 600; white-space: nowrap; text-align: left; }
+.agegrid .ag-p { position: sticky; left: 0; background: var(--panel); z-index: 1; min-width: 170px; max-width: 210px; text-align: left; font-weight: 400; }
+.agegrid thead .ag-p { z-index: 3; }
+.ag-p button.link { display: flex; gap: 8px; align-items: center; font-weight: 600; text-align: left; min-height: 36px; }
+.ag-p small { display: block; color: var(--mute); margin: 2px 0 4px; font-size: 12px; }
+.ag-p .sm { min-height: 28px; font-size: 12.5px; padding: 0 8px; }
+.ag-c { min-width: 136px; }
+.ag-ph { display: flex; flex-wrap: wrap; gap: 4px; }
+.ag-ph a { position: relative; display: block; width: 124px; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: var(--line); }
+.ag-ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-ev { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12.5px; display: grid; gap: 2px; max-width: 200px; }
+.ag-ev small { color: var(--mute); }
+@media print { #fm.agefull { height: auto; overflow: visible; } .box.ag-scroll { overflow: visible; } }
+.ag-p button.link { text-decoration: none; }
+.ag-p button.link span { text-decoration: underline; text-underline-offset: 3px; }

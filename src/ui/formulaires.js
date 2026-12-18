@@ -79,7 +79,7 @@ function formPerson(p) {
     if (b && dd && !b.startsWith('--') && !dd.startsWith('--') && dd < b) { $('#err').textContent = 'La date de décès est avant la date de naissance.'; return false; }
     if (nb && !b) { $('#err').textContent = 'Date de naissance non reconnue : écrivez par exemple 14/03/1990, ou 14/03 si l\'année est inconnue.'; return false; }
     const before = p.dates || [];
-    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, genre: f.genre.value, visibilite: fm.querySelector('[name=visibilite]:checked')?.value || 'standard' });
+    Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, portraits: p.portraits || [], genre: f.genre.value, visibilite: fm.querySelector('[name=visibilite]:checked')?.value || 'standard' });
     p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
     if (isNew) D.personnes.push(p);
@@ -277,4 +277,4 @@ function formLink(l, withId, prefill) {
   sum();
 }
 
-export { PALETTE, birthField, formCircle, formEvent, formLink, formPerson, linkMarriages, toPhoto };
+export { readAsDataURL, PALETTE, birthField, formCircle, formEvent, formLink, formPerson, linkMarriages, toPhoto };

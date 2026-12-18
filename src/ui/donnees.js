@@ -1,5 +1,5 @@
 // Onglet Données : rappels, sauvegardes, historique, export et import JSON.
-import { today, norm, sample, roleOf } from '../model.js';
+import { today, norm, sample, roleOf, fileIds } from '../model.js';
 import { clearFiles, exportFiles, importFiles, fmtSize } from '../files.js';
 import { S, COLLS, api, flush } from '../server.js';
 import { dataTable } from '../table.js';
@@ -69,7 +69,7 @@ function doRestore(cle) {
 /* Historique */
 const HCOLL = { personnes: 'de la fiche', cercles: 'du cercle', evenements: 'de l\'évènement', liens: 'du lien' };
 const HACT = { ajout: 'Ajout', modification: 'Modification', suppression: 'Suppression', annulation: 'Annulation', restauration: 'Restauration' };
-const HFIELD = { visibilite: 'visibilité', nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
+const HFIELD = { visibilite: 'visibilité', nom: 'nom', prenoms: 'prénoms', nomFamille: 'nom de famille', nomNaissance: 'nom de naissance', surnom: 'surnom', naissance: 'naissance', deces: 'décès', dates: 'dates', cercles: 'cercles', email: 'e-mail', tel: 'téléphone', voie: 'adresse', cp: 'code postal', ville: 'ville', departement: 'département', region: 'région', pays: 'pays', adresse: 'adresse', photo: 'photo', portraits: 'portraits', note: 'note', genre: 'genre', reseaux: 'réseaux sociaux', titre: 'titre', date: 'date', lieu: 'lieu', type: 'type', participants: 'participants', fichiers: 'pièces jointes', couleur: 'couleur', parent: 'cercle parent', libelle: 'précision', a: 'personne', b: 'personne', cercle: 'cercle' };
 async function openHist(page = 0) {
   let r; try { await flush(); r = await api(`hist&page=${page}`); } catch (e) { alertMsg(e.message); return; }
   const Pm = pById(), who = x => (x.par ? esc(x.par) : 'vous');
@@ -114,7 +114,7 @@ $('#copy').addEventListener('click', async () => { try { await navigator.clipboa
 // Sauvegarde complète : les données et le contenu de toutes les pièces jointes.
 $('#dl').addEventListener('click', async () => {
   $('#m1').textContent = 'Préparation de la sauvegarde…';
-  const ids = D.evenements.flatMap(e => e.fichiers.map(f => f.id));
+  const ids = fileIds(D);
   const fichiers = await exportFiles(ids).catch(() => ({}));
   const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores, fichiers };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
@@ -134,7 +134,7 @@ async function importText(t, m) {
   let lost = 0;
   try { await importFiles(o.fichiers); } catch { lost = 1; }
   reset(d, true);
-  const nf = d.evenements.reduce((n, e) => n + e.fichiers.length, 0);
+  const nf = fileIds(d).length;
   m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf ? `, ${plural(nf, 'pièce jointe', 'pièces jointes')}` : ''}.${lost ? ' Certaines pièces jointes n\'ont pas pu être restaurées.' : ''}`;
 }
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
