@@ -1,6 +1,7 @@
 // Onglet Graphe : calcul et dessin du graphe, sélection, chemin surligné, filtres, plein écran.
 import * as d3 from 'd3';
 import { keyNav } from '../a11y.js';
+import { keep } from '../keep.js';
 import { col, LINK_TYPES, LT, LINK_CATS, linkCat, linkLabel, roleOf } from '../model.js';
 import { LINK_COLORS } from '../relations.js';
 import { deducedPairs } from '../review.js';
@@ -13,6 +14,17 @@ import { evIcon, typeOptions } from './evenements.js';
 
 /* ---------- graphe ---------- */
 let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map();
+// Disposition gardée d'une visite à l'autre : place des personnes et zoom (« Réorganiser » repart de zéro).
+// GV.z : zoom à rétablir au premier dessin ; GV.fresh : vrai juste après, pour ne pas recentrer par-dessus.
+const GV = { z: null, fresh: false };
+const zNow = () => { if (!svg) return GV.z; const t = d3.zoomTransform(svg.node()); return { x: Math.round(t.x), y: Math.round(t.y), k: +t.k.toFixed(3) }; };
+keep('graphe-disposition', GV, {
+  out: () => ({ z: zNow(), p: Object.fromEntries([...pos].map(([id, o]) => [id, [Math.round(o.x), Math.round(o.y)]])) }),
+  back: (o, x) => {
+    const z = x.z; o.z = z && [z.x, z.y, z.k].every(Number.isFinite) ? z : null;
+    for (const [id, a] of Object.entries(x.p || {})) if (Array.isArray(a) && Number.isFinite(a[0]) && Number.isFinite(a[1])) pos.set(id, { x: a[0], y: a[1] });
+  },
+});
 function compute() {
   const C = cById(), rep = circleRep(CT(), F.cg);
   const first = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || p.cercles.find(c => C.has(c)) || '';
@@ -49,6 +61,7 @@ function compute() {
   const groups = [...new Set(D.cercles.filter(c => F.cer.has(c.id)).map(c => rep(c.id)))];
   return { nodes, links: links.filter(l => ids.has(l.source) && ids.has(l.target)), byId: new Map(nodes.map(n => [n.id, n])), evs, C, groups };
 }
+let first = false;
 function drawGraph() {
   const fig = $('#fig'); const W = fig.clientWidth, H = fig.clientHeight; if (!W) return;
   if (!svg) {
@@ -56,6 +69,8 @@ function drawGraph() {
     zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => root.attr('transform', e.transform));
     svg.call(zoom).on('dblclick.zoom', null);
     svg.on('click', e => { if (e.target === svg.node()) clearSel(); });
+    if (GV.z) { svg.call(zoom.transform, d3.zoomIdentity.translate(GV.z.x, GV.z.y).scale(Math.min(4, Math.max(.25, GV.z.k)))); GV.fresh = true; }
+    first = true;
   }
   svg.attr('viewBox', [-W / 2, -H / 2, W, H]);
   V = compute(); if (sim) sim.stop(); root.selectAll('*').remove();
@@ -98,6 +113,8 @@ function drawGraph() {
   });
   node.filter(d => d.ghost).append('title').text('Hors des critères d\'affichage (cercles, liens ou visibilité) : affichée en grisé parce que c\'est la personne de la fiche.');
   node.call(d3.drag().on('start', (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; }).on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+  // Au premier dessin, si chacun retrouve sa place de la dernière visite, le graphe bouge à peine.
+  const settled = first && V.nodes.every(n => n.x != null); first = false;
   sim = d3.forceSimulation(V.nodes)
     .force('link', d3.forceLink(V.links).id(d => d.id).distance(d => (d.t === 'co' ? 120 / Math.sqrt(d.w) : d.t === 'rel' ? 70 : 85)).strength(d => (d.t === 'co' ? Math.min(1, .25 + d.w * .15) : .5)))
     .force('charge', d3.forceManyBody().strength(-280))
@@ -108,6 +125,7 @@ function drawGraph() {
         .attr('x2', d => { if (!arrow(d)) return d.target.x; const dx = d.target.x - d.source.x, L = Math.hypot(dx, d.target.y - d.source.y) || 1; return d.target.x - dx / L * (d.target.r + 3); })
         .attr('y2', d => { if (!arrow(d)) return d.target.y; const dy = d.target.y - d.source.y, L = Math.hypot(d.target.x - d.source.x, dy) || 1; return d.target.y - dy / L * (d.target.r + 3); });
       hit.attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y); node.attr('transform', d => `translate(${d.x},${d.y})`); for (const n of V.nodes) pos.set(n.id, { x: n.x, y: n.y }); });
+  if (settled) sim.alpha(.15);
   hl(); panel();
 }
 /** Distance (en liens du graphe affiché) de chaque nœud à `from` : Map(id → nombre d'étapes). */
@@ -235,4 +253,4 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !doc
 function setHLPATH(v) { HLPATH = v; }
 function setSel(v) { sel = v; }
 function setSelL(v) { selL = v; }
-export { HLPATH, V, clearSel, drawGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
+export { GV, HLPATH, V, clearSel, drawGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
