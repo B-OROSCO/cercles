@@ -1002,3 +1002,17 @@ table.agegrid { border-collapse: separate; border-spacing: 0; }
 @media print { #fm.agefull { height: auto; overflow: visible; } .box.ag-scroll { overflow: visible; } }
 .ag-p button.link { text-decoration: none; }
 .ag-p button.link span { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Filtres du graphe : case « Tous » en tête de liste et bascule détaillé / regroupé */
+.fall { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 2px; }
+.fall .ck { font-weight: 600; }
+.fall .note { font-weight: 400; margin-left: auto; font-size: 12px; }
+.fseg { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.fseg > .note { font-size: 12.5px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--bg); }
+.seg button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--mute); font-size: 12.5px; font-weight: 500; box-shadow: none; }
+.seg button:hover { color: var(--ink); background: var(--panel); }
+.seg button[aria-pressed="true"] { background: var(--acc); color: light-dark(#fff, #10131a); }
+.seg button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+html.compact .seg button { min-height: 22px; padding: 0 8px; font-size: 12px; }
+html.compact .fseg { margin-bottom: 6px; }

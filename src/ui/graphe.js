@@ -173,11 +173,35 @@ function linkPanel(l) {
 function clearSel() { sel = null; selL = null; if (V?.nodes.some(n => n.ghost)) drawGraph(); else { hl(); panel(); } }
 function focusNode(id) { sel = id; selL = null; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
 
+/** Case « Tous » en tête de liste : cochée si tout est coché, à moitié sinon ; un clic coche tout, ou décoche tout si tout l'était. */
+const MASTERS = {
+  cer: () => [F.cer, [...D.cercles.map(c => c.id), '_']],
+  lt: () => [F.types, LINK_TYPES.map(t => t.id)],
+  ev: () => { const ids = D.evenements.map(e => e.id); return [F.ev || new Set(ids), ids]; },
+};
+const masterState = k => { const [set, ids] = MASTERS[k](), on = ids.filter(x => set.has(x)).length; return { on, n: ids.length, full: on === ids.length }; };
+function master(k, pad) {
+  const { on, n, full } = masterState(k);
+  return `<div class="ckrow fall">${pad ? '<span class="gtg-sp"></span>' : ''}<label class="ck" title="${full ? 'Tout décocher' : 'Tout cocher'}"><input type="checkbox" data-master="${k}" data-act="${k}${full ? 'none' : 'all'}" ${full ? 'checked' : ''} ${on && !full ? 'data-mixed' : ''}>Tous <small class="note">${on} / ${n}</small></label></div>`;
+}
+/** Met à jour les cases « Tous » sans redessiner les filtres (le focus reste sur la case cliquée). */
+function refreshMasters() {
+  for (const x of $('#filters').querySelectorAll('[data-master]')) {
+    const k = x.dataset.master, { on, n, full } = masterState(k);
+    x.checked = full; x.indeterminate = on > 0 && !full; x.dataset.act = k + (full ? 'none' : 'all');
+    x.closest('label').title = full ? 'Tout décocher' : 'Tout cocher'; x.closest('label').querySelector('small').textContent = `${on} / ${n}`;
+  }
+}
+/** Bascule à deux positions (détaillé / regroupé) ; aucune n'est enfoncée quand le choix varie d'une ligne à l'autre. */
+function seg(label, set, ids, [a0, t0, h0], [a1, t1, h1]) {
+  const n = ids.filter(x => set.has(x)).length, b = (a, t, h, p) => `<button type="button" data-act="${a}" aria-pressed="${p}" title="${h}">${t}</button>`;
+  return `<div class="fseg" role="group" aria-label="${label}"><span class="note">${label}</span><span class="seg">${b(a0, t0, h0, n === 0)}${b(a1, t1, h1, n === ids.length)}</span></div>`;
+}
 function filters() {
   const evs = [...D.evenements].sort((a, b) => b.date.localeCompare(a.date));
   const T = CT(), rep = circleRep(T, F.cg), hasTree = D.cercles.some(c => T.kids(c.id).length);
   $('#filters').innerHTML = `<div class="btns" style="margin:0 0 14px"><button class="sm" data-act="freset">Réinitialiser les filtres</button></div>
-  <div class="box"><h3>Cercles</h3><div class="fbtns"><button class="sm" data-act="cerall">Tous</button><button class="sm" data-act="cernone">Aucun</button>${hasTree ? `<button class="sm" data-act="cgall" title="Fondre les sous-cercles dans leur cercle parent">Regrouper</button><button class="sm" data-act="cgnone" title="Afficher chaque sous-cercle séparément">Dégrouper</button>` : ''}</div>${T.order.filter(c => rep(c.id) === c.id).map(c => {
+  <div class="box"><h3>Cercles</h3>${hasTree ? seg('Sous-cercles', F.cg, D.cercles.filter(c => T.kids(c.id).length).map(c => c.id), ['cgnone', 'Séparés', 'Afficher chaque sous-cercle séparément'], ['cgall', 'Regroupés', 'Fondre les sous-cercles dans leur cercle parent']) : ''}${master('cer', hasTree)}${T.order.filter(c => rep(c.id) === c.id).map(c => {
       const kids = T.kids(c.id).length, g = F.cg.has(c.id), d = [...T.desc(c.id)], on = d.filter(x => F.cer.has(x)).length;
       return `<div class="ckrow" style="margin-left:${T.depth(c.id) * 18}px">${kids ? `<button type="button" class="gtg" data-act="cgt" data-id="${esc(c.id)}" aria-expanded="${!g}" title="${g ? 'Dégrouper : afficher les sous-cercles séparément' : 'Regrouper les sous-cercles dans ce cercle'}">${g ? '▸' : '▾'}</button>` : hasTree ? '<span class="gtg-sp"></span>' : ''}<label class="ck"><input type="checkbox" data-f="cer" value="${esc(c.id)}" ${(g ? on === d.length : F.cer.has(c.id)) ? 'checked' : ''} ${g && on && on < d.length ? 'data-mixed' : ''}><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)}${g ? ` <small class="note" title="${esc(plural(d.length - 1, 'sous-cercle regroupé', 'sous-cercles regroupés'))}">+${d.length - 1}</small>` : ''}</label></div>`;
     }).join('')}
@@ -190,12 +214,12 @@ function filters() {
     <label class="ck"><input type="checkbox" data-f="grp" ${F.grp ? 'checked' : ''}>Regrouper par cercle</label>
     <label class="ck"><input type="checkbox" data-f="iso" ${F.iso ? 'checked' : ''}>Masquer les isolés</label>
     <label style="display:block;font-size:14px;margin-top:8px">Au moins <b id="mwv">${F.minW}</b> évènement(s) en commun<input type="range" min="1" max="5" value="${F.minW}" data-f="minW" style="width:100%;accent-color:var(--acc)"></label></div>
-  <div class="box"><h3>Liens directs</h3><div class="fbtns"><button class="sm" data-act="ltall">Tous</button><button class="sm" data-act="ltnone">Aucun</button><button class="sm" data-act="lgall" title="Un seul trait par catégorie entre deux personnes">Regrouper</button><button class="sm" data-act="lgnone" title="Un trait par type de lien">Dégrouper</button></div>
+  <div class="box"><h3>Liens directs</h3>${seg('Traits', F.lg, LINK_CATS.map(c => c.id), ['lgnone', 'Par type', 'Un trait par type de lien'], ['lgall', 'Par catégorie', 'Un seul trait par catégorie entre deux personnes'])}${master('lt', true)}
     ${LINK_CATS.map(c => { const ts = LINK_TYPES.filter(t => t.cat === c.id), on = ts.filter(t => F.types.has(t.id)).length, g = F.lg.has(c.id); return `<div class="ckrow"><button type="button" class="gtg" data-act="lgt" data-id="${c.id}" aria-expanded="${!g}" title="${g ? 'Dégrouper : un trait par type de lien' : 'Regrouper : un seul trait par paire de personnes pour cette catégorie'}">${g ? '▸' : '▾'}</button><label class="ck"><input type="checkbox" data-f="lcat" value="${c.id}" ${on === ts.length ? 'checked' : ''} ${on && on < ts.length ? 'data-mixed' : ''}>${g ? `<i class="dot" style="background:${CAT_COLORS[c.id]}"></i>` : ''}<b>${esc(c.nom)}</b></label></div>${g ? '' : ts.map(t => `<label class="ck" style="margin-left:46px"><input type="checkbox" data-f="lt" value="${t.id}" ${F.types.has(t.id) ? 'checked' : ''}><i class="dot" style="background:${LINK_COLORS[t.id]}"></i>${esc(t.nom)}</label>`).join('')}`; }).join('')}
     <label class="ck" style="margin-top:6px"><input type="checkbox" data-f="ded" ${F.ded ? 'checked' : ''}>Parenté déduite <small class="note">(pointillés)</small></label>
     <label class="ck lk-only" style="margin-top:6px" title="Masque les personnes qui n'ont aucun lien des types cochés"><input type="checkbox" data-f="lk" ${F.lk ? 'checked' : ''}><b>Seulement les personnes reliées par ces liens</b></label>${F.lk && !F.types.size && !F.ded ? '<p class="note" style="margin:4px 0 0">Cochez au moins un type de lien.</p>' : ''}</div>
   <div class="box"><h3>Période</h3><div class="dates"><label style="font-size:13px">Du<input type="date" data-f="from" value="${esc(F.from)}"></label><label style="font-size:13px">Au<input type="date" data-f="to" value="${esc(F.to)}"></label></div></div>
-  <div class="box"><h3>Évènements</h3><select data-f="type" aria-label="Type d'évènement" style="margin-bottom:8px">${typeOptions(F.type, 'Tous les types')}</select><div style="display:flex;gap:8px"><button class="sm" data-act="evall">Tous</button><button class="sm" data-act="evnone">Aucun</button></div>
+  <div class="box"><h3>Évènements</h3><select data-f="type" aria-label="Type d'évènement" style="margin-bottom:8px">${typeOptions(F.type, 'Tous les types')}</select>${evs.length ? master('ev', false) : ''}
     <div class="evlist">${evs.map(e => `<label class="ck"><input type="checkbox" data-f="ev" value="${esc(e.id)}" ${!F.ev || F.ev.has(e.id) ? 'checked' : ''}><span>${esc(e.titre)}<small>${fdate(e.date)}</small></span></label>`).join('') || '<p class="note">Aucun évènement.</p>'}</div></div>`;
   for (const x of $('#filters').querySelectorAll('[data-mixed]')) x.indeterminate = true;
 }
@@ -211,6 +235,7 @@ $('#filters').addEventListener('input', e => {
   else if (f === 'minW') { F.minW = +t.value; $('#mwv').textContent = t.value; }
   else if (f === 'from' || f === 'to' || f === 'type') F[f] = t.value;
   else F[f] = t.checked;
+  if (f === 'cer' || f === 'ev') refreshMasters();
   drawGraph();
 });
 
