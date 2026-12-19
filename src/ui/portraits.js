@@ -1,7 +1,7 @@
 // Portraits d'une personne (galerie datée) et chronologies comparées par âge.
 import { uid, dateLabel, DT, ET, normBirth } from '../model.js';
 import { putFile, deleteFiles, fileURL, forgetURL, persist, MAX_SIZE } from '../files.js';
-import { normPortraits, normPDate, pdateText, pdateField, ageAt, ageText, ageGrid, bucketText, folderImages } from '../portraits.js';
+import { normPortraits, normPDate, pdateText, pdateField, ageAt, ageText, ageGrid, bucketText, folderImages, dateHints, fileDate, HINT_SRC } from '../portraits.js';
 import { keep } from '../keep.js';
 import { commit } from '../main.js';
 import { $, D, avatar, dayText, esc, fm, modal, pById, plural } from './core.js';
@@ -55,7 +55,7 @@ function formPortraits(p, back = false) {
     <p class="note" style="margin-top:0">${born ? `Né${p.genre === 'f' ? 'e' : p.genre === 'h' ? '' : '·e'} le ${esc(dayText(p.naissance))}. L'âge de chaque portrait se calcule d'après sa date.` : 'Ajoutez la date de naissance dans la fiche pour connaître l\'âge sur chaque portrait.'} Une année seule suffit (« 1987 »), ou « 06/1987 », ou « 12/06/1987 ».</p>
     <div id="porex"></div><div id="porl" class="porl"></div>
     <div class="pfold" id="pfold" hidden></div>
-    <label class="dropzone" id="pdrop">Ajouter des portraits<span class="note">ou glissez les images ici · elles sont réduites à 1200 px · la date de prise de vue est proposée quand la photo la contient</span><input type="file" id="pin" accept="image/*" multiple hidden></label>
+    <label class="dropzone" id="pdrop">Ajouter des portraits<span class="note">ou glissez les images ici · elles sont réduites à 1200 px · une date est proposée d'après la prise de vue, le nom ou la date du fichier</span><input type="file" id="pin" accept="image/*" multiple hidden></label>
     ${DIR_OK ? `<div class="btns pfbtn"><button type="button" class="sm" id="pdirb">📁 Choisir dans un dossier de l'ordinateur…</button><input type="file" id="pdir" webkitdirectory multiple hidden><span class="note">Les images du dossier s'affichent en vignettes : cochez celles à importer.</span></div>` : ''}
     <p class="msg" id="err"></p>`,
   async () => {
@@ -94,17 +94,20 @@ function formPortraits(p, back = false) {
     drawBulk();
     lookExif();
   };
-  // Date de prise de vue (EXIF) : proposée, jamais imposée (une photo ancienne numérisée porte la date du scan).
-  const exifAge = x => ageAt(p.naissance, x.exif);
-  const proposes = x => x.exif && normPDate(x.date) !== x.exif;
+  // Dates proposées (prise de vue EXIF, date écrite dans le nom du fichier, date du fichier), jamais imposées :
+  // une photo ancienne numérisée porte la date du scan.
+  const others = x => dateHints(x, p.naissance).hints.filter(h => h.date !== normPDate(x.date));
+  const best = x => { const b = dateHints(x, p.naissance).best; return b && b.date !== normPDate(x.date) ? b : null; };
   function exifHint(x) {
-    if (!proposes(x)) return '';
-    const a = exifAge(x), before = born && !a;
-    return `<p class="note porex">📷 Prise de vue : <b>${esc(pdateText(x.exif))}</b>${a ? ` (${esc(ageText(a))})` : before ? ' · avant la naissance : sans doute la date d\'une numérisation' : ''} <button type="button" class="sm ghost" data-pex="${esc(x.id)}">${x.date ? 'Remplacer par cette date' : 'Utiliser cette date'}</button></p>`;
+    const hs = others(x); if (!hs.length) return '';
+    return `<div class="note porex">${hs.map(h => {
+      const a = ageAt(p.naissance, h.date), [ic, lab] = HINT_SRC[h.src];
+      return `<span class="porh"><span aria-hidden="true">${ic}</span> ${lab} : <b>${esc(pdateText(h.date))}</b>${a ? ` (${esc(ageText(a))})` : h.before ? ' · avant la naissance' + (h.src === 'nom' ? '' : ' : sans doute une numérisation') : ''} <button type="button" class="sm ghost" data-pex="${esc(x.id)}" data-pexd="${esc(h.date)}" aria-label="${esc(`${x.date ? 'Remplacer par' : 'Utiliser'} ${pdateText(h.date)} (${lab.toLowerCase()})`)}">${x.date ? 'Remplacer' : 'Utiliser'}</button></span>`;
+    }).join('')}</div>`;
   }
   function drawBulk() {
-    const n = list.filter(x => proposes(x) && !normPDate(x.date)).length;
-    $('#porex').innerHTML = n > 1 ? `<p class="note porex">📷 ${plural(n, 'portrait non daté a', 'portraits non datés ont')} une date de prise de vue. <button type="button" class="sm" data-pexall>Utiliser ces dates</button></p>` : '';
+    const n = list.filter(x => best(x) && !normPDate(x.date)).length;
+    $('#porex').innerHTML = n > 1 ? `<p class="note porex">${plural(n, 'portrait non daté a', 'portraits non datés ont')} une date proposée (prise de vue, nom ou date du fichier). <button type="button" class="sm" data-pexall>Utiliser ces dates</button></p>` : '';
   }
   // Portraits déjà enregistrés : on relit leur image une fois (les grandes photos réduites ont perdu leurs métadonnées).
   const looked = new Set();
@@ -117,7 +120,7 @@ function formPortraits(p, back = false) {
       if (d && list.includes(x)) { x.exif = d; sync(); draw(); return; }
     }
   }
-  const useExif = x => { x.date = pdateField(x.exif); };
+  const useDate = (x, d) => { x.date = pdateField(d); };
   // Les dates et légendes saisies restent dans `list` quand on redessine.
   const sync = () => { for (const r of fm.querySelectorAll('[data-prow]')) { const x = list.find(y => y.id === r.dataset.prow); if (x) { x.date = r.querySelector('[data-pd]').value; x.legende = r.querySelector('[data-pl]').value; } } };
   const add = async (files, step) => {
@@ -128,9 +131,9 @@ function formPortraits(p, back = false) {
       if (!/^image\//.test(f.type)) continue;
       if (f.size > MAX_SIZE) { $('#err').textContent = `${f.name} : trop volumineux (25 Mo maximum).`; continue; }
       try {
-        const exif = await exifDateOf(f), blob = await shrink(f), id = uid();
+        const exif = await exifDateOf(f), fdate = fileDate(f.lastModified), blob = await shrink(f), id = uid();
         added.set(id, blob); urls.set(id, URL.createObjectURL(blob));
-        list.push({ id, date: '', legende: '', nom: f.name.replace(/\.[^.]+$/, '') + '.jpg', type: blob.type || 'image/jpeg', taille: blob.size, ...(exif ? { exif } : {}) });
+        list.push({ id, date: '', legende: '', nom: f.name.replace(/\.[^.]+$/, '') + '.jpg', type: blob.type || 'image/jpeg', taille: blob.size, ...(exif ? { exif } : {}), ...(fdate ? { fdate } : {}) });
       } catch { $('#err').textContent = `${f.name} n'a pas pu être lue.`; }
     }
     draw();
@@ -138,7 +141,7 @@ function formPortraits(p, back = false) {
   };
   $('#porex').addEventListener('click', e => {
     if (!e.target.closest('[data-pexall]')) return;
-    sync(); for (const x of list) if (proposes(x) && !normPDate(x.date)) useExif(x);
+    sync(); for (const x of list) if (!normPDate(x.date) && best(x)) useDate(x, best(x).date);
     draw(); fm.querySelector('[data-pd]')?.focus();
   });
   $('#pin').addEventListener('change', e => { add([...e.target.files]); e.target.value = ''; });
@@ -154,7 +157,7 @@ function formPortraits(p, back = false) {
   });
   $('#porl').addEventListener('click', async e => {
     const rm = e.target.closest('[data-prm]'), pr = e.target.closest('[data-pprof]'), ex = e.target.closest('[data-pex]');
-    if (ex) { sync(); const x = list.find(y => y.id === ex.dataset.pex); if (x) useExif(x); draw(); fm.querySelector(`[data-prow="${CSS.escape(ex.dataset.pex)}"] [data-pd]`)?.focus(); return; }
+    if (ex) { sync(); const x = list.find(y => y.id === ex.dataset.pex); if (x) useDate(x, ex.dataset.pexd); draw(); fm.querySelector(`[data-prow="${CSS.escape(ex.dataset.pex)}"] [data-pd]`)?.focus(); return; }
     if (rm) {
       sync(); const id = rm.dataset.prm, i = list.findIndex(x => x.id === id); if (i < 0) return;
       list.splice(i, 1);
@@ -183,14 +186,17 @@ function folderPicker(p, names, add) {
     if (go) { go.disabled = !n; go.textContent = n ? `Importer ${plural(n, 'portrait', 'portraits')}` : 'Cochez des vignettes'; }
     const c = box.querySelector('.pfcount'); if (c) c.textContent = `${n} / ${items.length} cochée${n > 1 ? 's' : ''}`;
   };
-  const dateOf = x => x.exif ? `📷 ${pdateText(x.exif)}${ageAt(p.naissance, x.exif) ? ` · ${ageText(ageAt(p.naissance, x.exif))}` : ''}` : '';
+  // Vignette : la date la plus sûre parmi prise de vue, nom et date du fichier.
+  const bestOf = x => dateHints({ exif: x.exif, nom: x.name, fdate: fileDate(x.f.lastModified) }, p.naissance).best;
+  const dateOf = x => { const b = bestOf(x); if (!b) return ''; const a = ageAt(p.naissance, b.date); return `${HINT_SRC[b.src][0]} ${pdateText(b.date)}${a ? ` · ${ageText(a)}` : ''}`; };
+  const srcOf = x => HINT_SRC[bestOf(x)?.src]?.[1] || '';
   const grid = () => {
     const g = box.querySelector('.pfgrid'), v = shown();
     let dir = null;
     g.innerHTML = v.length ? v.map(x => {
       const i = items.indexOf(x), h = x.dir !== dir && items.some(y => y.dir) ? `<p class="pfdir">${esc(x.dir || '(dossier principal)')}</p>` : '';
       dir = x.dir;
-      return `${h}<label class="pft${x.on ? ' on' : ''}${x.known ? ' known' : ''}" title="${esc(x.path)}"><input type="checkbox" data-pfi="${i}" ${x.on ? 'checked' : ''}><span class="pfim"><img loading="lazy" decoding="async" alt="" src="${x.url}"></span><span class="pfn">${esc(x.name)}</span><span class="pfd">${esc(dateOf(x))}</span>${x.known ? '<span class="pfk">déjà importé</span>' : ''}</label>`;
+      return `${h}<label class="pft${x.on ? ' on' : ''}${x.known ? ' known' : ''}" title="${esc(x.path)}"><input type="checkbox" data-pfi="${i}" ${x.on ? 'checked' : ''}><span class="pfim"><img loading="lazy" decoding="async" alt="" src="${x.url}"></span><span class="pfn">${esc(x.name)}</span><span class="pfd" title="${esc(srcOf(x))}">${esc(dateOf(x))}</span>${x.known ? '<span class="pfk">déjà importé</span>' : ''}</label>`;
     }).join('') : '<p class="empty">Aucune image ne correspond.</p>';
     count();
   };
@@ -200,7 +206,7 @@ function folderPicker(p, names, add) {
       if (r !== run) return;
       x.exif = await exifDateOf(x.f).catch(() => '');
       if (r !== run) return;
-      if (x.exif) { const d = box.querySelector(`[data-pfi="${items.indexOf(x)}"]`)?.closest('.pft')?.querySelector('.pfd'); if (d) d.textContent = dateOf(x); }
+      { const d = box.querySelector(`[data-pfi="${items.indexOf(x)}"]`)?.closest('.pft')?.querySelector('.pfd'); if (d) { d.textContent = dateOf(x); d.title = srcOf(x); } }
     }
   }
   const open = files => {
