@@ -6,6 +6,8 @@ import { keep } from '../keep.js';
 import { commit } from '../main.js';
 import { $, D, avatar, dayText, esc, fm, modal, pById, plural } from './core.js';
 import { toPhoto } from './formulaires.js';
+import { exifDateOf } from '../exif.js';
+import { openMorph } from './morph.js';
 
 const canEdit = p => !p._o || p._w;
 
@@ -38,7 +40,7 @@ function portraitsBox(p) {
   const cap = x => [p.nom, ageText(ageAt(p.naissance, x.date)), pdateText(x.date), x.legende].filter(Boolean).join(' · ');
   return `<div class="box"><h3>Portraits${ps.length ? ` (${ps.length})` : ''}</h3>
     ${ps.length ? `<div class="gallery por">${ps.map((x, i) => `<a data-fid="${esc(x.id)}" data-slide="${i}" data-cap="${esc(cap(x))}" title="${esc(cap(x))}"><img alt="${esc(cap(x))}"><span class="por-age">${esc(ageText(ageAt(p.naissance, x.date)) || pdateText(x.date) || 'non daté')}</span></a>`).join('')}</div>` : '<p class="note" style="margin-top:0">Ajoutez des photos datées de cette personne à différents âges pour les comparer avec d\'autres.</p>'}
-    <div class="btns">${canEdit(p) ? `<button type="button" class="sm" data-por="edit" data-id="${esc(p.id)}">${ps.length ? 'Gérer les portraits' : 'Ajouter des portraits'}</button>` : ''}${ps.length ? `<button type="button" class="sm" data-por="ages" data-id="${esc(p.id)}">Comparer par âge</button>` : ''}</div></div>`;
+    <div class="btns">${canEdit(p) ? `<button type="button" class="sm" data-por="edit" data-id="${esc(p.id)}">${ps.length ? 'Gérer les portraits' : 'Ajouter des portraits'}</button>` : ''}${ps.length ? `<button type="button" class="sm" data-por="ages" data-id="${esc(p.id)}">Comparer par âge</button>` : ''}${ps.length > 1 ? `<button type="button" class="sm" data-por="morph" data-id="${esc(p.id)}" title="Passer d'un portrait à l'autre en fondu déformé, du plus ancien au plus récent">Morphing</button>` : ''}</div></div>`;
 }
 
 /* ---------- fenêtre : ajouter, dater, retirer ---------- */
@@ -49,8 +51,8 @@ function formPortraits(p, back = false) {
   const born = normBirth(p.naissance) && !normBirth(p.naissance).startsWith('--');
   modal(`<h3>Portraits de ${esc(p.nom)}</h3>
     <p class="note" style="margin-top:0">${born ? `Né${p.genre === 'f' ? 'e' : p.genre === 'h' ? '' : '·e'} le ${esc(dayText(p.naissance))}. L'âge de chaque portrait se calcule d'après sa date.` : 'Ajoutez la date de naissance dans la fiche pour connaître l\'âge sur chaque portrait.'} Une année seule suffit (« 1987 »), ou « 06/1987 », ou « 12/06/1987 ».</p>
-    <div id="porl" class="porl"></div>
-    <label class="dropzone" id="pdrop">Ajouter des portraits<span class="note">ou glissez les images ici · elles sont réduites à 1200 px</span><input type="file" id="pin" accept="image/*" multiple hidden></label>
+    <div id="porex"></div><div id="porl" class="porl"></div>
+    <label class="dropzone" id="pdrop">Ajouter des portraits<span class="note">ou glissez les images ici · elles sont réduites à 1200 px · la date de prise de vue est proposée quand la photo la contient</span><input type="file" id="pin" accept="image/*" multiple hidden></label>
     <p class="msg" id="err"></p>`,
   async () => {
     const out = [];
@@ -81,10 +83,37 @@ function formPortraits(p, back = false) {
         <div class="porf"><label class="f">Date<input data-pd value="${esc(x.date)}" placeholder="1987, 06/1987, 12/06/1987" inputmode="numeric" autocomplete="off"></label>
         <label class="f">Légende<input data-pl value="${esc(x.legende)}" placeholder="Lieu, circonstance…"></label>
         <p class="note pora">${a ? `Âge : ${esc(ageText(a))}` : x.date ? (born ? 'Avant la naissance ?' : '') : '<b>À dater</b>'}</p>
+        ${exifHint(x)}
         <div class="btns" style="margin:0"><button type="button" class="sm ghost" data-pprof="${esc(x.id)}">Photo de profil</button><button type="button" class="sm ghost danger" data-prm="${esc(x.id)}">Retirer</button></div></div></div>`;
     }).join('') : '<p class="empty">Aucun portrait pour l\'instant.</p>';
     hydrate(el, urls);
+    drawBulk();
+    lookExif();
   };
+  // Date de prise de vue (EXIF) : proposée, jamais imposée (une photo ancienne numérisée porte la date du scan).
+  const exifAge = x => ageAt(p.naissance, x.exif);
+  const proposes = x => x.exif && normPDate(x.date) !== x.exif;
+  function exifHint(x) {
+    if (!proposes(x)) return '';
+    const a = exifAge(x), before = born && !a;
+    return `<p class="note porex">📷 Prise de vue : <b>${esc(pdateText(x.exif))}</b>${a ? ` (${esc(ageText(a))})` : before ? ' · avant la naissance : sans doute la date d\'une numérisation' : ''} <button type="button" class="sm ghost" data-pex="${esc(x.id)}">${x.date ? 'Remplacer par cette date' : 'Utiliser cette date'}</button></p>`;
+  }
+  function drawBulk() {
+    const n = list.filter(x => proposes(x) && !normPDate(x.date)).length;
+    $('#porex').innerHTML = n > 1 ? `<p class="note porex">📷 ${plural(n, 'portrait non daté a', 'portraits non datés ont')} une date de prise de vue. <button type="button" class="sm" data-pexall>Utiliser ces dates</button></p>` : '';
+  }
+  // Portraits déjà enregistrés : on relit leur image une fois (les grandes photos réduites ont perdu leurs métadonnées).
+  const looked = new Set();
+  async function lookExif() {
+    for (const x of list) {
+      if (x.exif || looked.has(x.id) || added.has(x.id)) continue;
+      looked.add(x.id);
+      const u = await fileURL(x.id).catch(() => ''); if (!u) continue;
+      const d = await fetch(u).then(r => r.blob()).then(exifDateOf).catch(() => '');
+      if (d && list.includes(x)) { x.exif = d; sync(); draw(); return; }
+    }
+  }
+  const useExif = x => { x.date = pdateField(x.exif); };
   // Les dates et légendes saisies restent dans `list` quand on redessine.
   const sync = () => { for (const r of fm.querySelectorAll('[data-prow]')) { const x = list.find(y => y.id === r.dataset.prow); if (x) { x.date = r.querySelector('[data-pd]').value; x.legende = r.querySelector('[data-pl]').value; } } };
   const add = async files => {
@@ -93,14 +122,19 @@ function formPortraits(p, back = false) {
       if (!/^image\//.test(f.type)) continue;
       if (f.size > MAX_SIZE) { $('#err').textContent = `${f.name} : trop volumineux (25 Mo maximum).`; continue; }
       try {
-        const blob = await shrink(f), id = uid();
+        const exif = await exifDateOf(f), blob = await shrink(f), id = uid();
         added.set(id, blob); urls.set(id, URL.createObjectURL(blob));
-        list.push({ id, date: '', legende: '', nom: f.name.replace(/\.[^.]+$/, '') + '.jpg', type: blob.type || 'image/jpeg', taille: blob.size });
+        list.push({ id, date: '', legende: '', nom: f.name.replace(/\.[^.]+$/, '') + '.jpg', type: blob.type || 'image/jpeg', taille: blob.size, ...(exif ? { exif } : {}) });
       } catch { $('#err').textContent = `${f.name} n'a pas pu être lue.`; }
     }
     draw();
     fm.querySelector('[data-prow]:last-of-type [data-pd]')?.focus();
   };
+  $('#porex').addEventListener('click', e => {
+    if (!e.target.closest('[data-pexall]')) return;
+    sync(); for (const x of list) if (proposes(x) && !normPDate(x.date)) useExif(x);
+    draw(); fm.querySelector('[data-pd]')?.focus();
+  });
   $('#pin').addEventListener('change', e => { add([...e.target.files]); e.target.value = ''; });
   const dz = $('#pdrop');
   dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
@@ -112,7 +146,8 @@ function formPortraits(p, back = false) {
     r.querySelector('.pora').innerHTML = a ? `Âge : ${esc(ageText(a))}` : !v ? '<b>À dater</b>' : !d ? 'Date non reconnue' : born ? 'Avant la naissance ?' : '';
   });
   $('#porl').addEventListener('click', async e => {
-    const rm = e.target.closest('[data-prm]'), pr = e.target.closest('[data-pprof]');
+    const rm = e.target.closest('[data-prm]'), pr = e.target.closest('[data-pprof]'), ex = e.target.closest('[data-pex]');
+    if (ex) { sync(); const x = list.find(y => y.id === ex.dataset.pex); if (x) useExif(x); draw(); fm.querySelector(`[data-prow="${CSS.escape(ex.dataset.pex)}"] [data-pd]`)?.focus(); return; }
     if (rm) {
       sync(); const id = rm.dataset.prm, i = list.findIndex(x => x.id === id); if (i < 0) return;
       list.splice(i, 1);
@@ -183,7 +218,7 @@ document.addEventListener('click', e => {
   const t = e.target;
   const por = t.closest('[data-por]');
   if (por && !por.dataset.id) { openAges(); return; }
-  if (por) { const p = D.personnes.find(x => x.id === por.dataset.id); if (!p) return; if (por.dataset.por === 'edit') formPortraits(p, !!$('#agbox')); else openAges([p.id]); return; }
+  if (por) { const p = D.personnes.find(x => x.id === por.dataset.id); if (!p) return; if (por.dataset.por === 'edit') formPortraits(p, !!$('#agbox')); else if (por.dataset.por === 'morph') openMorph(p); else openAges([p.id]); return; }
   if (!$('#agbox')?.contains(t)) return;
   const s = t.closest('[data-agstep]'), x = t.closest('[data-agx]');
   if (s) { AG.step = +s.dataset.agstep; drawAges(); $(`[data-agstep="${AG.step}"]`)?.focus(); }

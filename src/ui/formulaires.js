@@ -56,7 +56,7 @@ function formPerson(p) {
     <div class="two"><label class="f">Nom de famille<input name="nomFamille" value="${esc(p.nomFamille)}" autocomplete="off"></label><label class="f">Prénoms<input name="prenoms" value="${esc(p.prenoms)}" autocomplete="off" placeholder="ex. Claire, Marie, Louise"></label></div>
     <div class="two"><label class="f">Nom de naissance<input name="nomNaissance" value="${esc(p.nomNaissance)}" autocomplete="off" placeholder="si différent, ex. nom de jeune fille"></label><label class="f">Surnom<input name="surnom" value="${esc(p.surnom)}" autocomplete="off" placeholder="facultatif"></label></div>
     <div class="two"><label class="f">Genre<select name="genre"><option value="">Non précisé</option><option value="h" ${p.genre === 'h' ? 'selected' : ''}>Homme</option><option value="f" ${p.genre === 'f' ? 'selected' : ''}>Femme</option></select></label><div class="f"><span>Visibilité dans les graphes</span>${visPicker(p.visibilite)}</div></div>
-    <fieldset><legend>Cercles</legend>${circleBoxes(p.cercles)}</fieldset>
+    <fieldset id="pcer"><legend>Cercles</legend><div id="pcbox">${circleBoxes(p.cercles)}</div>${p._o ? '' : `<div class="ncir" id="ncir" hidden><label class="f">Nom du nouveau cercle<input id="ncn" autocomplete="off" placeholder="ex. Club de badminton"></label><label class="f ncol">Couleur<input type="color" id="ncc" value="${PALETTE[D.cercles.length % PALETTE.length]}"></label><label class="f">Fait partie de<select id="ncp"><option value="">— aucun —</option>${CT().order.filter(x => !x._o).map(x => `<option value="${esc(x.id)}">${indent(CT(), x)}${esc(x.nom)}</option>`).join('')}</select></label><div class="btns"><button type="button" class="sm pri" id="ncok">Créer et cocher</button><button type="button" class="sm ghost" id="ncx">Annuler</button></div></div><button type="button" class="sm" id="ncadd">+ Nouveau cercle</button>`}</fieldset>
     <div class="two"><label class="f">E-mail<input name="email" type="email" value="${esc(p.email)}" autocomplete="off"></label><label class="f">Téléphone<input name="tel" type="tel" value="${esc(p.tel)}" autocomplete="off"></label></div>
     <div class="two"><label class="f">Date de naissance<input name="naissance" value="${esc(birthField(p.naissance))}" placeholder="JJ/MM/AAAA ou JJ/MM" inputmode="numeric"></label><div class="f"><span>Autres dates</span><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="sm" id="dadd">+ Ajouter une date</button>${psortToggle()}</span></div></div>
     <div id="dlist" class="dlist"></div>
@@ -82,11 +82,41 @@ function formPerson(p) {
     Object.assign(p, normPerson({ ...names, nomNaissance: f.nomNaissance.value, id: p.id }), { cercles: checked('c'), note: f.note.value.trim(), email: f.email.value.trim(), tel: f.tel.value.trim(), naissance: b, deces: dd, dates, ...normAddress({ voie: f.voie.value, cp: f.cp.value, ville: f.ville.value, departement: f.departement.value, region: f.region.value, pays: f.pays.value }), photo, portraits: p.portraits || [], genre: f.genre.value, visibilite: fm.querySelector('[name=visibilite]:checked')?.value || 'standard' });
     p.reseaux = normReseaux([...fm.querySelectorAll('#rlist .drow')].map(r => ({ type: r.querySelector('[data-k=rt]').value, v: r.querySelector('[data-k=rv]').value })));
     Object.assign(p, casedNames(p));
+    // Cercles créés depuis cette fenêtre : ils n'existent qu'à l'enregistrement.
+    for (const c of newCircles) { D.cercles.push(c); F.cer.add(c.id); }
     if (isNew) D.personnes.push(p);
     linkMarriages(p, before); commit();
     // Ajoutée depuis le graphe : on la montre et on ouvre sa fiche.
     if (isNew && view === 'graphe') setTimeout(() => { if (V?.byId.has(p.id)) focusNode(p.id); else { setSel(p.id); panel(); } });
   }, 'Enregistrer', false, isNew ? '' : delBtn('dp', p.id, 'Supprimer la personne'));
+  // Nouveau cercle sans quitter la fiche : il apparaît coché dans la liste et n'est créé qu'à l'enregistrement.
+  const newCircles = [];
+  const nc = fm.querySelector('#ncir');
+  if (nc) {
+    const addBtn = fm.querySelector('#ncadd'), nm = fm.querySelector('#ncn');
+    const close = () => { nc.hidden = true; addBtn.hidden = false; nm.value = ''; addBtn.focus(); };
+    addBtn.addEventListener('click', () => { nc.hidden = false; addBtn.hidden = true; nm.focus(); });
+    fm.querySelector('#ncx').addEventListener('click', close);
+    const create = () => {
+      const n = nm.value.trim(); $('#err').textContent = '';
+      if (!n) { $('#err').textContent = 'Donnez un nom au nouveau cercle.'; nm.focus(); return; }
+      const all = [...D.cercles, ...newCircles];
+      if (all.some(x => x.nom.localeCompare(n, 'fr', { sensitivity: 'base' }) === 0)) { $('#err').textContent = `Le cercle « ${n} » existe déjà : cochez-le dans la liste.`; nm.focus(); return; }
+      const c = { id: uid(), nom: n, couleur: col(fm.querySelector('#ncc').value), parent: fm.querySelector('#ncp').value };
+      newCircles.push(c);
+      const box = fm.querySelector('#pcbox');
+      box.querySelector('p.note')?.remove();
+      const parent = box.querySelector(`input[name=c][value="${CSS.escape(c.parent)}"]`)?.closest('label');
+      const depth = parent ? (parseFloat(parent.style.marginLeft) || 0) + 18 : 0;
+      const html = `<label class="ck" style="margin-left:${depth}px"><input type="checkbox" name="c" value="${esc(c.id)}" checked><i class="dot" style="background:${col(c.couleur)}"></i>${esc(c.nom)} <span class="note">(nouveau)</span></label>`;
+      if (parent) parent.insertAdjacentHTML('afterend', html); else box.insertAdjacentHTML('beforeend', html);
+      fm.querySelector('#ncp').insertAdjacentHTML('beforeend', `<option value="${esc(c.id)}">${esc(c.nom)}</option>`);
+      fm.querySelector('#ncc').value = PALETTE[(D.cercles.length + newCircles.length) % PALETTE.length];
+      close();
+    };
+    fm.querySelector('#ncok').addEventListener('click', create);
+    nm.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); create(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+  }
   // Autres dates : décès, mariage, PACS… (une ligne par date)
   const others = D.personnes.filter(x => x.id !== p.id).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
   const conjoint = D.liens.find(l => l.type === 'conjoint' && (l.a === p.id || l.b === p.id));
