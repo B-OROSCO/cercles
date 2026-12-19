@@ -83,3 +83,58 @@ describe('chronologies comparées', () => {
     expect(bucketText(1, 1)).toBe('1 an');
   });
 });
+
+import { folderImages, baseName } from '../src/portraits.js';
+describe('import depuis un dossier', () => {
+  const F = (path, type = 'image/jpeg') => ({ name: path.split('/').pop(), webkitRelativePath: path, type });
+  it('garde les images, trie par sous-dossier puis nom et repère les déjà importées', () => {
+    const r = folderImages([
+      F('Photos/10.jpg'), F('Photos/2.JPG'), F('Photos/notes.txt', 'text/plain'), F('Photos/.cache/x.jpg'),
+      F('Photos/._2.jpg'), F('Photos/1990/a.png', 'image/png'), F('Photos/scan.heic', 'image/heic'), F('Photos/sans-type.webp', ''),
+    ], ['2.jpg']);
+    expect(r.map(x => x.path)).toEqual(['Photos/2.JPG', 'Photos/10.jpg', 'Photos/sans-type.webp', 'Photos/1990/a.png']);
+    expect(r.map(x => x.known)).toEqual([true, false, false, false]);
+    expect(r[3].dir).toBe('1990');
+    expect(baseName('a/b/Été 1987.JPG')).toBe('été 1987');
+  });
+});
+
+import { nameDate, fileDate, dateHints } from '../src/portraits.js';
+describe('dates proposées', () => {
+  it('lit la date écrite dans le nom du fichier', () => {
+    expect(nameDate('IMG_20190612_143000.jpg')).toBe('2019-06-12');
+    expect(nameDate('WhatsApp Image 2021-03-04 at 10.12.jpeg')).toBe('2021-03-04');
+    expect(nameDate('12.06.1987.jpg')).toBe('1987-06-12');
+    expect(nameDate('06-1987 noel.png')).toBe('1987-06');
+    expect(nameDate('Août 1990.jpg')).toBe('1990-08');
+    expect(nameDate('Noël 1987 (2).jpg')).toBe('1987-12-25');
+    expect(nameDate('Été 1975.jpg')).toBe('1975');
+    expect(nameDate('1er mai 1990.jpg')).toBe('1990-05-01');
+    expect(nameDate('14 juillet 2001 feu.jpg')).toBe('2001-07-14');
+    expect(nameDate('DSC01234.JPG')).toBe('');
+    expect(nameDate('20191340.jpg')).toBe('');
+  });
+  it('date du fichier en heure locale', () => {
+    expect(fileDate(new Date(2015, 2, 3, 12).getTime())).toBe('2015-03-03');
+    expect(fileDate(0)).toBe('');
+  });
+  it('classe EXIF, nom puis fichier, et écarte une date avant la naissance', () => {
+    let r = dateHints({ exif: '1975-03-03', nom: 'Noël 1987.jpg', fdate: '2016-01-01' }, '1980-02-01');
+    expect(r.hints.map(h => [h.src, h.before])).toEqual([['exif', true], ['nom', false], ['fichier', false]]);
+    expect(r.best.date).toBe('1987-12-25');
+    r = dateHints({ nom: 'Été 1995.jpg', fdate: '1995-07-14' }, '1990-01-01');
+    expect([r.best.src, r.best.date]).toEqual(['fichier', '1995-07-14']); // au jour près quand ça concorde
+    r = dateHints({ nom: 'Été 1995.jpg', fdate: '2026-12-19' }, '1990-01-01');
+    expect(r.best.date).toBe('1995'); // sinon l'année du nom reste
+    r = dateHints({ exif: '2019-06-12', nom: 'IMG_20190612.jpg', fdate: '2019-06-12' }, '');
+    expect(r.hints).toHaveLength(1);
+    expect(dateHints({ nom: 'photo.jpg' }, '').best).toBe(null);
+    expect(dateHints({ nom: 'x 1980.jpg' }, '1980-02-01').best.before).toBe(false);
+  });
+});
+describe('nom de fichier numéroté', () => {
+  it('ne prend pas un numéro de photo pour un mois', () => {
+    expect(nameDate('Été 1995 2.jpg')).toBe('1995');
+    expect(nameDate('1995 12.jpg')).toBe('1995');
+  });
+});
