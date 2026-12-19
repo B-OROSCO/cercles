@@ -1,8 +1,10 @@
 // Galerie de portraits d'une personne et chronologies comparées par âge.
 // Chaque portrait est une image rangée avec les pièces jointes (IndexedDB ou serveur) ;
-// la fiche ne garde que { id, date, legende, nom, type, taille }.
+// la fiche ne garde que { id, date, legende, nom, type, taille }, plus la date EXIF de la photo (exif)
+// et les repères du visage pour le morphing (pts), s'ils sont connus.
 // La date peut être partielle : « 1987 », « 1987-06 » ou « 1987-06-12 ».
 import { normBirth } from './model.js';
+import { normPts } from './morph.js';
 
 const S = v => String(v ?? '');
 const pad = n => String(n).padStart(2, '0');
@@ -30,7 +32,13 @@ export const pdateField = d => { d = normPDate(d); if (!d) return ''; const [y, 
 
 export function normPortraits(a) {
   return (Array.isArray(a) ? a : []).filter(x => x && x.id)
-    .map(x => ({ id: S(x.id), date: normPDate(x.date), legende: S(x.legende).trim(), nom: S(x.nom || 'portrait'), type: S(x.type || 'image/jpeg'), taille: +x.taille || 0 }))
+    .map(x => {
+      const o = { id: S(x.id), date: normPDate(x.date), legende: S(x.legende).trim(), nom: S(x.nom || 'portrait'), type: S(x.type || 'image/jpeg'), taille: +x.taille || 0 };
+      const ex = normPDate(x.exif), pts = normPts(x.pts);
+      if (ex) o.exif = ex;
+      if (pts) o.pts = pts;
+      return o;
+    })
     .sort((x, y) => (x.date || '9999').localeCompare(y.date || '9999'));
 }
 
