@@ -83,3 +83,18 @@ describe('chronologies comparées', () => {
     expect(bucketText(1, 1)).toBe('1 an');
   });
 });
+
+import { folderImages, baseName } from '../src/portraits.js';
+describe('import depuis un dossier', () => {
+  const F = (path, type = 'image/jpeg') => ({ name: path.split('/').pop(), webkitRelativePath: path, type });
+  it('garde les images, trie par sous-dossier puis nom et repère les déjà importées', () => {
+    const r = folderImages([
+      F('Photos/10.jpg'), F('Photos/2.JPG'), F('Photos/notes.txt', 'text/plain'), F('Photos/.cache/x.jpg'),
+      F('Photos/._2.jpg'), F('Photos/1990/a.png', 'image/png'), F('Photos/scan.heic', 'image/heic'), F('Photos/sans-type.webp', ''),
+    ], ['2.jpg']);
+    expect(r.map(x => x.path)).toEqual(['Photos/2.JPG', 'Photos/10.jpg', 'Photos/sans-type.webp', 'Photos/1990/a.png']);
+    expect(r.map(x => x.known)).toEqual([true, false, false, false]);
+    expect(r[3].dir).toBe('1990');
+    expect(baseName('a/b/Été 1987.JPG')).toBe('été 1987');
+  });
+});

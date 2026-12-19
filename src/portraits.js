@@ -93,3 +93,25 @@ export function ageGrid(people, { step = 5, events = true, all = true } = {}) {
   if (all && cols.length) { const out = []; for (let b = cols[0]; b <= cols[cols.length - 1]; b += step) out.push(b); cols = out; }
   return { cols, rows };
 }
+
+/* ---------- import depuis un dossier ---------- */
+const IMG_EXT = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
+/** Nom de fichier sans extension, en minuscules : sert à reconnaître une image déjà importée. */
+export const baseName = n => S(n).split('/').pop().replace(/\.[^.]+$/, '').toLowerCase();
+/**
+ * Images d'un dossier choisi (input webkitdirectory) : `files` porte name, type et webkitRelativePath.
+ * Rend [{ f, path, dir, name, known }] trié par sous-dossier puis nom (ordre « naturel » : 2 avant 10) ;
+ * `known` vaut true quand un portrait de ce nom existe déjà. Les fichiers cachés (.xxx) sont ignorés.
+ */
+export function folderImages(files, existingNames = []) {
+  const seen = new Set([...existingNames].map(baseName));
+  const cmp = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' }).compare;
+  return [...files]
+    .map(f => {
+      const path = S(f.webkitRelativePath || f.name), parts = path.split('/');
+      return { f, path, name: parts.pop(), dir: parts.slice(1).join('/'), hidden: parts.some(x => x.startsWith('.')) };
+    })
+    .filter(x => !x.hidden && !x.name.startsWith('.') && (/^image\//.test(S(x.f.type)) ? !/heic|heif|tiff/i.test(x.f.type) : IMG_EXT.test(x.name)))
+    .map(({ hidden, ...x }) => ({ ...x, known: seen.has(baseName(x.name)) }))
+    .sort((a, b) => cmp(a.dir, b.dir) || cmp(a.name, b.name));
+}
