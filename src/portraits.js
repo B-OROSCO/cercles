@@ -131,14 +131,16 @@ const ymd = (y, m, d) => {
  * « 1987-06 », « 06-1987 », « juin 1987 », « Noël 1987 »… Rend AAAA, AAAA-MM ou AAAA-MM-JJ, ou ''.
  */
 export function nameDate(name) {
-  const n = baseName(name).normalize('NFD').replace(/[\u0300-\u036f]/g, ''), D = '[-_. ]';
+  const n = baseName(name).normalize('NFD').replace(/[\u0300-\u036f]/g, ''), D = '[-_.]'; // pas d'espace : « Été 1995 2 » n'est pas février 1995
   let m;
   if ((m = n.match(/(?:^|\D)((?:18|19|20)\d{2})(\d{2})(\d{2})(?!\d)/)) && ymd(m[1], m[2], m[3])) return ymd(m[1], m[2], m[3]);
   if ((m = n.match(new RegExp(`(?:^|\\D)(\\d{4})${D}(\\d{1,2})${D}(\\d{1,2})(?!\\d)`))) && ymd(m[1], m[2], m[3])) return ymd(m[1], m[2], m[3]);
   if ((m = n.match(new RegExp(`(?:^|\\D)(\\d{1,2})${D}(\\d{1,2})${D}(\\d{4})(?!\\d)`))) && ymd(m[3], m[2], m[1])) return ymd(m[3], m[2], m[1]);
   if ((m = n.match(new RegExp(`(?:^|\\D)(\\d{4})${D}(\\d{1,2})(?![\\d])`))) && okY(+m[1]) && +m[2] >= 1 && +m[2] <= 12) return `${m[1]}-${pad(m[2])}`;
   if ((m = n.match(new RegExp(`(?:^|\\D)(\\d{1,2})${D}(\\d{4})(?!\\d)`))) && okY(+m[2]) && +m[1] >= 1 && +m[1] <= 12) return `${m[2]}-${pad(m[1])}`;
+  if ((m = n.match(/(?:^|\D)(\d{1,2})(?:er)?[-_. ]+([a-z]{3,9})\.?[-_. ]*((?:18|19|20)\d{2})(?!\d)/)) && MOIS_N[m[2]] && ymd(m[3], MOIS_N[m[2]], m[1])) return ymd(m[3], MOIS_N[m[2]], m[1]);
   if ((m = n.match(/(?:^|[^a-z])([a-z]{3,9})\.?[-_. ]*((?:18|19|20)\d{2})(?!\d)/)) && MOIS_N[m[1]] && okY(+m[2])) return `${m[2]}-${pad(MOIS_N[m[1]])}`;
+  if ((m = n.match(/(?:^|[^a-z])(noel|reveillon)[-_. ]*((?:18|19|20)\d{2})(?!\d)/)) && okY(+m[2])) return `${m[2]}-12-${m[1] === 'noel' ? 25 : 24}`;
   if ((m = n.match(/(?:^|\D)((?:18|19|20)\d{2})(?!\d)/)) && okY(+m[1])) return m[1];
   return '';
 }
@@ -161,6 +163,9 @@ export function dateHints(x, naissance) {
     if (!d || out.some(h => h.date === d)) continue;
     out.push({ src, date: d, before: !!born && d.slice(0, born.length >= d.length ? d.length : born.length) < born.slice(0, d.length) });
   }
-  const best = out.find(h => !h.before) || out[0] || null;
+  // Au jour près si possible : une date plus précise qui concorde avec la meilleure (même année, même mois) l'emporte,
+  // par exemple « Noël 1987 » dans le nom et le 25/12/1987 dans l'EXIF ou la date du fichier.
+  let best = out.find(h => !h.before) || out[0] || null;
+  if (best && best.date.length < 10) best = out.filter(h => !h.before && h.date.startsWith(best.date)).sort((a, b) => b.date.length - a.date.length)[0] || best;
   return { hints: out, best };
 }
