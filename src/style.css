@@ -900,7 +900,6 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .ghostnote { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: var(--panel); border-left: 3px solid var(--mute); }
 
 /* filtres : regrouper / dégrouper les hiérarchies de cercles et de liens */
-.fbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .ckrow { display: flex; align-items: center; gap: 2px; }
 .ckrow > .ck { flex: 1; min-width: 0; }
 .gtg { min-height: 24px; width: 24px; padding: 0; border: 0; background: transparent; color: var(--mute); font-size: 13px; border-radius: 6px; flex: none; }
@@ -908,7 +907,6 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .gtg-sp { width: 24px; flex: none; }
 html.compact .gtg { min-height: 22px; width: 22px; padding: 0; }
 html.compact .gtg-sp { width: 22px; }
-html.compact .fbtns { gap: 4px; }
 
 /* affichage compact : les blocs de filtres sont regroupés dans un seul menu à onglets */
 .ftabs { display: none; }
