@@ -190,24 +190,35 @@ function folderPicker(p, names, add) {
   const bestOf = x => dateHints({ exif: x.exif, nom: x.name, fdate: fileDate(x.f.lastModified) }, p.naissance).best;
   const dateOf = x => { const b = bestOf(x); if (!b) return ''; const a = ageAt(p.naissance, b.date); return `${HINT_SRC[b.src][0]} ${pdateText(b.date)}${a ? ` · ${ageText(a)}` : ''}`; };
   const srcOf = x => HINT_SRC[bestOf(x)?.src]?.[1] || '';
-  const grid = () => {
-    const g = box.querySelector('.pfgrid'), v = shown();
+  // Affichage par pages (un dossier peut contenir des milliers de photos) ; la position de défilement est gardée.
+  const PAGE = 120;
+  let lim = PAGE;
+  const grid = (keepScroll = true) => {
+    const g = box.querySelector('.pfgrid'), v = shown(), top = keepScroll ? g.scrollTop : 0, vis = v.slice(0, lim);
     let dir = null;
-    g.innerHTML = v.length ? v.map(x => {
+    g.innerHTML = vis.length ? vis.map(x => {
       const i = items.indexOf(x), h = x.dir !== dir && items.some(y => y.dir) ? `<p class="pfdir">${esc(x.dir || '(dossier principal)')}</p>` : '';
       dir = x.dir;
       return `${h}<label class="pft${x.on ? ' on' : ''}${x.known ? ' known' : ''}" title="${esc(x.path)}"><input type="checkbox" data-pfi="${i}" ${x.on ? 'checked' : ''}><span class="pfim"><img loading="lazy" decoding="async" alt="" src="${x.url}"></span><span class="pfn">${esc(x.name)}</span><span class="pfd" title="${esc(srcOf(x))}">${esc(dateOf(x))}</span>${x.known ? '<span class="pfk">déjà importé</span>' : ''}</label>`;
-    }).join('') : '<p class="empty">Aucune image ne correspond.</p>';
+    }).join('') + (v.length > lim ? `<p class="pfmore"><button type="button" class="sm" data-pfmore>Afficher ${Math.min(PAGE, v.length - lim)} images de plus (${v.length - lim} restantes)</button></p>` : '') : '<p class="empty">Aucune image ne correspond.</p>';
+    g.scrollTop = top;
     count();
+    readDates(vis);
   };
-  // Dates de prise de vue, lues une à une en arrière-plan.
-  async function readDates(r) {
-    for (const x of items) {
-      if (r !== run) return;
-      x.exif = await exifDateOf(x.f).catch(() => '');
-      if (r !== run) return;
-      { const d = box.querySelector(`[data-pfi="${items.indexOf(x)}"]`)?.closest('.pft')?.querySelector('.pfd'); if (d) { d.textContent = dateOf(x); d.title = srcOf(x); } }
-    }
+  // Dates de prise de vue des vignettes affichées, lues une à une en arrière-plan.
+  let reading = false;
+  async function readDates(vis) {
+    if (reading) return; reading = true;
+    const r = run;
+    try {
+      for (let x; (x = vis.find(y => !y.read));) {
+        x.read = true;
+        x.exif = await exifDateOf(x.f).catch(() => '');
+        if (r !== run) return;
+        const d = box.querySelector(`[data-pfi="${items.indexOf(x)}"]`)?.closest('.pft')?.querySelector('.pfd'); if (d) { d.textContent = dateOf(x); d.title = srcOf(x); }
+      }
+    } finally { reading = false; }
+    if (r === run) { const v = shown().slice(0, lim); if (v.some(y => !y.read)) readDates(v); }
   }
   const open = files => {
     close();
@@ -217,23 +228,22 @@ function folderPicker(p, names, add) {
     $('#err').textContent = '';
     for (const x of items) { x.url = URL.createObjectURL(x.f); urls.push(x.url); }
     const known = items.filter(x => x.known).length;
-    q = ''; last = -1; hideKnown = false;
+    q = ''; last = -1; hideKnown = false; lim = PAGE;
     box.hidden = false;
     box.innerHTML = `<div class="pfhead"><h4>📁 ${esc(folder)} <span class="note">${plural(items.length, 'image', 'images')}${known ? ` · ${known} déjà importée${known > 1 ? 's' : ''}` : ''}</span></h4>
       <button type="button" class="sm ghost" data-pfx aria-label="Fermer le dossier" title="Fermer le dossier">✕</button></div>
       <div class="pftools"><input type="search" data-pfq placeholder="Filtrer par nom ou sous-dossier" aria-label="Filtrer les images par nom">
       ${known ? '<label class="ck"><input type="checkbox" data-pfhk>Masquer les déjà importées</label>' : ''}
-      <button type="button" class="sm ghost" data-pfall>Tout cocher</button><button type="button" class="sm ghost" data-pfnone>Tout décocher</button></div>
+      <button type="button" class="sm ghost" data-pfall>Tout cocher${known ? ' sauf les déjà importées' : ''}</button><button type="button" class="sm ghost" data-pfnone>Tout décocher</button></div>
       <div class="pfgrid" role="group" aria-label="Images du dossier ${esc(folder)}"></div>
       <div class="pffoot"><span class="note pfcount"></span><span class="note pfst" aria-live="polite"></span><button type="button" class="sm pri" data-pfgo disabled></button></div>`;
-    grid();
+    grid(false);
     box.querySelector('[data-pfq]').focus();
-    readDates(run);
   };
   $('#pdirb').addEventListener('click', () => inp.click());
   inp.addEventListener('change', e => { open([...e.target.files]); e.target.value = ''; });
   box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-pfq]')) e.preventDefault(); });
-  box.addEventListener('input', e => { if (e.target.matches('[data-pfq]')) { q = e.target.value.trim().toLowerCase(); grid(); } });
+  box.addEventListener('input', e => { if (e.target.matches('[data-pfq]')) { q = e.target.value.trim().toLowerCase(); lim = PAGE; grid(false); } });
   box.addEventListener('click', e => {
     const c = e.target.closest('[data-pfi]');
     if (c) {
@@ -244,9 +254,12 @@ function folderPicker(p, names, add) {
       count(); return;
     }
     if (e.target.closest('[data-pfx]')) { close(); $('#pdirb')?.focus(); return; }
-    if (e.target.closest('[data-pfall]') || e.target.closest('[data-pfnone]')) { const on = !!e.target.closest('[data-pfall]'); for (const x of shown()) x.on = on; grid(); return; }
+    // « Tout cocher » laisse de côté les images déjà importées (on les coche une à une si on veut un doublon).
+    if (e.target.closest('[data-pfall]')) { for (const x of shown()) if (!x.known) x.on = true; grid(); return; }
+    if (e.target.closest('[data-pfnone]')) { for (const x of shown()) x.on = false; grid(); return; }
+    if (e.target.closest('[data-pfmore]')) { lim += PAGE; grid(); return; }
   });
-  box.addEventListener('change', e => { if (e.target.matches('[data-pfhk]')) { hideKnown = e.target.checked; grid(); } });
+  box.addEventListener('change', e => { if (e.target.matches('[data-pfhk]')) { hideKnown = e.target.checked; lim = PAGE; grid(false); } });
   box.addEventListener('click', async e => {
     const go = e.target.closest('[data-pfgo]'); if (!go) return;
     const pick = items.filter(x => x.on).map(x => x.f); if (!pick.length) return;
