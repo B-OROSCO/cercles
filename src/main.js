@@ -16,7 +16,7 @@ import { initSearch } from './search.js';
 import { toGedcom } from './gedcom.js';
 import { visFilter, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { $, CT, D, F, ask, avatar, cById, closeM, esc, fdate, fm, hooks, initials, modal, ov, pById, pColor, plural, save, setBackTo } from './ui/core.js';
-import { V, clearSel, drawGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
+import { GV, V, clearSel, drawGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
 import { isDirect, kinTools, openReview, panel } from './ui/fiche.js';
 import { renderPeople } from './ui/personnes.js';
 import { CH, EV, openDay, openEvent, renderAnniv, renderCal, renderChrono, renderEvents } from './ui/evenements.js';
@@ -109,8 +109,21 @@ function keepPerson(from) {
   else if (from === 'arbre' && REL.state.root) CUR = REL.state.root;
   else if (from === 'chronologie' && CH.personne) CUR = CH.personne;
 }
+// Onglet ouvert et personne (ou évènement) de la fiche gardés : l'application se rouvre là où on l'avait laissée.
+keep('session', {}, {
+  out: () => {
+    const p = view === 'graphe' && sel && !sel.startsWith('ev:') ? sel : view === 'arbre' && REL.state.root ? REL.state.root : view === 'chronologie' && CH.personne ? CH.personne : CUR;
+    return { view, cur: p || null, ev: view === 'graphe' && sel?.startsWith('ev:') ? sel : null };
+  },
+  back: (o, x) => {
+    if (typeof x.ev === 'string' && D.evenements.some(e => 'ev:' + e.id === x.ev)) setSel(x.ev);
+    else if (typeof x.cur === 'string' && D.personnes.some(p => p.id === x.cur)) CUR = x.cur;
+    // Sans adresse précise (#…), on rouvre le dernier onglet.
+    if (!location.hash && VIEWS.includes(x.view)) history.replaceState(null, '', location.pathname + location.search + '#' + x.view);
+  },
+});
 function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); keepPerson(view); view = VIEWS.includes(h) && (h !== 'utilisateurs' || isAdmin()) ? h : 'graphe';
-  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') setSel(CUR); else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); if (view === 'utilisateurs') renderUsers(); }
+  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') setSel(CUR); else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel && !GV.fresh) setTimeout(() => centerGraph(400), 700); GV.fresh = false; } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); if (view === 'utilisateurs') renderUsers(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Niveaux de visibilité affichés dans les graphes (communs au graphe et aux relations).
 document.addEventListener('click', e => {
