@@ -256,6 +256,8 @@ th[aria-sort=ascending] .dt-sort,th[aria-sort=descending] .dt-sort{color:var(--i
 .dt-f td{padding:4px 6px 8px;border-bottom:1px solid var(--line)}
 .dt-f input{width:100%;min-width:4em;min-height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:13px}
 .dt-none{text-align:center;padding:20px}
+.dt-more td{text-align:center;padding:12px}
+@media print{.dt-more{display:none}}
 @container dtw (max-width:640px){.stack.dt thead{display:block}.stack.dt thead tr{display:flex;flex-wrap:wrap;gap:6px;border:0;padding:0}.stack.dt thead th,.stack.dt .dt-f td{display:block;border:0;padding:0}.stack.dt .dt-h th:empty,.stack.dt .dt-f td:empty{display:none}.stack.dt .dt-f{margin:6px 0 10px}.stack.dt .dt-f input{width:8.5em}.dt-sort{border:1px solid var(--line);border-radius:99px;padding:0 10px;font-size:13px}}
 /* suppression */
 .danger{color:light-dark(#b3261e,#ff8a80)}

@@ -1,5 +1,5 @@
 // Revue des parentés déduites : les confirmer (en relations enregistrées), les ajuster ou les rejeter.
-import { buildFamily, relatives } from './kinship.js';
+import { buildFamily, relatives, kin, proposable } from './kinship.js';
 
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
@@ -29,8 +29,8 @@ export function deducedPairs(D) {
 const JUNIOR = ['fils', 'fille', 'enfant', 'petit-fils', 'petite-fille', 'petit-enfant', 'neveu', 'nièce', 'neveu ou nièce', 'gendre', 'belle-fille', 'gendre ou belle-fille', 'beau-fils', 'enfant du conjoint'];
 const isJunior = label => JUNIOR.includes(label) || /^arrière-petit|^petit-neveu|^petite-nièce/.test(label);
 function flip(x, K) {
-  const rel = relatives(K, x.b).find(r => r.id === x.a);
-  return rel ? { a: x.b, b: x.a, label: rel.label, key: x.key } : x;
+  const label = kin(K, x.b, x.a);
+  return proposable(label) ? { a: x.b, b: x.a, label, key: x.key } : x;
 }
 
 /**

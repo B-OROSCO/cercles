@@ -1,4 +1,4 @@
-// Pièces jointes des évènements (images, documents), rangées dans IndexedDB.
+// Pièces jointes des évènements (images, documents) et portraits des personnes, rangés dans IndexedDB.
 // localStorage est limité à quelques Mo ; IndexedDB accepte des centaines de Mo.
 // L'évènement ne garde que la liste { id, nom, type, taille } ; le contenu est ici.
 
@@ -37,7 +37,7 @@ export const clearLocal = () => tx('readwrite', s => s.clear());
 
 // En mode serveur, les fichiers passent par l'API (voir setRemote).
 let R = null;
-/** r = { put(id, blob, owner), get(id) → Blob|null, del(ids), clear() } */
+/** r = { put(id, blob, owner), get(id) → Blob|null, has() → Set des ids, del(ids), clear() } */
 export function setRemote(r) { R = r; }
 
 export const putFile = (id, blob, owner) => (R ? R.put(id, blob, owner) : localPut(id, blob));
@@ -56,19 +56,44 @@ export function forgetURL(id) { const u = urls.get(id); if (u) URL.revokeObjectU
 
 const toDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 
+/** Lance fn sur chaque élément, `n` à la fois (les envois au serveur vont plus vite en parallèle). */
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
 /** Pour la sauvegarde complète : { id: dataURL } de tous les fichiers listés. */
 export async function exportFiles(ids) {
   const out = {};
-  for (const id of ids) { const b = await getFile(id).catch(() => null); if (b) out[id] = await toDataURL(b); }
+  await pool([...new Set(ids)], R ? 4 : 1, async id => { const b = await getFile(id).catch(() => null); if (b) out[id] = await toDataURL(b); });
   return out;
 }
-/** Restaure les fichiers d'une sauvegarde complète. */
-export async function importFiles(map) {
-  for (const [id, data] of Object.entries(map || {})) {
-    if (typeof data !== 'string' || !data.startsWith('data:')) continue;
-    const blob = await (await fetch(data)).blob();
-    await putFile(id, blob);
-  }
+/** Image ou document d'une sauvegarde (data URL) en Blob, sans passer par fetch. */
+function fromDataURL(data) {
+  const i = data.indexOf(','), head = data.slice(5, i), type = head.split(';')[0] || 'application/octet-stream';
+  if (!/;base64$/i.test(head)) return new Blob([decodeURIComponent(data.slice(i + 1))], { type });
+  const bin = atob(data.slice(i + 1)), u = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+  return new Blob([u], { type });
+}
+/**
+ * Restaure les fichiers d'une sauvegarde complète. Un fichier qui échoue n'arrête pas les autres.
+ * Renvoie { ok, echecs } (nombres de fichiers).
+ */
+export async function importFiles(map, onProgress) {
+  const list = Object.entries(map || {}).filter(([, d]) => typeof d === 'string' && d.startsWith('data:'));
+  let ok = 0, echecs = 0;
+  await pool(list, R ? 4 : 1, async ([id, data]) => {
+    try { await putFile(id, fromDataURL(data)); forgetURL(id); ok++; } catch { echecs++; }
+    onProgress?.(ok + echecs, list.length);
+  });
+  return { ok, echecs };
+}
+/** Identifiants des fichiers listés qui sont absents de ce navigateur ou du serveur. */
+export async function missingFiles(ids) {
+  if (R?.has) return R.has(ids).then(have => ids.filter(id => !have.has(id)));
+  const out = [];
+  for (const id of ids) if (!(await localGet(id).catch(() => null))) out.push(id);
+  return out;
 }
 
 export const isImage = f => /^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(f.type || '');

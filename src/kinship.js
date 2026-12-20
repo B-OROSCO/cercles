@@ -93,6 +93,8 @@ export function buildFamily(D) {
 
 /** Ancêtres de x avec leur distance en générations (1 = parent), la plus courte connue. */
 function ancestors(K, x) {
+  // Gardés pour ce K : relatives() et deducedPairs() demandent les mêmes ancêtres des milliers de fois.
+  const memo = (K.anc ??= new Map()), hit = memo.get(x); if (hit) return hit;
   const out = new Map([[x, 0]]); const todo = [x];
   while (todo.length) {
     const y = todo.shift(), d = out.get(y);
@@ -101,6 +103,7 @@ function ancestors(K, x) {
     for (const p of K.parents.get(y) || []) step(p, 1);
     for (const [p, n] of K.gps.get(y) || []) step(p, n);
   }
+  memo.set(x, out);
   return out;
 }
 
@@ -167,9 +170,27 @@ export const degreeOf = label => { const k = Object.keys(W).find(x => W[x].inclu
 const FAR = new Set([...W.gOncle, ...W.pNeveu, ...W.cousin2, ...W.cousinX]);
 export const proposable = label => !!label && !FAR.has(label) && !/^arrière-.*(oncle|tante|neveu|nièce)/.test(label);
 
+/**
+ * Personnes reliées à `a` par des liens de famille (parents, enfants, conjoints, ancêtres déclarés), de proche en proche :
+ * seules elles peuvent avoir une parenté avec `a`. Calculé une fois pour toutes les personnes de K.
+ */
+function family(K, a) {
+  if (!K.comp) {
+    const up = new Map(), find = x => { let r = x; while (up.has(r) && up.get(r) !== r) r = up.get(r); while (up.get(x) !== r && up.has(x)) { const n = up.get(x); up.set(x, r); x = n; } return r; };
+    const join = (x, y) => { const rx = find(x), ry = find(y); if (rx !== ry) up.set(rx, ry); };
+    for (const [c, ps] of K.parents) for (const p of ps) join(c, p);
+    for (const [x, ss] of K.spouses) for (const y of ss) join(x, y);
+    for (const [c, m] of K.gps) for (const g of m.keys()) join(c, g);
+    K.comp = new Map();
+    for (const id of K.ids) { const r = find(id); if (!K.comp.has(r)) K.comp.set(r, []); K.comp.get(r).push(id); }
+    K.root = find;
+  }
+  return K.comp.get(K.root(a)) || [];
+}
+
 /** Famille proposée de `a` : [{ id, label }], du plus proche au plus éloigné. */
 export function relatives(K, a) {
   const out = [];
-  for (const b of K.ids) { const label = kin(K, a, b); if (proposable(label)) out.push({ id: b, label }); }
+  for (const b of family(K, a)) { const label = kin(K, a, b); if (proposable(label)) out.push({ id: b, label }); }
   return out.sort((x, y) => rank(x.label) - rank(y.label));
 }

@@ -1,4 +1,5 @@
 import { keep } from './keep.js';
+import { photoSrc } from './photourl.js';
 // Onglet « Arbre » : arbre familial centré sur une personne (le réseau des liens est dans le graphe).
 import { personOptions, psortToggle } from './psort.js';
 import { visFilter, visVisible, visBadge } from './visibility.js';
@@ -107,7 +108,7 @@ export function initRelations(ctx) {
     sel.filter(d => d.ref.photo).each(function (d) {
       const id = 'rclip' + clipN++, rr = r(d) - 1.5;
       defs.append('clipPath').attr('id', id).attr('class', 'tmp').append('circle').attr('r', rr);
-      d3.select(this).append('image').attr('href', d.ref.photo).attr('x', -rr).attr('y', -rr).attr('width', rr * 2).attr('height', rr * 2).attr('preserveAspectRatio', 'xMidYMid slice').attr('clip-path', `url(#${id})`);
+      d3.select(this).append('image').attr('href', photoSrc(d.ref.photo)).attr('x', -rr).attr('y', -rr).attr('width', rr * 2).attr('height', rr * 2).attr('preserveAspectRatio', 'xMidYMid slice').attr('clip-path', `url(#${id})`);
     });
     sel.filter(d => !d.ref.photo).append('text').attr('class', 'ini').attr('dy', '.35em').text(d => ctx.initials(d.ref.nom)).style('font-size', d => `${Math.round(r(d) * .75)}px`);
   }

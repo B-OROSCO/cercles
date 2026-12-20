@@ -1,5 +1,6 @@
 // Onglet Graphe : calcul et dessin du graphe, sélection, chemin surligné, filtres, plein écran.
 import * as d3 from 'd3';
+import { photoSrc } from '../photourl.js';
 import { keyNav } from '../a11y.js';
 import { col, LINK_TYPES, LT, LINK_CATS, linkCat, linkLabel, roleOf } from '../model.js';
 import { LINK_COLORS } from '../relations.js';
@@ -12,7 +13,7 @@ import { linkTools, panel } from './fiche.js';
 import { evIcon, typeOptions } from './evenements.js';
 
 /* ---------- graphe ---------- */
-let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map();
+let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map(); let lastLay = '', figRO = null, figSize = null;
 function compute() {
   const C = cById(), rep = circleRep(CT(), F.cg);
   const first = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || p.cercles.find(c => C.has(c)) || '';
@@ -50,7 +51,9 @@ function compute() {
   return { nodes, links: links.filter(l => ids.has(l.source) && ids.has(l.target)), byId: new Map(nodes.map(n => [n.id, n])), evs, C, groups };
 }
 function drawGraph() {
-  const fig = $('#fig'); const W = fig.clientWidth, H = fig.clientHeight; if (!W) return;
+  // Taille connue par l'observateur : la lire sur la page forcerait à recalculer toute la mise en page à chaque dessin.
+  const fig = $('#fig'); if (!figRO) { figRO = new ResizeObserver(([e]) => { figSize = e.contentRect.width ? [fig.clientWidth, fig.clientHeight] : null; }); figRO.observe(fig); }
+  const [W, H] = figSize || [fig.clientWidth, fig.clientHeight]; if (!W) return;
   if (!svg) {
     svg = d3.select('#g'); svg.append('defs'); root = svg.append('g');
     zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => root.attr('transform', e.transform));
@@ -88,7 +91,7 @@ function drawGraph() {
   pn.filter(d => d.ref.photo).each(function (d, i) {
     const id = 'clip' + i; const r = d.r - (d.c2 ? 2.5 : 1.5);
     defs.append('clipPath').attr('id', id).append('circle').attr('r', r);
-    d3.select(this).append('image').attr('href', d.ref.photo).attr('x', -r).attr('y', -r).attr('width', r * 2).attr('height', r * 2).attr('preserveAspectRatio', 'xMidYMid slice').attr('clip-path', `url(#${id})`);
+    d3.select(this).append('image').attr('href', photoSrc(d.ref.photo)).attr('x', -r).attr('y', -r).attr('width', r * 2).attr('height', r * 2).attr('preserveAspectRatio', 'xMidYMid slice').attr('clip-path', `url(#${id})`);
   });
   node.filter(d => d.k === 'e').append('rect').attr('x', -8).attr('y', -8).attr('width', 16).attr('height', 16).attr('rx', 3).attr('transform', 'rotate(45)').attr('fill', 'var(--bg)').attr('stroke', d => color(d.c)).attr('stroke-width', 2.5);
   node.append('text').attr('dy', d => d.r + 15).text(d => d.label + (d.k === 'p' && d.ref.deces ? ' †' : ''));
@@ -98,7 +101,11 @@ function drawGraph() {
   });
   node.filter(d => d.ghost).append('title').text('Hors des critères d\'affichage (cercles, liens ou visibilité) : affichée en grisé parce que c\'est la personne de la fiche.');
   node.call(d3.drag().on('start', (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; }).on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
-  sim = d3.forceSimulation(V.nodes)
+  // Personnes déjà placées (redessin après une modification) : le graphe ne repart pas de zéro, il se réajuste
+  // en quelques dizaines d'images au lieu de 300, sans tout rebrasser.
+  // Regroupement ou mode changés : la disposition doit se refaire entièrement.
+  const lay = [F.grp, F.mode, act.join()].join('|'), placed = lay === lastLay ? V.nodes.filter(n => pos.has(n.id)).length / V.nodes.length : 0; lastLay = lay;
+  sim = d3.forceSimulation(V.nodes).alpha(placed > .9 ? .12 : placed > .6 ? .35 : 1)
     .force('link', d3.forceLink(V.links).id(d => d.id).distance(d => (d.t === 'co' ? 120 / Math.sqrt(d.w) : d.t === 'rel' ? 70 : 85)).strength(d => (d.t === 'co' ? Math.min(1, .25 + d.w * .15) : .5)))
     .force('charge', d3.forceManyBody().strength(-280))
     .force('collide', d3.forceCollide(d => d.r + 16))
@@ -235,4 +242,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && FS && !doc
 function setHLPATH(v) { HLPATH = v; }
 function setSel(v) { sel = v; }
 function setSelL(v) { selL = v; }
-export { HLPATH, V, clearSel, drawGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
+/** Onglet quitté : la disposition du graphe caché ne tourne plus pour rien. */
+const pauseGraph = () => { if (!sim) return; if (sim.alpha() > .05) lastLay = ''; sim.stop(); }; // disposition pas finie : elle reprendra en entier
+export { HLPATH, V, clearSel, drawGraph, pauseGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
