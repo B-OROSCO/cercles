@@ -16,21 +16,25 @@ import { initSearch } from './search.js';
 import { toGedcom } from './gedcom.js';
 import { visFilter, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { $, CT, D, F, ask, avatar, cById, closeM, esc, fdate, fm, hooks, initials, modal, ov, pById, pColor, plural, save, setBackTo } from './ui/core.js';
-import { V, clearSel, drawGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
+import { V, clearSel, drawGraph, pauseGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
 import { isDirect, kinTools, openReview, panel } from './ui/fiche.js';
 import { renderPeople } from './ui/personnes.js';
 import { CH, EV, openDay, openEvent, renderAnniv, renderCal, renderChrono, renderEvents } from './ui/evenements.js';
 import { openPath, printChrono, printPage, printPerson, showPathInGraph } from './ui/impression.js';
 import { doRestore, doUndo, download, icsAct, openHist, renderStats, renderSuivi, reset } from './ui/donnees.js';
 import { openMembers, renderCircles } from './ui/cercles.js';
-import { openCase, openDup, openIncoh, openLinks, renderQuality, reopenReview } from './ui/qualite.js';
+import { openCase, openDup, openIncoh, openLinks, reopenReview } from './ui/qualite.js';
 import { renderKpi } from './ui/indicateurs.js';
 import { formCircle, formEvent, formLink, formPerson } from './ui/formulaires.js';
 import { isAdmin, renderUsers } from './ui/compte.js';
 
 Object.assign(hooks, { fsExit, reopenReview });
 
-function all() { renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
+// Les onglets cachés ne sont redessinés qu'à leur ouverture : avec des centaines de personnes et de photos,
+// tout redessiner à chaque modification prenait près d'une seconde.
+const LAZY = { graphe: filters, personnes: renderPeople, evenements: renderEvents, cercles: renderCircles }, STALE = new Set(Object.keys(LAZY));
+function fresh(v) { if (STALE.delete(v)) LAZY[v](); }
+function all() { renderStats(); for (const v in LAZY) STALE.add(v); fresh(view); if (view === 'indicateurs') renderKpi(); if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); }
 function commit() { save(); all(); }
 
 /* ---------- actions ---------- */
@@ -110,7 +114,7 @@ function keepPerson(from) {
   else if (from === 'chronologie' && CH.personne) CUR = CH.personne;
 }
 function route() { const h = location.hash.slice(1) === 'relations' ? 'graphe' : location.hash.slice(1); keepPerson(view); view = VIEWS.includes(h) && (h !== 'utilisateurs' || isAdmin()) ? h : 'graphe';
-  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') setSel(CUR); else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderQuality(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); if (view === 'utilisateurs') renderUsers(); }
+  if (CUR && D.personnes.some(p => p.id === CUR)) { if (view === 'graphe') setSel(CUR); else if (view === 'arbre') REL.state.root = CUR; else if (view === 'chronologie' && CH.personne) CH.personne = CUR; } fresh(view); if (view !== 'graphe') pauseGraph(); for (const v of VIEWS) $('#v-' + v).hidden = v !== view; for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + view); $('#ncur').textContent = document.querySelector(`#nav a[href="#${view}"]`)?.textContent || ''; $('.nrow').classList.remove('open'); $('#nmenu').setAttribute('aria-expanded', 'false'); if (view === 'graphe') { drawGraph(); if (sel) setTimeout(() => centerGraph(400), 700); } if (view === 'arbre') REL.render(true); if (view === 'indicateurs') renderKpi(); if (view === 'donnees') { renderStats(); renderSuivi(); } if (view === 'anniversaires') renderAnniv(); if (view === 'chronologie') renderChrono(); if (view === 'carte') MAP.render(); if (view === 'utilisateurs') renderUsers(); }
 addEventListener('hashchange', () => { fsExit(); route(); });
 // Niveaux de visibilité affichés dans les graphes (communs au graphe et aux relations).
 document.addEventListener('click', e => {
@@ -136,7 +140,7 @@ initSkip();
 initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = a; b.dataset.id = id; document.body.append(b); b.click(); b.remove(); } });
 { let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
-renderStats(); filters(); renderPeople(); renderEvents(); renderCircles(); route();
+renderStats(); route();
 
 // Visite guidée : d'elle-même pour un nouvel utilisateur (compte neuf, ou carnet vide / exemple dans le navigateur), sinon à la demande.
 const ownEmpty = () => !['personnes', 'evenements', 'liens'].some(c => D[c].some(x => !x._o));

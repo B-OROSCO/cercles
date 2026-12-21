@@ -1,6 +1,6 @@
 // Onglet Données : rappels, sauvegardes, historique, export et import JSON.
 import { today, norm, sample, roleOf, fileIds } from '../model.js';
-import { clearFiles, exportFiles, importFiles, fmtSize } from '../files.js';
+import { clearFiles, deleteFiles, exportFiles, forgetURL, importFiles, missingFiles, fmtSize } from '../files.js';
 import { S, COLLS, api, flush } from '../server.js';
 import { dataTable } from '../table.js';
 import { sortPeople, personLabel } from '../psort.js';
@@ -105,12 +105,19 @@ function renderStats() {
   $('#stats').innerHTML = [[D.personnes.length, 'personnes'], [D.cercles.length, 'cercles'], [D.evenements.length, 'évènements'], [n + D.liens.length, 'liens']].map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('');
   $('#names').innerHTML = sortPeople(D.personnes).map(p => `<option value="${esc(personLabel(p))}">`).join('');
   $('#sample').hidden = !D.exemple;
-  $('#out').value = exportJSON();
-  if (view === 'donnees') renderQuality();
+  // Le texte d'export (souvent plusieurs Mo avec les photos) n'est préparé que sur l'onglet Données.
+  if (view === 'donnees') { showJSON(); renderQuality(); }
 }
 
+// Au-delà de quelques centaines de Ko (photos), le texte n'est pas mis dans la zone : l'afficher figeait l'onglet une seconde.
+const SHOW_MAX = 300_000;
+function showJSON() {
+  const t = exportJSON(), o = $('#out');
+  if (t.length <= SHOW_MAX) { o.value = t; o.placeholder = ''; return; }
+  o.value = ''; o.placeholder = `Export de ${fmtSize(new Blob([t]).size)}, trop long pour être affiché ici : utilisez « Copier le JSON » ou la sauvegarde complète.`;
+}
 /* ---------- données ---------- */
-$('#copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#out').value); $('#m1').textContent = 'JSON copié dans le presse-papiers.'; } catch { $('#out').select(); $('#m1').textContent = 'Copie bloquée : le texte est sélectionné, utilisez Ctrl+C.'; } });
+$('#copy').addEventListener('click', async () => { const t = exportJSON(); try { await navigator.clipboard.writeText(t); $('#m1').textContent = 'JSON copié dans le presse-papiers.'; } catch { $('#out').value = t; $('#out').select(); $('#m1').textContent = 'Copie bloquée : le texte est sélectionné, utilisez Ctrl+C.'; } });
 // Sauvegarde complète : les données et le contenu de toutes les pièces jointes.
 $('#dl').addEventListener('click', async () => {
   $('#m1').textContent = 'Préparation de la sauvegarde…';
@@ -130,12 +137,23 @@ async function importText(t, m) {
   let o, d;
   try { o = JSON.parse(t); d = norm(o); } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; return; }
   d.exemple = false;
-  await clearFiles().catch(() => {});
-  let lost = 0;
-  try { await importFiles(o.fichiers); } catch { lost = 1; }
+  // Fichiers (portraits, pièces jointes) : ceux de la sauvegarde remplacent les anciens ; ceux qu'elle cite sans
+  // les contenir (JSON copié, sauvegarde du serveur) sont gardés s'ils sont déjà là. Seuls les autres sont effacés.
+  const want = new Set(fileIds(d)), given = o.fichiers && typeof o.fichiers === 'object' ? o.fichiers : {};
+  const drop = fileIds(D).filter(id => !want.has(id));
+  if (!want.size) await clearFiles().catch(() => {});
+  else if (drop.length) await deleteFiles(drop).catch(() => {});
+  drop.forEach(forgetURL);
+  const n = Object.keys(given).length;
+  const r = await importFiles(given, (k, tot) => { if (tot > 5) m.textContent = `Import des images et documents : ${k} sur ${tot}…`; }).catch(() => ({ ok: 0, echecs: n }));
+  const miss = await missingFiles([...want].filter(id => !(id in given))).catch(() => []);
   reset(d, true);
-  const nf = fileIds(d).length;
-  m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf ? `, ${plural(nf, 'pièce jointe', 'pièces jointes')}` : ''}.${lost ? ' Certaines pièces jointes n\'ont pas pu être restaurées.' : ''}`;
+  const nf = want.size - miss.length - r.echecs;
+  const warn = [
+    r.echecs ? (r.echecs > 1 ? `${r.echecs} images ou documents n'ont pas pu être enregistrés.` : 'Une image ou un document n\'a pas pu être enregistré.') : '',
+    miss.length ? `${plural(miss.length, 'image ou document', 'images ou documents')} (portraits, pièces jointes) ${miss.length > 1 ? 'manquent' : 'manque'} : importez plutôt la sauvegarde complète (bouton « Télécharger la sauvegarde complète »).` : '',
+  ].filter(Boolean).join(' ');
+  m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf > 0 ? `, ${plural(nf, 'image ou document', 'images ou documents')}` : ''}.${warn ? ' ' + warn : ''}`;
 }
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
 $('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });

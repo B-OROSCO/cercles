@@ -59,21 +59,22 @@ const digits = s => String(s || '').replace(/\D/g, '').replace(/^33/, '0').slice
 export function duplicates(D) {
   const ign = new Set((D.ignores || []).filter(x => x.startsWith('doublon:')).map(x => x.slice(8)));
   const linked = new Set(D.liens.map(l => pk(l.a, l.b)));
-  const P = D.personnes.filter(mine), out = [];
+  // Ce qui sert à comparer est préparé une fois par personne, pas à chacune des centaines de milliers de paires.
+  const P = D.personnes.filter(mine).map(p => ({ p, b: normBirth(p.naissance), f: fams(p), n: first(p), k: nameKey(`${p.prenoms} ${p.nomFamille}`), m: p.email ? p.email.toLowerCase() : '', t: digits(p.tel) })), out = [];
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-    const x = P[i], y = P[j], key = pk(x.id, y.id);
-    if (ign.has(key) || linked.has(key)) continue;
-    const bx = normBirth(x.naissance), by = normBirth(y.naissance);
+    const X = P[i], Y = P[j], x = X.p, y = Y.p, bx = X.b, by = Y.b;
     if (bx && by && bx !== by) continue;
+    const key = pk(x.id, y.id);
+    if (ign.has(key) || linked.has(key)) continue;
     const raisons = []; let fort = false;
-    const fx = fams(x), fy = fams(y), sameFam = fx.some(f => fy.includes(f));
-    const px = first(x), py = first(y);
-    if (nameKey(`${x.prenoms} ${x.nomFamille}`) === nameKey(`${y.prenoms} ${y.nomFamille}`) && (x.prenoms || x.nomFamille)) { raisons.push('même nom'); fort = true; }
+    const fx = X.f, fy = Y.f, sameFam = fx.some(f => fy.includes(f));
+    const px = X.n, py = Y.n;
+    if (X.k === Y.k && (x.prenoms || x.nomFamille)) { raisons.push('même nom'); fort = true; }
     else if (px && px === py && sameFam) { raisons.push(nameKey(x.nomFamille) === nameKey(y.nomFamille) ? 'même prénom et même nom' : 'même prénom, nom de naissance identique'); fort = true; }
     else if (px && py && sameFam && Math.min(px.length, py.length) >= 4 && lev(px, py) <= (Math.min(px.length, py.length) >= 7 ? 2 : 1)) raisons.push('prénoms très proches, même nom');
     else if (px && px === py && fx[0] && fy[0] && lev(fx[0], fy[0]) <= 1 && Math.min(fx[0].length, fy[0].length) >= 4) raisons.push('même prénom, noms très proches');
-    if (x.email && y.email && x.email.toLowerCase() === y.email.toLowerCase()) { raisons.push('même e-mail'); fort = true; }
-    if (digits(x.tel).length >= 9 && digits(x.tel) === digits(y.tel)) { raisons.push('même téléphone'); fort = true; }
+    if (X.m && X.m === Y.m) { raisons.push('même e-mail'); fort = true; }
+    if (X.t.length >= 9 && X.t === Y.t) { raisons.push('même téléphone'); fort = true; }
     if (!raisons.length) continue;
     if (bx && bx === by) { raisons.push('même date de naissance'); fort = true; }
     out.push({ a: x.id, b: y.id, key, raisons, fort });
