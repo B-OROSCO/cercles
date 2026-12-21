@@ -24,7 +24,9 @@ const visible = el => !!el && el.getClientRects().length > 0 && getComputedStyle
 
 function place() {
   if (!st) return;
-  const s = STEPS[st.i], el = s.target ? document.querySelector(s.target) : null, { box, ring } = st;
+  const s = STEPS[st.i], { box, ring } = st;
+  // Téléphone : la fiche et les filtres sont des tiroirs fermés, on montre le bouton qui les ouvre.
+  const mob = { '.side-p': '[data-gsheet="p"]', '.side-f': '[data-gsheet="f"]' }[s.target], el = s.target ? document.querySelector(mob && matchMedia('(max-width: 900px)').matches ? mob : s.target) : null;
   const small = innerWidth < 700;
   if (!visible(el)) {
     ring.hidden = true;

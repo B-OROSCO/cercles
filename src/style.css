@@ -1079,3 +1079,59 @@ html.compact .fseg { margin-bottom: 6px; }
 .pffoot .note { margin-top: 0; }
 .porh { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; margin-right: 10px; }
 .pfmore { grid-column: 1 / -1; text-align: center; margin: 6px 0; }
+
+/* ---------- graphe sur téléphone et tablette (≤ 900 px) : plein cadre, fiche et filtres en tiroirs ---------- */
+#g .nd circle.tap { fill: transparent !important; stroke: none !important; }
+.gbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.gctl, .shd, .gtip { display: none; }
+@media (max-width: 900px) {
+  .gwrap { display: flex; flex-direction: column; gap: 0; padding: 8px 10px 10px; height: calc(100vh - var(--toph, 0px)); height: calc(100dvh - var(--toph, 0px)); overflow: hidden; }
+  .gwrap.fs-on { height: 100vh; height: 100dvh; padding: 8px 10px 10px; }
+  .gwrap .figbox { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .gwrap .fig, .gwrap.fs-on .fig { flex: 1; height: auto; min-height: 0; border-radius: 12px; }
+  .gwrap .sample { font-size: 12px; margin: 0 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* tiroir ouvert : la barre d'outils s'efface pour laisser au graphe la place au-dessus du tiroir */
+  .gwrap:is(.sh-p, .sh-f) :is(.figbar, .sample, .gtip) { display: none; }
+  .figbar { gap: 6px; margin-bottom: 8px; }
+  .figbar input { flex: 1 1 100%; min-width: 0; width: auto; }
+  .gbtns { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex: 1 1 100%; min-width: 0; }
+  .gbtns::-webkit-scrollbar { display: none; }
+  .gbtns > button { flex: none; }
+  .gbtns .lg { display: none; }
+  .gwrap .ghelp { display: none; }
+  .gtip { display: block; font-size: 12px; margin-top: 6px; text-align: center; }
+  /* barre posée sur le graphe : ouvrir les tiroirs, zoomer au doigt sans pincer */
+  .gctl { display: flex; gap: 6px; position: absolute; left: 8px; right: 8px; bottom: 8px; pointer-events: none; }
+  .gctl > * { pointer-events: auto; }
+  .gctl button { min-height: 44px; min-width: 44px; padding: 0 14px; background: var(--bg); box-shadow: 0 1px 4px rgb(0 0 0 / .15); font-size: 15px; }
+  .gctl button[aria-expanded="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .gctl .gz { margin-left: auto; display: flex; gap: 6px; }
+  .gctl .gz button { padding: 0; font-size: 20px; }
+  /* tiroirs */
+  .gwrap .side { position: fixed; left: 0; right: 0; bottom: 0; z-index: 950; height: 50vh; height: 50dvh; margin: 0; padding: 0 12px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgb(0 0 0 / .18); transform: translateY(105%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s, height .22s ease; }
+  .gwrap.sh-p .side-p, .gwrap.sh-f .side-f { transform: none; visibility: visible; transition: transform .22s ease, height .22s ease; }
+  .gwrap.sh-max .side { height: calc(100vh - 56px); height: calc(100dvh - 56px); }
+  .gwrap .side.shdrag { transition: none; }
+  .gwrap .side > .srail { display: none; }
+  #gwrap .side > aside, #gwrap .side > aside.folded { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .gwrap .side > .ftabs { flex: none; }
+  .shd { display: flex; align-items: center; gap: 6px; flex: none; position: relative; padding: 14px 0 6px; touch-action: none; cursor: grab; }
+  .shd b { font: 600 16px/1 Sora, sans-serif; margin-right: auto; }
+  .shd button { min-height: 40px; min-width: 40px; padding: 0; font-size: 17px; }
+  .shgrip { position: absolute; top: 5px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: var(--line); }
+  .gwrap .side .box:first-child { margin-top: 0; }
+  /* bandeau plus bas : logo et boutons sur une ligne, chiffres sur une autre */
+  .tbar { gap: 4px 10px; min-height: 36px; }
+  .top h1 { font-size: 17px; }
+  .stats { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 12px; font-size: 12px; }
+  .stats b { font-size: 13px; }
+}
+@media (max-width: 480px) { .top h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+@media (max-width: 900px) and (max-height: 500px) {
+  .figbar { flex-wrap: nowrap; } .figbar input { flex: 1 1 160px; } .gbtns { flex: 0 1 auto; }
+  /* téléphone couché : tiroir sur le côté droit, sur toute la hauteur */
+  .gwrap .side { left: auto; width: min(420px, 60vw); height: 100vh; height: 100dvh; border-radius: 16px 0 0 16px; border: 1px solid var(--line); border-right: 0; transform: translateX(105%); }
+  .gwrap.sh-max .side { height: 100dvh; }
+  .gtip { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .gwrap .side { transition: none !important; } }
