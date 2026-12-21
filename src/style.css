@@ -902,7 +902,6 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .ghostnote { margin: 4px 0 6px; padding: 6px 8px; border-radius: 8px; background: var(--panel); border-left: 3px solid var(--mute); }
 
 /* filtres : regrouper / dégrouper les hiérarchies de cercles et de liens */
-.fbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .ckrow { display: flex; align-items: center; gap: 2px; }
 .ckrow > .ck { flex: 1; min-width: 0; }
 .gtg { min-height: 24px; width: 24px; padding: 0; border: 0; background: transparent; color: var(--mute); font-size: 13px; border-radius: 6px; flex: none; }
@@ -910,7 +909,6 @@ html.compact .visb { min-height: 28px; padding: 0 8px; font-size: 13px; gap: 4px
 .gtg-sp { width: 24px; flex: none; }
 html.compact .gtg { min-height: 22px; width: 22px; padding: 0; }
 html.compact .gtg-sp { width: 22px; }
-html.compact .fbtns { gap: 4px; }
 
 /* affichage compact : les blocs de filtres sont regroupés dans un seul menu à onglets */
 .ftabs { display: none; }
@@ -1005,6 +1003,19 @@ table.agegrid { border-collapse: separate; border-spacing: 0; }
 .ag-p button.link { text-decoration: none; }
 .ag-p button.link span { text-decoration: underline; text-underline-offset: 3px; }
 
+/* Filtres du graphe : case « Tous » en tête de liste et bascule détaillé / regroupé */
+.fall { border-bottom: 1px solid var(--line); margin-bottom: 4px; padding-bottom: 2px; }
+.fall .ck { font-weight: 600; }
+.fall .note { font-weight: 400; margin-left: auto; font-size: 12px; }
+.fseg { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.fseg > .note { font-size: 12.5px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; background: var(--bg); }
+.seg button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--mute); font-size: 12.5px; font-weight: 500; box-shadow: none; }
+.seg button:hover { color: var(--ink); background: var(--panel); }
+.seg button[aria-pressed="true"] { background: var(--acc); color: light-dark(#fff, #10131a); }
+.seg button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+html.compact .seg button { min-height: 22px; padding: 0 8px; font-size: 12px; }
+html.compact .fseg { margin-bottom: 6px; }
 /* nouveau cercle depuis la fiche d'une personne */
 .ncir { display: grid; grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr); gap: 0 10px; align-items: end; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .ncir .btns { grid-column: 1 / -1; margin: 0; }
