@@ -32,6 +32,8 @@ export const persist = () => R ? Promise.resolve(true) : navigator.storage?.pers
 // Copie locale (navigateur) : toujours accessible, pour reprendre ses fichiers sur le serveur.
 export const localPut = (id, blob) => tx('readwrite', s => s.put({ id, blob }));
 export const localGet = id => tx('readonly', s => s.get(id)).then(r => r?.blob || null);
+/** Identifiants présents dans ce navigateur. */
+const localIds = () => tx('readonly', s => s.getAllKeys()).then(k => new Set(k || []));
 const localDelete = ids => tx('readwrite', s => { for (const id of ids) s.delete(id); });
 export const clearLocal = () => tx('readwrite', s => s.clear());
 
@@ -61,10 +63,10 @@ async function pool(items, n, fn) {
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
 }
-/** Pour la sauvegarde complète : { id: dataURL } de tous les fichiers listés. */
-export async function exportFiles(ids) {
+/** Pour la sauvegarde : { id: dataURL } de tous les fichiers listés (ou { id: Blob } si raw, pour l'archive ZIP). */
+export async function exportFiles(ids, raw = false) {
   const out = {};
-  await pool([...new Set(ids)], R ? 4 : 1, async id => { const b = await getFile(id).catch(() => null); if (b) out[id] = await toDataURL(b); });
+  await pool([...new Set(ids)], R ? 4 : 1, async id => { const b = await getFile(id).catch(() => null); if (b) out[id] = raw ? b : await toDataURL(b); });
   return out;
 }
 /** Image ou document d'une sauvegarde (data URL) en Blob, sans passer par fetch. */
@@ -76,24 +78,25 @@ function fromDataURL(data) {
   return new Blob([u], { type });
 }
 /**
- * Restaure les fichiers d'une sauvegarde complète. Un fichier qui échoue n'arrête pas les autres.
- * Renvoie { ok, echecs } (nombres de fichiers).
+ * Restaure des fichiers : map { id: data URL (sauvegarde complète) ou Blob (archive ZIP) }.
+ * Ceux qui sont déjà là (même identifiant) ne sont pas renvoyés. Un fichier qui échoue n'arrête pas les autres.
+ * Renvoie { ok, deja, echecs } (nombres de fichiers).
  */
 export async function importFiles(map, onProgress) {
-  const list = Object.entries(map || {}).filter(([, d]) => typeof d === 'string' && d.startsWith('data:'));
+  let list = Object.entries(map || {}).filter(([, d]) => d instanceof Blob || (typeof d === 'string' && d.startsWith('data:')));
+  const miss = new Set(await missingFiles(list.map(([id]) => id)).catch(() => list.map(([id]) => id)));
+  const deja = list.length - miss.size; list = list.filter(([id]) => miss.has(id));
   let ok = 0, echecs = 0;
   await pool(list, R ? 4 : 1, async ([id, data]) => {
-    try { await putFile(id, fromDataURL(data)); forgetURL(id); ok++; } catch { echecs++; }
+    try { await putFile(id, data instanceof Blob ? data : fromDataURL(data)); forgetURL(id); ok++; } catch { echecs++; }
     onProgress?.(ok + echecs, list.length);
   });
-  return { ok, echecs };
+  return { ok, deja, echecs };
 }
 /** Identifiants des fichiers listés qui sont absents de ce navigateur ou du serveur. */
 export async function missingFiles(ids) {
-  if (R?.has) return R.has(ids).then(have => ids.filter(id => !have.has(id)));
-  const out = [];
-  for (const id of ids) if (!(await localGet(id).catch(() => null))) out.push(id);
-  return out;
+  const have = R?.has ? await R.has() : await localIds();
+  return ids.filter(id => !have.has(id));
 }
 
 export const isImage = f => /^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(f.type || '');

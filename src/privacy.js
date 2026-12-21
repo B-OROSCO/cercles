@@ -8,7 +8,7 @@ export function privacyHTML({ remote = true, contact = null } = {}) {
   const qui = contact ? `l'administrateur de ce site, joignable à <a href="mailto:${esc(contact)}">${esc(contact)}</a>` : 'l\'administrateur de ce site (la personne qui vous a invité)';
   if (!remote) {
     return `<h3>Confidentialité</h3>
-      <p>Dans ce mode, tout reste dans ce navigateur, sur cet appareil : rien n'est envoyé sur un serveur, et aucune donnée n'est transmise à des tiers. La sauvegarde complète (onglet Données) vous en donne une copie ; effacer les données du site dans le navigateur les supprime.</p>
+      <p>Dans ce mode, tout reste dans ce navigateur, sur cet appareil : rien n'est envoyé sur un serveur, et aucune donnée n'est transmise à des tiers. Le téléchargement des données et des fichiers (onglet Données) vous en donne une copie ; effacer les données du site dans le navigateur les supprime.</p>
       <p><b>Bon usage.</b> N'enregistrez sur les autres que ce qu'ils accepteraient de lire. Évitez les informations sensibles (santé, religion, opinions, orientation sexuelle) et restez prudent avec les photos d'enfants.</p>`;
   }
   return `<h3>Confidentialité</h3>
