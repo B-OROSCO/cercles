@@ -55,11 +55,15 @@
 <section class="view" id="v-arbre" hidden>
   <div class="rwrap fsbox" id="rwrap">
     <div class="rmain">
-      <div class="rtop"><div class="rtools" id="rtools"></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-self:start"><button type="button" class="sm" data-fold="rlegend" data-on="Masquer les options" data-off="Options">Masquer les options</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div></div>
-      <div id="rlegend" class="rlegend"></div>
-      <div class="fig" id="rfig"><svg id="rg" role="group" aria-label="Arbre familial" aria-describedby="kbd-hint"></svg></div>
+      <div class="side-o" id="ropts"><div class="shd"><span class="shgrip" aria-hidden="true"></span><b>Options de l'arbre</b><button type="button" class="sm ghost" data-gsheet-max aria-label="Agrandir ou réduire les options">⤢</button><button type="button" class="sm ghost" data-gsheet-x aria-label="Fermer les options">✕</button></div>
+      <div class="rtop"><div class="rtools" id="rtools"></div><div class="rtbtn" style="display:flex;gap:8px;flex-wrap:wrap;align-self:start"><button type="button" class="sm" data-fold="rlegend" data-on="Masquer les options" data-off="Options">Masquer les options</button><button type="button" class="sm fsb" data-fs>⛶ Plein écran</button></div></div>
+      <div id="rlegend" class="rlegend"></div></div>
+      <div class="fig" id="rfig"><svg id="rg" role="group" aria-label="Arbre familial" aria-describedby="kbd-hint"></svg>
+        <div class="gctl"><button type="button" class="sm" data-gsheet="o" aria-controls="ropts" aria-expanded="false">⚙ Options</button><button type="button" class="sm" data-gsheet="p" aria-controls="rpanel" aria-expanded="false">Fiche</button><span class="gz"><button type="button" class="sm" data-fs data-fs-short aria-label="Plein écran">⛶</button><button type="button" class="sm" data-rzoom="-1" aria-label="Dézoomer">−</button><button type="button" class="sm" data-rzoom="1" aria-label="Zoomer">+</button></span></div>
+      </div>
+      <p class="note gtip">Touchez une personne pour centrer l'arbre sur elle, touchez-la encore pour ouvrir sa fiche.</p>
     </div>
-    <div class="side sr"><button type="button" class="srail" data-fold="rpanel" data-on="›" data-off="‹ Fiche" data-t-on="Réduire « Fiche » sur le côté" data-t-off="Afficher « Fiche »" title="Réduire « Fiche » sur le côté" aria-controls="rpanel">›</button><aside id="rpanel" class="foldable"></aside></div>
+    <div class="side sr side-p"><div class="shd"><span class="shgrip" aria-hidden="true"></span><b>Fiche</b><button type="button" class="sm ghost" data-gsheet-max aria-label="Agrandir ou réduire la fiche">⤢</button><button type="button" class="sm ghost" data-gsheet-x aria-label="Fermer la fiche">✕</button></div><button type="button" class="srail" data-fold="rpanel" data-on="›" data-off="‹ Fiche" data-t-on="Réduire « Fiche » sur le côté" data-t-off="Afficher « Fiche »" title="Réduire « Fiche » sur le côté" aria-controls="rpanel">›</button><aside id="rpanel" class="foldable"></aside></div>
   </div>
 </section>
 

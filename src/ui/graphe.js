@@ -279,7 +279,7 @@ $('#filters').addEventListener('input', e => {
 // API Fullscreen quand le navigateur la permet ; sinon (iPhone) la zone occupe toute la fenêtre.
 var FS = null; // var : modal() peut être appelé avant cette ligne au démarrage
 function fsRedraw() {
-  for (const b of document.querySelectorAll('[data-fs]')) b.textContent = b.closest('.fsbox')?.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran';
+  for (const b of document.querySelectorAll('[data-fs]')) { const on = b.closest('.fsbox')?.classList.contains('fs-on'); if ('fsShort' in b.dataset) { b.textContent = on ? '✕' : '⛶'; b.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran'); } else b.textContent = on ? '✕ Quitter le plein écran' : '⛶ Plein écran'; }
   document.body.classList.toggle('fs-lock', !!FS);
   if (view === 'arbre') REL.render(); else if (view === 'carte') MAP.render(); else if (view === 'graphe' && svg) { const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }
 }
