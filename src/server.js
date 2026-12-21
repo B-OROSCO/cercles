@@ -288,6 +288,7 @@ export async function linkScreen(kind, token) {
 export const remoteFiles = {
   put: (id, blob, owner) => { const f = new FormData(); f.append('id', id); if (owner) f.append('o', owner); f.append('nom', blob.name || 'fichier'); f.append('type', blob.type || ''); f.append('fichier', blob, blob.name || 'fichier'); return api('upload', f, { form: true }); },
   get: async id => { try { return await (await api('file&id=' + encodeURIComponent(id), undefined, { raw: true })).blob(); } catch (e) { if (e.status === 404) return null; throw e; } },
+  has: async () => new Set((await api('fileids')).ids || []),
   del: ids => (ids.length ? api('delfiles', { ids }) : Promise.resolve()),
   clear: () => api('clearfiles', {}),
 };

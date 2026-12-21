@@ -43,6 +43,9 @@ export function applyTable(cols, rows, st) {
 }
 
 const FUNNEL = '<svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5z" fill="currentColor"/></svg>';
+const STEP = 150; // lignes ajoutées à chaque paquet
+// À l'impression, toutes les lignes sont mises.
+if (typeof addEventListener === 'function') addEventListener('beforeprint', () => { for (const t of document.querySelectorAll('.dt-more')) t.closest('.dt-scroll')?.parentElement?._all?.(); });
 let OPEN = null; // menu ou filtre ouvert : { el, close }
 // Un clic ailleurs ou Échap ferme le menu « Colonnes » ou le filtre ouvert.
 if (typeof document !== 'undefined') {
@@ -74,7 +77,7 @@ export function dataTable(el, cols, rows, opts) {
   const base = opts.key.replace(/-sd$/, '');
   const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
   const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignoré */ } };
-  let shown = [];
+  let shown = [], lim = STEP;
   // Colonnes masquées (par libellé, pour survivre à l'ajout d'une colonne).
   const hk = 'dt-hide-' + base;
   let hidden = new Set(load(hk) || []);
@@ -131,19 +134,39 @@ export function dataTable(el, cols, rows, opts) {
   };
   // Après une saisie : corps, compteur, entonnoirs et « Effacer les filtres », sans toucher au champ en cours.
   const refresh = () => {
-    el.querySelector('tbody').innerHTML = body();
+    el.querySelector('tbody').innerHTML = body(); watchMore();
     const cn = el.querySelector('.dt-n'); if (cn) cn.textContent = countText();
     for (const b of el.querySelectorAll('[data-dtfb]')) b.classList.toggle('on', !!st.f[b.dataset.dtfb]);
     const cl = el.querySelector('.dt-clr'); if (cl) cl.innerHTML = clearBtn();
     if (sel) syncAll();
   };
 
-  const body = () => {
+  // Longues listes : les lignes arrivent par paquets de STEP, au fil du défilement (le navigateur mettait
+  // plus d'une demi-seconde à placer 800 lignes avec photos à chaque modification).
+  const rowHTML = (r, ri) => `<tr data-ri="${ri}"${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${vis.map(([c, ci]) => `<td class="${c.cls || ''}${c.edit && opts.onEdit && (!c.edit.can || c.edit.can(r)) ? ' dt-ed' : ''}" data-l="${esc(c.label)}"${c.edit && opts.onEdit && (!c.edit.can || c.edit.can(r)) ? ` data-ed="${ci}" title="Double-clic pour modifier"` : ''}>${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`;
+  const more = () => (shown.length > lim ? `<tr class="dt-more"><td colspan="${colKeys.length}"><button type="button" class="sm ghost" data-dtmore>Afficher la suite (${shown.length - lim} ${shown.length - lim > 1 ? 'lignes' : 'ligne'})</button></td></tr>` : '');
+  const body = (keepLim = false) => {
     shown = applyTable(cols, rows, st);
-    return shown.length ? shown.map((r, ri) => `<tr data-ri="${ri}"${sel && sel.set.has(sel.id(r)) ? ' class="picked"' : ''}>${sel ? `<td class="cb"><input type="checkbox" data-dtsel="${esc(sel.id(r))}" ${sel.set.has(sel.id(r)) ? 'checked' : ''} aria-label="Sélectionner"></td>` : ''}${vis.map(([c, ci]) => `<td class="${c.cls || ''}${c.edit && opts.onEdit && (!c.edit.can || c.edit.can(r)) ? ' dt-ed' : ''}" data-l="${esc(c.label)}"${c.edit && opts.onEdit && (!c.edit.can || c.edit.can(r)) ? ` data-ed="${ci}" title="Double-clic pour modifier"` : ''}>${c.html ? c.html(r) : esc(c.get(r))}</td>`).join('')}${opts.actions ? `<td class="a">${opts.actions(r)}</td>` : ''}</tr>`).join('')
+    lim = keepLim ? Math.max(STEP, el._lim || 0) : STEP; el._lim = lim;
+    return shown.length ? shown.slice(0, lim).map(rowHTML).join('') + more()
       : `<tr><td colspan="${colKeys.length}" class="note dt-none">Aucune ligne ne correspond aux filtres.</td></tr>`;
   };
-  const tbody = body();
+  const showMore = () => {
+    const tb = el.querySelector('tbody'), from = lim; if (!tb || from >= shown.length) return;
+    tb.querySelector('.dt-more')?.remove();
+    lim += STEP; el._lim = lim;
+    tb.insertAdjacentHTML('beforeend', shown.slice(from, lim).map((r, i) => rowHTML(r, from + i)).join('') + more());
+    watchMore();
+  };
+  el._all = () => { while (lim < shown.length) showMore(); };
+  // Le paquet suivant se charge quand le bas de la liste approche de l'écran.
+  const watchMore = () => {
+    el._io?.disconnect();
+    const m = el.querySelector('.dt-more'); if (!m || !('IntersectionObserver' in window)) return;
+    el._io = new IntersectionObserver(es => { if (es.some(x => x.isIntersecting)) showMore(); }, { rootMargin: '600px 0px' });
+    el._io.observe(m);
+  };
+  const tbody = body(true);
   // Vues enregistrées : filtres, tri, colonnes affichées, ordre et largeurs, sous un nom.
   const vk = 'dt-views-' + base, VIEWS = load(vk) || [];
   const views = useCols ? `<details class="dt-dd dt-views"><summary>Vues${VIEWS.length ? ` (${VIEWS.length})` : ''}</summary><div class="dt-menu"><p class="note dt-mh">Enregistrez les filtres, le tri et les colonnes actuels pour les retrouver d'un clic.</p>${VIEWS.map((v, k) => `<div class="dt-vrow"><button type="button" class="link" data-dtv="${k}">${esc(v.nom)}</button><button type="button" class="sm ghost danger" data-dtvx="${k}" aria-label="Supprimer la vue ${esc(v.nom)}" title="Supprimer la vue">✕</button></div>`).join('') || '<p class="note">Aucune vue enregistrée.</p>'}<div class="dt-vnew"><input data-dtvn placeholder="Nom de la vue" aria-label="Nom de la nouvelle vue" maxlength="40"><button type="button" class="sm" data-dtvs>Enregistrer</button></div></div></details>` : '';
@@ -152,8 +175,9 @@ export function dataTable(el, cols, rows, opts) {
   const th = ([c, i]) => `<th class="${c.cls || ''}" aria-sort="${aria(i)}"${useCols ? ` draggable="true" data-dtl="${esc(c.label)}"` : ''}><span class="dt-th">${c.nosort ? `<span class="dt-lab">${esc(c.label)}</span>` : `<button type="button" class="dt-sort" data-dts="${i}" title="Trier ; glisser pour déplacer la colonne">${esc(c.label)}${arrow(i)}</button>`}${c.nofilter ? '' : `<button type="button" class="dt-fb${st.f[i] ? ' on' : ''}" data-dtfb="${i}" aria-expanded="false" aria-label="Filtrer ${esc(c.label)}" title="Filtrer la colonne ${esc(c.label)}">${FUNNEL}</button>`}</span><span class="dt-rz" title="Tirer pour ajuster la largeur ; double-clic : largeurs automatiques" aria-hidden="true"></span></th>`;
   el.innerHTML = bar + `<div class="dt-scroll${SZ ? ' dt-sized' : ''}"${SZ ? ` style="${SZ.w ? `width:${SZ.w}px;` : ''}${SZ.h ? `height:${SZ.h}px` : ''}"` : ''}><table class="stack dt${fixed ? ' dt-fixed' : ''}"${fixed ? ` style="min-width:${Math.round(sumW)}px"` : ''}>${colgroup}<thead><tr class="dt-h">${sel ? '<th class="cb"><input type="checkbox" data-dtall aria-label="Tout sélectionner (lignes affichées)" title="Tout sélectionner (lignes affichées)"></th>' : ''}${vis.map(th).join('')}${opts.actions ? '<th class="a"><span class="vh">Actions</span></th>' : ''}</tr></thead><tbody>${tbody}</tbody></table></div><div class="dt-szgrip" title="Tirer pour régler la taille du tableau ; double-clic : taille d'origine" aria-hidden="true"></div>`;
   const placeGrip = () => { const b = el.querySelector('.dt-scroll'), g = el.querySelector('.dt-szgrip'); if (b && g) g.style.marginLeft = Math.max(0, b.offsetWidth - g.offsetWidth) + 'px'; };
-  placeGrip();
-  if ('ResizeObserver' in window) { el._ro?.disconnect(); el._ro = new ResizeObserver(placeGrip); el._ro.observe(el); }
+  watchMore();
+  // Placée par l'observateur, après la mise en page (la mesure immédiate forçait le calcul de tout le tableau).
+  if ('ResizeObserver' in window) { el._ro?.disconnect(); el._ro = new ResizeObserver(placeGrip); el._ro.observe(el); } else requestAnimationFrame(placeGrip);
   for (const det of el.querySelectorAll('details.dt-dd')) {
     if (det.classList.contains('dt-cols') && el.dataset.colsOpen) { det.open = true; delete el.dataset.colsOpen; }
     const sync = () => { if (det.open) { if (OPEN && OPEN.det !== det) OPEN.close(); OPEN = { el, det, back: det.querySelector('summary'), close: keep => { if (!keep) det.open = false; if (OPEN?.det === det) OPEN = null; } }; } else if (OPEN?.det === det) OPEN = null; };
@@ -176,13 +200,14 @@ export function dataTable(el, cols, rows, opts) {
     }
     if (!sel) return;
     if (c.dataset.dtsel !== undefined) { c.checked ? sel.set.add(c.dataset.dtsel) : sel.set.delete(c.dataset.dtsel); c.closest('tr').classList.toggle('picked', c.checked); }
-    else if (c.matches('[data-dtall]')) { for (const r of shown) c.checked ? sel.set.add(sel.id(r)) : sel.set.delete(sel.id(r)); el.querySelector('tbody').innerHTML = body(); }
+    else if (c.matches('[data-dtall]')) { for (const r of shown) c.checked ? sel.set.add(sel.id(r)) : sel.set.delete(sel.id(r)); el.querySelector('tbody').innerHTML = body(true); watchMore(); }
     else return;
     syncAll(); sel.onChange();
   };
   el.onclick = e => {
     if (el.dataset.rz) return;
     if (e.target.closest('[data-dtcsv]')) { opts.csv(shown); return; }
+    if (e.target.closest('[data-dtmore]')) { showMore(); return; }
     const fb = e.target.closest('[data-dtfb]'); if (fb) { openFilter(fb); return; }
     const s = e.target.closest('[data-dts]');
     if (s) { const i = +s.dataset.dts; st.sort = st.sort?.i === i ? (st.sort.dir > 0 ? { i, dir: -1 } : null) : { i, dir: 1 }; redraw(); el.querySelector(`[data-dts="${i}"]`)?.focus(); return; }

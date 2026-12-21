@@ -1,5 +1,5 @@
 <?php
-// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
+// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|fileids|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
 // |hist|undo|backups|backup_get|restore|reminders|reminders_set|ics|cron
 // |lien|lien_email|reinit|connexion|appareils|mail_cfg (accès : acces.php)
 declare(strict_types=1);
@@ -23,7 +23,7 @@ if (!cx_installed()) cx_fail('Application non installée.', 503);
 // Agenda iCal et tâche planifiée : sans connexion, protégés par un jeton.
 if ($a === 'ics' || $a === 'cron') { try { $a === 'ics' ? ics() : cron(); } catch (Throwable $e) { error_log('cercles: ' . $e->getMessage()); cx_fail('Erreur du serveur.', 500); } }
 // Lecture seule en GET ; tout ce qui modifie passe par POST, avec l'en-tête de l'application.
-const CX_GET = ['data', 'file', 'users', 'admin_users', 'backup', 'hist', 'backups', 'backup_get', 'reminders', 'appareils', 'mail_cfg'];
+const CX_GET = ['data', 'file', 'fileids', 'users', 'admin_users', 'backup', 'hist', 'backups', 'backup_get', 'reminders', 'appareils', 'mail_cfg'];
 if (!in_array($a, CX_GET, true) && $method !== 'POST') cx_fail('Méthode non autorisée.', 405);
 if ($method !== 'GET') cx_require_app_header();
 
@@ -43,6 +43,7 @@ try {
         case 'delete_me': delete_me(cx_require_user()); break;
         case 'upload': upload(cx_require_user()); break;
         case 'file': file_get(cx_require_user()); break;
+        case 'fileids': fileids(cx_require_user()); break;
         case 'delfiles': delfiles(cx_require_user()); break;
         case 'clearfiles': clearfiles(cx_require_user()); break;
         case 'users': users(cx_require_user()); break;
@@ -344,6 +345,12 @@ function file_get(array $u): void {
     header('Cache-Control: private, max-age=86400');
     readfile(cx_data_dir() . '/' . $f['path']);
     exit;
+}
+/** Identifiants des fichiers rangés sur le serveur pour ce compte (pour savoir lesquels une sauvegarde doit renvoyer). */
+function fileids(array $u): void {
+    $st = cx_db()->prepare('SELECT id FROM cx_files WHERE owner_id = ?');
+    $st->execute([$u['id']]);
+    cx_json(['ids' => array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN))]);
 }
 function delfiles(array $u): void {
     $ids = array_filter((array)(cx_body()['ids'] ?? []), 'cx_valid_id');

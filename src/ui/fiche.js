@@ -96,7 +96,11 @@ async function hydrateFiles(rootEl) {
   }
 }
 
-function neigh(id) { const out = []; for (const l of V.links) { const o = l.source.id === id ? l.target : l.target.id === id ? l.source : null; if (o) out.push({ n: o, l }); } return out; }
+// Voisins dans le graphe affiché : index fait une fois par dessin (la fiche « ponts » le demande pour chaque personne).
+function neigh(id) {
+  if (!V.adj) { V.adj = new Map(); const add = (a, n, l) => { if (!V.adj.has(a)) V.adj.set(a, []); V.adj.get(a).push({ n, l }); }; for (const l of V.links) { add(l.source.id, l.target, l); if (l.target.id !== l.source.id) add(l.target.id, l.source, l); } }
+  return V.adj.get(id) || [];
+}
 function factsHTML(p) {
   const rows = [];
   const b = birthText(p.naissance, p.deces); if (b) rows.push(['Naissance', esc(b)]);

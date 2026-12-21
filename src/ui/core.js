@@ -1,5 +1,6 @@
 // Socle commun : données (D), enregistrement, filtres du graphe, petites fonctions d'affichage et fenêtres.
 import { KEY, uid, col, norm, sample, circleTree, LINK_TYPES, birthInfo } from '../model.js';
+import { photoSrc } from '../photourl.js';
 import { setRemote } from '../files.js';
 import { S, COLLS, startSync, schedule, flush, loginScreen, remoteFiles } from '../server.js';
 import { keep, snapshot, restoreInto } from '../keep.js';
@@ -10,7 +11,9 @@ const hooks = { fsExit: () => {}, reopenReview: () => {} };
 const $ = s => document.querySelector(s);
 const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fdate = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }); };
+// Format réutilisé et dates déjà écrites gardées : toLocaleDateString refait tout son travail à chaque appel.
+const DFMT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }), FD = new Map();
+const fdate = s => { if (!s) return ''; let t = FD.get(s); if (t === undefined) { const [y, m, d] = s.split('-').map(Number); t = DFMT.format(new Date(y, m - 1, d)); if (FD.size > 5000) FD.clear(); FD.set(s, t); } return t; };
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
@@ -60,7 +63,7 @@ const indent = (T, c) => '\u2003'.repeat(T.depth(c.id));
 const circleOptions = (selected = '', T = CT()) => T.order.map(c => `<option value="${esc(c.id)}" ${c.id === selected ? 'selected' : ''}>${indent(T, c)}${esc(c.nom)}</option>`).join('');
 const pColor = (p, C = cById()) => { const c = p.cercles.find(x => C.has(x)); return c ? col(C.get(c).couleur) : '#8a90a0'; };
 const initials = nom => nom.split(/[\s-]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-const avatar = (p, size = 40, C) => `<span class="ava" style="--s:${size}px;--c:${pColor(p, C)}" aria-hidden="true">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(initials(p.nom))}</span>`;
+const avatar = (p, size = 40, C) => `<span class="ava" style="--s:${size}px;--c:${pColor(p, C)}" aria-hidden="true">${p.photo ? `<img src="${esc(photoSrc(p.photo))}" alt="">` : esc(initials(p.nom))}</span>`;
 const dayText = s => { const b = birthInfo(s); return b ? `${b.jour} ${MOIS[b.mois - 1]}${b.annee ? ' ' + b.annee : ''}` : ''; };
 const birthText = (s, deces) => {
   const b = birthInfo(s); if (!b) return '';
