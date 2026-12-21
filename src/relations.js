@@ -15,7 +15,7 @@ export const LINK_COLORS = { conjoint: '#d9466f', parent: '#e0533c', fratrie: '#
 const FAMILY = new Set(['conjoint', 'parent', 'fratrie', 'grandparent', 'arrieregp', 'famille']);
 
 /**
- * ctx : { getD, esc, avatar(p, size), pColor(p), initials(nom), onShow(id), onChange() (enregistre et redessine) }
+ * ctx : { getD, esc, avatar(p, size), pColor(p), initials(nom), onShow(id), onChange() (enregistre et redessine), onRootTap() (personne centrale touchée), visibleDy() (tiroir ouvert sur téléphone) }
  */
 export function initRelations(ctx) {
   const $ = s => document.querySelector(s);
@@ -77,7 +77,7 @@ export function initRelations(ctx) {
     g.append('g').selectAll('path').data(T.fratries).join('path').attr('class', 'tf')
       .attr('d', ([a, b]) => { const A = at.get(a), B = at.get(b); return `M${A.X},${A.Y - CH / 2}V${A.Y - CH / 2 - 18}H${B.X}V${B.Y - CH / 2}`; });
     const cards = g.append('g').selectAll('g').data([...at.values()]).join('g').attr('class', d => 'card' + (d.id === R.root ? ' root' : '')).attr('transform', d => `translate(${d.X},${d.Y})`)
-      .on('click', (e, d) => { e.stopPropagation(); if (d.id === R.root) return; R.root = d.id; render(true); });
+      .on('click', (e, d) => { e.stopPropagation(); if (d.id === R.root) { ctx.onRootTap?.(); fitView(0); return; } R.root = d.id; render(true); });
     cards.append('title').text(d => (d.id === R.root ? Pm.get(d.id).nom : `${Pm.get(d.id).nom} — cliquez pour centrer l'arbre`));
     cards.append('rect').attr('x', -CW / 2).attr('y', -CH / 2).attr('width', CW).attr('height', CH).attr('rx', 12).attr('stroke', d => ctx.pColor(Pm.get(d.id)));
     const av = cards.append('g').attr('transform', `translate(${-CW / 2 + 26},0)`).datum(d => ({ id: d.id, ref: Pm.get(d.id), r: 17 }));
@@ -143,19 +143,21 @@ export function initRelations(ctx) {
   }
   function fitView(delay) {
     setTimeout(() => {
-      const fig = $('#rfig'), W = fig.clientWidth, H = fig.clientHeight, b = root.node().getBBox();
+      // Tiroir ouvert sur téléphone : l'arbre se cale dans la partie que le tiroir ne cache pas.
+      const dy = ctx.visibleDy?.() || 0, fig = $('#rfig'), W = fig.clientWidth, H = fig.clientHeight + 2 * dy, b = root.node().getBBox();
       if (!b.width) return;
       // La personne centrale est au milieu ; l'échelle laisse voir tout l'arbre autour d'elle.
       const r = root.select('.card.root').datum?.(), cx = r ? r.X : b.x + b.width / 2, cy = r ? r.Y : b.y + b.height / 2;
       const hw = Math.max(cx - b.x, b.x + b.width - cx, 1), hh = Math.max(cy - b.y, b.y + b.height - cy, 1);
       const k = Math.min(1.2, .92 * Math.min(W / (2 * hw), H / (2 * hh)));
-      svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.scale(k).translate(-cx, -cy));
+      svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity.translate(0, dy).scale(k).translate(-cx, -cy));
     }, delay);
   }
 
   /* ---------- évènements ---------- */
   document.addEventListener('click', e => {
     const t = e.target;
+    const z = t.closest('[data-rzoom]'); if (z && svg) { svg.transition().duration(250).call(zoom.scaleBy, +z.dataset.rzoom > 0 ? 1.4 : 1 / 1.4); return; }
     const s = t.closest('[data-rsel]'); if (s) { R.root = s.dataset.rsel; render(true); return; }
     const tr = t.closest('[data-rtree]'); if (tr) { R.root = tr.dataset.rtree; if (location.hash !== '#arbre') location.hash = 'arbre'; else render(true); return; }
     const uh = t.closest('[data-runhide]'); if (uh) { const D2 = ctx.getD(), id = uh.dataset.runhide; D2.masques = id === '*' ? [] : (D2.masques || []).filter(x => x !== id); ctx.onChange(); return; }

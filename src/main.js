@@ -16,7 +16,7 @@ import { initSearch } from './search.js';
 import { toGedcom } from './gedcom.js';
 import { visFilter, toggleVis, setVisShown, VIS_IDS } from './visibility.js';
 import { $, CT, D, F, ask, avatar, cById, closeM, esc, fdate, fm, hooks, initials, modal, ov, pById, pColor, plural, save, setBackTo } from './ui/core.js';
-import { V, clearSel, drawGraph, pauseGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
+import { V, clearSel, drawGraph, fitAll, resizeGraph, pauseGraph, filters, focusNode, fsExit, hl, pos, sel, setHLPATH, setSel, setSelL, svg, zoom } from './ui/graphe.js';
 import { isDirect, kinTools, openReview, panel } from './ui/fiche.js';
 import { renderPeople } from './ui/personnes.js';
 import { CH, EV, openDay, openEvent, renderAnniv, renderCal, renderChrono, renderEvents } from './ui/evenements.js';
@@ -27,6 +27,7 @@ import { openCase, openDup, openIncoh, openLinks, reopenReview } from './ui/qual
 import { renderKpi } from './ui/indicateurs.js';
 import { formCircle, formEvent, formLink, formPerson } from './ui/formulaires.js';
 import { isAdmin, renderUsers } from './ui/compte.js';
+import { MOB, initSheets, openSheet, visibleDy } from './ui/gsheet.js';
 
 Object.assign(hooks, { fsExit, reopenReview });
 
@@ -96,14 +97,15 @@ function showPerson(id) {
 function centerGraph(ms = 500) {
   if (!svg || view !== 'graphe') return;
   const n = sel && V?.byId.get(sel), k = d3.zoomTransform(svg.node()).k;
-  svg.transition().duration(ms).call(zoom.transform, n && n.x != null ? d3.zoomIdentity.scale(Math.max(k, 1)).translate(-n.x, -n.y) : d3.zoomIdentity);
+  if (!(n && n.x != null)) { if (MOB.matches) fitAll(ms); else svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity); return; }
+  svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity.translate(0, visibleDy()).scale(Math.max(k, 1)).translate(-n.x, -n.y));
 }
 $('#fit').addEventListener('click', () => centerGraph());
 $('#reheat').addEventListener('click', () => { pos.clear(); drawGraph(); });
 
 /* ---------- navigation ---------- */
 const MAP = initMap({ getD: () => D, tree: () => CT(), inCircle, esc, plural, avatar: (p, s, C) => avatar(p, s, C), cById });
-const REL = initRelations({ printPage: (h, o) => printPage(h, o), modal: (...a) => modal(...a), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id) });
+const REL = initRelations({ printPage: (h, o) => printPage(h, o), modal: (...a) => modal(...a), kinTools, isDirect, openReview, rejets: () => new Set(D.rejets), countDeduced: () => deducedPairs(D).length, getD: () => D, esc, avatar: (p, s) => avatar(p, s), pColor: p => pColor(p), initials, onChange: () => commit(), onShow: id => showPerson(id), onRootTap: () => openSheet('p', $('#rwrap')), visibleDy: () => visibleDy($('#rwrap')) });
 const VIEWS = ['graphe', 'arbre', 'personnes', 'evenements', 'anniversaires', 'chronologie', 'carte', 'indicateurs', 'cercles', 'donnees', 'utilisateurs']; let view = '';
 // Personne sélectionnée, gardée d'un onglet à l'autre (fiche du graphe, personne centrale de l'arbre, chronologie).
 let CUR = null;
@@ -136,9 +138,10 @@ initFold();
 initPrefs();
 initBlocks($('#filters'));
 initTabs($('#filters'));
+initSheets({ onClosePanel: () => clearSel() });
 initSkip();
 initSearch({ getD: () => D, esc, searchText, fdate, act: (a, id) => { const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.act = a; b.dataset.id = id; document.body.append(b); b.click(); b.remove(); } });
-{ let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') drawGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
+{ let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (view === 'graphe') resizeGraph(); if (view === 'arbre') REL.render(); }, 120); }); }
 $('#nmenu').addEventListener('click', () => { const o = $('.nrow').classList.toggle('open'); $('#nmenu').setAttribute('aria-expanded', String(o)); });
 renderStats(); route();
 

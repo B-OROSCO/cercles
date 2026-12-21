@@ -11,9 +11,10 @@ import { MAP, REL, view } from '../main.js';
 import { $, CT, D, F, cById, esc, fdate, ov, pById, pairs, plural } from './core.js';
 import { linkTools, panel } from './fiche.js';
 import { evIcon, typeOptions } from './evenements.js';
+import { MOB, closeSheet, openSheet, visibleDy } from './gsheet.js';
 
 /* ---------- graphe ---------- */
-let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map(); let lastLay = '', figRO = null, figSize = null;
+let V = null, sim = null, sel = null, selL = null, zoom = null, svg = null, root = null; const pos = new Map(); let lastLay = '', figRO = null, figSize = null, drawnW = 0, moved = false;
 function compute() {
   const C = cById(), rep = circleRep(CT(), F.cg);
   const first = p => p.cercles.find(c => F.cer.has(c) && C.has(c)) || p.cercles.find(c => C.has(c)) || '';
@@ -52,15 +53,15 @@ function compute() {
 }
 function drawGraph() {
   // Taille connue par l'observateur : la lire sur la page forcerait à recalculer toute la mise en page à chaque dessin.
-  const fig = $('#fig'); if (!figRO) { figRO = new ResizeObserver(([e]) => { figSize = e.contentRect.width ? [fig.clientWidth, fig.clientHeight] : null; }); figRO.observe(fig); }
+  const fig = $('#fig'); if (!figRO) { figRO = new ResizeObserver(([e]) => { figSize = e.contentRect.width ? [fig.clientWidth, fig.clientHeight] : null; if (svg && figSize && figSize[0] === drawnW) svg.attr('viewBox', [-figSize[0] / 2, -figSize[1] / 2, ...figSize]); }); figRO.observe(fig); }
   const [W, H] = figSize || [fig.clientWidth, fig.clientHeight]; if (!W) return;
   if (!svg) {
     svg = d3.select('#g'); svg.append('defs'); root = svg.append('g');
-    zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => root.attr('transform', e.transform));
+    zoom = d3.zoom().scaleExtent([.25, 4]).on('zoom', e => { root.attr('transform', e.transform); if (e.sourceEvent) moved = true; });
     svg.call(zoom).on('dblclick.zoom', null);
     svg.on('click', e => { if (e.target === svg.node()) clearSel(); });
   }
-  svg.attr('viewBox', [-W / 2, -H / 2, W, H]);
+  svg.attr('viewBox', [-W / 2, -H / 2, W, H]); drawnW = W;
   V = compute(); if (sim) sim.stop(); root.selectAll('*').remove();
   const defs = svg.select('defs'); defs.selectAll('*').remove();
   if (sel && !V.byId.has(sel)) sel = null;
@@ -81,10 +82,12 @@ function drawGraph() {
   link.append('title').text(ltitle);
   // Zone de clic plus large que le trait : cliquer un lien l'identifie dans la fiche.
   const hit = root.append('g').selectAll('line').data(V.links).join('line').attr('class', 'lkhit')
-    .on('click', (e, d) => { e.stopPropagation(); selL = d; sel = null; hl(); panel(); });
+    .on('click', (e, d) => { e.stopPropagation(); selL = d; sel = null; hl(); panel(); openSheet('p'); });
   hit.append('title').text(d => ltitle(d) + ' (cliquer pour le détail)');
   const node = root.append('g').selectAll('g').data(V.nodes).join('g').attr('class', d => 'nd ' + d.k + (d.ghost ? ' ghost' : ''))
-    .on('click', (e, d) => { e.stopPropagation(); sel = d.id; selL = null; hl(); panel(); });
+    .on('click', (e, d) => { e.stopPropagation(); sel = d.id; selL = null; hl(); panel(); if (MOB.matches) { openSheet('p'); reveal(d); } });
+  // Zone de toucher invisible autour de chaque nœud : au doigt, les petites personnes restent faciles à choisir.
+  node.append('circle').attr('class', 'tap').attr('r', d => Math.max(d.r + 6, 20));
   const pn = node.filter(d => d.k === 'p');
   pn.append('circle').attr('r', d => d.r).attr('fill', d => color(d.c)).attr('stroke', d => (d.c2 ? color(d.c2) : 'var(--bg)')).attr('stroke-width', d => (d.c2 ? 3.5 : 2));
   // Photo : un disque d'image découpé, posé sur le cercle coloré (qui reste visible en contour).
@@ -100,11 +103,14 @@ function drawGraph() {
     xy: d => ({ x: d.x, y: d.y }), current: d => d.id === sel, escape: () => clearSel(),
   });
   node.filter(d => d.ghost).append('title').text('Hors des critères d\'affichage (cercles, liens ou visibilité) : affichée en grisé parce que c\'est la personne de la fiche.');
-  node.call(d3.drag().on('start', (e, d) => { if (!e.active) sim.alphaTarget(.25).restart(); d.fx = d.x; d.fy = d.y; }).on('drag', (e, d) => { d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
+  // La disposition ne repart qu'au premier vrai déplacement : toucher une personne ne fait pas bouger tout le graphe.
+  node.call(d3.drag().on('start', (e, d) => { d.drag = false; }).on('drag', (e, d) => { if (!d.drag) { d.drag = true; if (!e.active) sim.alphaTarget(.25).restart(); } d.fx = e.x; d.fy = e.y; }).on('end', (e, d) => { if (d.drag && !e.active) sim.alphaTarget(0); d.drag = false; d.fx = null; d.fy = null; }));
   // Personnes déjà placées (redessin après une modification) : le graphe ne repart pas de zéro, il se réajuste
   // en quelques dizaines d'images au lieu de 300, sans tout rebrasser.
   // Regroupement ou mode changés : la disposition doit se refaire entièrement.
   const lay = [F.grp, F.mode, act.join()].join('|'), placed = lay === lastLay ? V.nodes.filter(n => pos.has(n.id)).length / V.nodes.length : 0; lastLay = lay;
+  // Téléphone : une disposition toute neuve est ajustée à l'écran quand elle s'est posée (si l'on n'a pas zoomé entre-temps).
+  if (!placed) moved = false;
   sim = d3.forceSimulation(V.nodes).alpha(placed > .9 ? .12 : placed > .6 ? .35 : 1)
     .force('link', d3.forceLink(V.links).id(d => d.id).distance(d => (d.t === 'co' ? 120 / Math.sqrt(d.w) : d.t === 'rel' ? 70 : 85)).strength(d => (d.t === 'co' ? Math.min(1, .25 + d.w * .15) : .5)))
     .force('charge', d3.forceManyBody().strength(-280))
@@ -115,6 +121,7 @@ function drawGraph() {
         .attr('x2', d => { if (!arrow(d)) return d.target.x; const dx = d.target.x - d.source.x, L = Math.hypot(dx, d.target.y - d.source.y) || 1; return d.target.x - dx / L * (d.target.r + 3); })
         .attr('y2', d => { if (!arrow(d)) return d.target.y; const dy = d.target.y - d.source.y, L = Math.hypot(d.target.x - d.source.x, dy) || 1; return d.target.y - dy / L * (d.target.r + 3); });
       hit.attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y); node.attr('transform', d => `translate(${d.x},${d.y})`); for (const n of V.nodes) pos.set(n.id, { x: n.x, y: n.y }); });
+  if (!placed && MOB.matches) sim.on('end', () => { if (!moved && !sel) fitAll(600); });
   hl(); panel();
 }
 /** Distance (en liens du graphe affiché) de chaque nœud à `from` : Map(id → nombre d'étapes). */
@@ -177,8 +184,30 @@ function linkPanel(l) {
   return `<div class="box lkbox" style="--lc:${color}"><h3><i class="dot" style="background:${color}"></i> ${esc(title)}</h3><p style="margin:0 0 8px">${who(l.source)} — ${who(l.target)}</p>${body}<div class="btns"><button type="button" class="sm ghost" data-act="lkx">Fermer</button></div></div>`;
 }
 /** Ferme la fiche ; la personne montrée en grisé (hors filtres) quitte alors le graphe. */
-function clearSel() { sel = null; selL = null; if (V?.nodes.some(n => n.ghost)) drawGraph(); else { hl(); panel(); } }
-function focusNode(id) { sel = id; selL = null; hl(); panel(); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y); }
+function clearSel() { sel = null; selL = null; closeSheet('p'); if (V?.nodes.some(n => n.ghost)) drawGraph(); else { hl(); panel(); } }
+function focusNode(id) { sel = id; selL = null; hl(); panel(); openSheet('p'); const n = V && V.byId.get(id); if (n && n.x != null) svg.transition().duration(500).call(zoom.translateTo, n.x, n.y, [0, visibleDy()]); }
+/** Toucher une personne : si le tiroir de la fiche la cache (ou si elle sort de l'écran), le graphe glisse pour la montrer au-dessus. */
+function reveal(n) {
+  if (n.x == null) return;
+  const t = d3.zoomTransform(svg.node()), f = $('#fig').getBoundingClientRect(), dy = visibleDy();
+  const x = t.x + t.k * n.x, y = t.y + t.k * n.y, h = f.height / 2 + 2 * dy; // h : bas de la partie visible (repère centré)
+  if (Math.abs(x) > f.width / 2 - 30 || y < -f.height / 2 + 30 || y > h - 40) svg.transition().duration(400).call(zoom.translateTo, n.x, n.y, [0, dy]);
+}
+/** Tout le graphe dans le cadre (sans agrandir au-delà de 100 %), au-dessus du tiroir s'il est ouvert. */
+function fitAll(ms = 500) {
+  if (!svg || !V?.nodes.length) return;
+  const f = $('#fig'), W = f.clientWidth, H = f.clientHeight + 2 * visibleDy(), xs = V.nodes.map(n => n.x), ys = V.nodes.map(n => n.y);
+  const x0 = Math.min(...xs) - 40, x1 = Math.max(...xs) + 40, y0 = Math.min(...ys) - 30, y1 = Math.max(...ys) + 45;
+  const k = Math.max(.25, Math.min(1, W / (x1 - x0), H / (y1 - y0)));
+  svg.transition().duration(ms).call(zoom.transform, d3.zoomIdentity.translate(0, visibleDy()).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2));
+}
+/** Fenêtre redimensionnée : même largeur (barre d'adresse du téléphone, clavier), seul le cadre change, sans tout redessiner. */
+function resizeGraph() {
+  const f = $('#fig'); if (!svg || !f.clientWidth) return drawGraph();
+  if (f.clientWidth !== drawnW) return drawGraph();
+  svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-gzoom]'); if (b && svg) svg.transition().duration(250).call(zoom.scaleBy, +b.dataset.gzoom > 0 ? 1.4 : 1 / 1.4); });
 
 /** Case « Tous » en tête de liste : cochée si tout est coché, à moitié sinon ; un clic coche tout, ou décoche tout si tout l'était. */
 const MASTERS = {
@@ -250,7 +279,7 @@ $('#filters').addEventListener('input', e => {
 // API Fullscreen quand le navigateur la permet ; sinon (iPhone) la zone occupe toute la fenêtre.
 var FS = null; // var : modal() peut être appelé avant cette ligne au démarrage
 function fsRedraw() {
-  for (const b of document.querySelectorAll('[data-fs]')) b.textContent = b.closest('.fsbox')?.classList.contains('fs-on') ? '✕ Quitter le plein écran' : '⛶ Plein écran';
+  for (const b of document.querySelectorAll('[data-fs]')) { const on = b.closest('.fsbox')?.classList.contains('fs-on'); if ('fsShort' in b.dataset) { b.textContent = on ? '✕' : '⛶'; b.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran'); } else b.textContent = on ? '✕ Quitter le plein écran' : '⛶ Plein écran'; }
   document.body.classList.toggle('fs-lock', !!FS);
   if (view === 'arbre') REL.render(); else if (view === 'carte') MAP.render(); else if (view === 'graphe' && svg) { const f = $('#fig'); svg.attr('viewBox', [-f.clientWidth / 2, -f.clientHeight / 2, f.clientWidth, f.clientHeight]); }
 }
@@ -269,4 +298,4 @@ function setSel(v) { sel = v; }
 function setSelL(v) { selL = v; }
 /** Onglet quitté : la disposition du graphe caché ne tourne plus pour rien. */
 const pauseGraph = () => { if (!sim) return; if (sim.alpha() > .05) lastLay = ''; sim.stop(); }; // disposition pas finie : elle reprendra en entier
-export { HLPATH, V, clearSel, drawGraph, pauseGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
+export { HLPATH, V, clearSel, drawGraph, fitAll, resizeGraph, pauseGraph, filters, focusNode, fsExit, hl, linkPanel, pos, sel, selL, setHLPATH, setSel, setSelL, svg, zoom };
