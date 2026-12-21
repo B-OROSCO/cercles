@@ -298,7 +298,7 @@ async function mailBox(r, msg = '') {
 function deleteMe() {
   modal(`<h3>Supprimer mon compte</h3>
     <p>Votre compte et <b>toutes les données qu'il contient</b> (personnes, cercles, évènements, liens, images et documents) seront effacés du serveur, ainsi que vos partages. C'est définitif.</p>
-    <p class="note">Pensez à télécharger d'abord la sauvegarde complète (onglet Données) si vous voulez en garder une copie.</p>
+    <p class="note">Pensez à télécharger d'abord vos données et vos fichiers (onglet Données) si vous voulez en garder une copie.</p>
     <label>Votre mot de passe, pour confirmer <input name="pw" type="password" autocomplete="current-password" required></label>
     <p class="msg" id="err"></p>`,
   async f => {
@@ -317,7 +317,7 @@ async function logout() {
 }
 if (S.remote) {
   onSync(renderAcct); renderAcct(); renderBanner();
-  $('#dnote').textContent = 'Vos données sont enregistrées sur le serveur, dans votre compte, images et documents compris. La sauvegarde complète vous en donne une copie sur votre ordinateur.';
+  $('#dnote').textContent = 'Vos données sont enregistrées sur le serveur, dans votre compte, images et documents compris. Le téléchargement des données et des fichiers vous en donne une copie sur votre ordinateur.';
   addEventListener('beforeunload', e => { if (pending()) { flush(); e.preventDefault(); } });
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-act]')?.dataset.act;

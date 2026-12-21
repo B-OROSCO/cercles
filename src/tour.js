@@ -14,7 +14,7 @@ export const STEPS = [
   { view: 'arbre', target: '#rfig', title: 'L\'arbre familial', text: 'À partir des liens parent / enfant et conjoints, l\'arbre se construit autour de la personne choisie. Cliquez une carte pour la mettre au centre ; le bouton « Imprimer l\'arbre » prépare une page A4.' },
   { view: 'evenements', target: '#v-evenements .bar', title: 'Les évènements', text: 'Repas, mariages, sorties, réunions… En liste ou en calendrier, avec photos et documents joints. Ce sont eux qui tissent les liens du graphe.' },
   { view: 'graphe', target: '#k-open', title: 'Tout retrouver', text: 'Ctrl K (ou ce bouton) cherche partout : personnes, évènements, cercles. Les boutons à côté changent le thème clair / sombre et la densité de l\'affichage.' },
-  { view: 'donnees', target: '#v-donnees .box', title: 'Vos données', text: 'Importez vos contacts (Google, iPhone, Outlook) ou un arbre GEDCOM, vérifiez les doublons, et téléchargez une sauvegarde complète. C\'est aussi ici qu\'on efface l\'exemple pour repartir de zéro.' },
+  { view: 'donnees', target: '#v-donnees .box', title: 'Vos données', text: 'Importez vos contacts (Google, iPhone, Outlook) ou un arbre GEDCOM, vérifiez les doublons, et téléchargez vos données et vos fichiers. C\'est aussi ici qu\'on efface l\'exemple pour repartir de zéro.' },
 ];
 
 let st = null; // { i, box, ring, opener, ctx }

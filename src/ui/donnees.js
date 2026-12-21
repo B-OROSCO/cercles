@@ -1,6 +1,7 @@
 // Onglet Données : rappels, sauvegardes, historique, export et import JSON.
 import { today, norm, sample, roleOf, fileIds } from '../model.js';
 import { clearFiles, deleteFiles, exportFiles, forgetURL, importFiles, missingFiles, fmtSize } from '../files.js';
+import { makeZip, readZip } from '../zip.js';
 import { S, COLLS, api, flush } from '../server.js';
 import { dataTable } from '../table.js';
 import { sortPeople, personLabel } from '../psort.js';
@@ -20,7 +21,7 @@ let RAP = null;
 async function renderSuivi() {
   const el = $('#suivi'); if (!el) return;
   const local = !S.remote;
-  const off = what => `<p class="note">${what} fonctionne avec un compte sur le serveur. Dans ce navigateur, utilisez « Télécharger la sauvegarde complète » ci-dessous.</p>`;
+  const off = what => `<p class="note">${what} fonctionne avec un compte sur le serveur. Dans ce navigateur, téléchargez les données et les fichiers ci-dessous.</p>`;
   el.innerHTML = `<div class="grid2" style="margin-top:20px">
     <div class="box" id="s-rap"><h3>Rappels d'anniversaires</h3>
       <p class="note" style="margin:0 0 10px">Anniversaires de naissance, de mariage et de PACS (sans divorce enregistré), pour ne plus en oublier.</p>
@@ -114,49 +115,98 @@ const SHOW_MAX = 300_000;
 function showJSON() {
   const t = exportJSON(), o = $('#out');
   if (t.length <= SHOW_MAX) { o.value = t; o.placeholder = ''; return; }
-  o.value = ''; o.placeholder = `Export de ${fmtSize(new Blob([t]).size)}, trop long pour être affiché ici : utilisez « Copier le JSON » ou la sauvegarde complète.`;
+  o.value = ''; o.placeholder = `Export de ${fmtSize(new Blob([t]).size)}, trop long pour être affiché ici : utilisez « Copier le JSON » ou « Télécharger les données (texte) ».`;
 }
 /* ---------- données ---------- */
 $('#copy').addEventListener('click', async () => { const t = exportJSON(); try { await navigator.clipboard.writeText(t); $('#m1').textContent = 'JSON copié dans le presse-papiers.'; } catch { $('#out').value = t; $('#out').select(); $('#m1').textContent = 'Copie bloquée : le texte est sélectionné, utilisez Ctrl+C.'; } });
-// Sauvegarde complète : les données et le contenu de toutes les pièces jointes.
+const dataOnly = () => ({ cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores });
+const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+/** Nom et type de chaque fichier cité (portraits des personnes, pièces jointes des évènements). */
+const fileMeta = d => new Map([...d.personnes.flatMap(p => p.portraits || []), ...d.evenements.flatMap(e => e.fichiers || [])].map(f => [f.id, { nom: f.nom || 'fichier', type: f.type || '' }]));
+// Nom dans l'archive : l'identifiant d'abord (pour réassocier), puis le nom d'origine, lisible.
+const zipName = (id, nom) => `fichiers/${id}__${String(nom).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 120)}`;
+// Sauvegarde en deux parties : le texte (données) et les fichiers (archive ZIP).
+$('#dljson').addEventListener('click', () => {
+  save(new Blob([JSON.stringify(dataOnly())], { type: 'application/json' }), `cercles-${today()}.json`);
+  $('#m1').textContent = 'Données téléchargées (texte seul). Les portraits et pièces jointes sont dans l\'archive des fichiers.';
+});
+$('#dlzip').addEventListener('click', async () => {
+  const meta = fileMeta(D), ids = [...meta.keys()];
+  if (!ids.length) { $('#m1').textContent = 'Aucun portrait ni pièce jointe à télécharger.'; return; }
+  $('#m1').textContent = 'Préparation de l\'archive des fichiers…';
+  const blobs = await exportFiles(ids, true).catch(() => ({}));
+  const zip = await makeZip(Object.entries(blobs).map(([id, b]) => ({ name: zipName(id, meta.get(id).nom), data: b })));
+  save(zip, `cercles-fichiers-${today()}.zip`);
+  const n = Object.keys(blobs).length, lost = ids.length - n;
+  $('#m1').textContent = `Archive téléchargée : ${plural(n, 'fichier', 'fichiers')}${lost ? ` (${plural(lost, 'introuvable', 'introuvables')})` : ''}.`;
+});
+// Sauvegarde en un seul fichier : les données et le contenu de tous les fichiers.
 $('#dl').addEventListener('click', async () => {
   $('#m1').textContent = 'Préparation de la sauvegarde…';
   const ids = fileIds(D);
   const fichiers = await exportFiles(ids).catch(() => ({}));
-  const data = { cercles: D.cercles, personnes: D.personnes, evenements: D.evenements, liens: D.liens, masques: D.masques, rejets: D.rejets, ignores: D.ignores, fichiers };
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = `cercles-${today()}.json`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'pièce jointe', 'pièces jointes')}.` : 'Sauvegarde téléchargée.';
+  save(new Blob([JSON.stringify({ ...dataOnly(), fichiers })], { type: 'application/json' }), `cercles-${today()}.json`);
+  $('#m1').textContent = ids.length ? `Sauvegarde téléchargée, avec ${plural(Object.keys(fichiers).length, 'fichier', 'fichiers')}.` : 'Sauvegarde téléchargée.';
 });
+/** Fichiers d'archives ZIP rattachés aux identifiants cités par d : par l'identifiant en tête du nom, sinon par le nom d'origine s'il est unique. */
+function matchZip(entries, d) {
+  const meta = fileMeta(d), byName = new Map(), out = {};
+  for (const [id, m] of meta) { const k = m.nom.toLowerCase(); byName.set(k, byName.has(k) ? null : id); }
+  for (const e of entries) {
+    const base = e.name.split('/').pop(), i = base.indexOf('__');
+    const id = i > 0 && meta.has(base.slice(0, i)) ? base.slice(0, i) : byName.get(base.toLowerCase());
+    if (id && !(id in out)) out[id] = new Blob([e.data], { type: meta.get(id).type || '' });
+  }
+  return out;
+}
+const filesMsg = (r, miss) => [
+  r.deja ? `${plural(r.deja, 'fichier déjà présent gardé', 'fichiers déjà présents gardés')} sans le renvoyer.` : '',
+  r.echecs ? (r.echecs > 1 ? `${r.echecs} images ou documents n'ont pas pu être enregistrés.` : 'Une image ou un document n\'a pas pu être enregistré.') : '',
+  miss.length ? `${plural(miss.length, 'image ou document', 'images ou documents')} (portraits, pièces jointes) ${miss.length > 1 ? 'manquent' : 'manque'} : choisissez aussi l'archive des fichiers (.zip).` : '',
+].filter(Boolean).join(' ');
 function reset(d, keepFiles = false) {
   if (!keepFiles) clearFiles().catch(() => {});
   // Les données partagées par d'autres ne font pas partie de « vos » données : elles restent.
   if (S.remote) for (const c of COLLS) { const sh = D[c].filter(x => x._o), ids = new Set(sh.map(x => x.id)); d[c] = [...d[c].filter(x => !ids.has(x.id)), ...sh]; }
   setD(d); F.cer = new Set([...D.cercles.map(c => c.id), '_']); F.ev = null; pos.clear(); setSel(null); commit(); }
-async function importText(t, m) {
+async function importText(t, m, zip = []) {
   let o, d;
   try { o = JSON.parse(t); d = norm(o); } catch { m.textContent = 'Ce texte n\'est pas un export valide.'; return; }
   d.exemple = false;
-  // Fichiers (portraits, pièces jointes) : ceux de la sauvegarde remplacent les anciens ; ceux qu'elle cite sans
-  // les contenir (JSON copié, sauvegarde du serveur) sont gardés s'ils sont déjà là. Seuls les autres sont effacés.
-  const want = new Set(fileIds(d)), given = o.fichiers && typeof o.fichiers === 'object' ? o.fichiers : {};
+  // Fichiers (portraits, pièces jointes) : ceux déjà là sont gardés et réassociés sans être renvoyés ; ceux de la
+  // sauvegarde ou de l'archive ZIP complètent les manquants. Seuls les fichiers que les nouvelles données ne citent plus sont effacés.
+  const want = new Set(fileIds(d)), given = { ...matchZip(zip, d), ...(o.fichiers && typeof o.fichiers === 'object' ? o.fichiers : {}) };
   const drop = fileIds(D).filter(id => !want.has(id));
   if (!want.size) await clearFiles().catch(() => {});
   else if (drop.length) await deleteFiles(drop).catch(() => {});
   drop.forEach(forgetURL);
   const n = Object.keys(given).length;
-  const r = await importFiles(given, (k, tot) => { if (tot > 5) m.textContent = `Import des images et documents : ${k} sur ${tot}…`; }).catch(() => ({ ok: 0, echecs: n }));
-  const miss = await missingFiles([...want].filter(id => !(id in given))).catch(() => []);
+  const r = await importFiles(given, (k, tot) => { if (tot > 5) m.textContent = `Import des images et documents : ${k} sur ${tot}…`; }).catch(() => ({ ok: 0, deja: 0, echecs: n }));
+  const miss = await missingFiles([...want]).catch(() => []);
   reset(d, true);
-  const nf = want.size - miss.length - r.echecs;
-  const warn = [
-    r.echecs ? (r.echecs > 1 ? `${r.echecs} images ou documents n'ont pas pu être enregistrés.` : 'Une image ou un document n\'a pas pu être enregistré.') : '',
-    miss.length ? `${plural(miss.length, 'image ou document', 'images ou documents')} (portraits, pièces jointes) ${miss.length > 1 ? 'manquent' : 'manque'} : importez plutôt la sauvegarde complète (bouton « Télécharger la sauvegarde complète »).` : '',
-  ].filter(Boolean).join(' ');
+  const nf = want.size - miss.length, warn = filesMsg(r, miss);
   m.textContent = `Importé : ${plural(D.personnes.length, 'personne', 'personnes')}, ${plural(D.evenements.length, 'évènement', 'évènements')}${nf > 0 ? `, ${plural(nf, 'image ou document', 'images ou documents')}` : ''}.${warn ? ' ' + warn : ''}`;
 }
+/** Archive ZIP seule : rend aux données actuelles les portraits et pièces jointes qui leur manquent. */
+async function relink(zip, m) {
+  const want = fileIds(D), given = matchZip(zip, D);
+  if (!Object.keys(given).length) { m.textContent = 'Aucun fichier de cette archive ne correspond à vos portraits ou pièces jointes.'; return; }
+  const r = await importFiles(given, (k, tot) => { if (tot > 5) m.textContent = `Import des images et documents : ${k} sur ${tot}…`; });
+  const miss = await missingFiles(want).catch(() => []);
+  commit();
+  m.textContent = `${plural(r.ok, 'fichier réassocié', 'fichiers réassociés')}.${filesMsg(r, miss) ? ' ' + filesMsg(r, miss) : ''}`;
+}
 $('#imp').addEventListener('click', () => importText($('#inp').value, $('#m2')));
-$('#file').addEventListener('change', e => { const f = e.target.files[0]; if (f) f.text().then(t => importText(t, $('#m2'))); });
+// Fichiers choisis : un JSON (données, avec ou sans fichiers) et/ou une ou plusieurs archives ZIP de fichiers.
+$('#file').addEventListener('change', async e => {
+  const fs = [...e.target.files], m = $('#m2'); e.target.value = '';
+  const zips = fs.filter(f => /\.zip$/i.test(f.name) || /zip/.test(f.type)), json = fs.find(f => !zips.includes(f));
+  let zip = [];
+  try { for (const z of zips) { m.textContent = `Lecture de ${z.name}…`; zip = zip.concat(await readZip(z)); } }
+  catch (err) { m.textContent = err.message || 'Archive illisible.'; return; }
+  if (json) importText(await json.text(), m, zip);
+  else if (zip.length) relink(zip, m);
+});
 $('#demo').addEventListener('click', () => ask('Remplacer toutes vos données par l\'exemple ?', () => reset(sample())));
 $('#wipe').addEventListener('click', () => ask('Effacer toutes les personnes, cercles, évènements et liens ? Pensez à exporter avant.', () => reset(emptyData())));
 
