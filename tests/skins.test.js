@@ -29,6 +29,6 @@ describe('skins', () => {
     }
   });
   it('chaque skin du style est proposé dans la liste', () => {
-    expect([...css.matchAll(/^(?::root,)?\[data-skin=(\w+)\]/gm)].map(m => m[1])).toEqual(SKINS.map(s => s.id));
+    expect([...css.matchAll(/^(?::root,)?\[data-skin=(\w+)\]\{/gm)].map(m => m[1])).toEqual(SKINS.map(s => s.id));
   });
 });
