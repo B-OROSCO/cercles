@@ -4,7 +4,8 @@
 declare(strict_types=1);
 
 const CX_RM_COOKIE = 'cercles_rm';
-const CX_LINK_TTL = ['reinit' => 3600, 'connexion' => 900];   // lien « nouveau mot de passe » : 1 h ; lien de connexion : 15 min
+const CX_LINK_TTL = ['reinit' => 3600, 'connexion' => 900, 'code' => 900];   // lien « nouveau mot de passe » : 1 h ; lien et code de connexion : 15 min
+const CX_CODE_TRIES = 5;                                     // code de connexion : 5 essais, puis il faut en demander un autre
 const CX_RM_GRACE = 120;                                     // ancien jeton encore accepté 2 min après sa rotation (onglets ouverts en même temps)
 
 /* ---------- réglages du serveur ---------- */
@@ -182,7 +183,7 @@ function cx_link_new(int $uid, string $kind): string {
 }
 /** Compte correspondant à un lien encore valable, ou null. */
 function cx_link_user(string $t, string $kind): ?array {
-    if (!preg_match('/^[a-f0-9]{48}$/', $t) || !isset(CX_LINK_TTL[$kind])) return null;
+    if (!preg_match('/^[a-f0-9]{48}$/', $t) || ($kind !== 'reinit' && $kind !== 'connexion')) return null;
     $st = cx_db()->prepare('SELECT u.id, u.email, u.pass FROM cx_links l JOIN cx_users u ON u.id = l.user_id WHERE l.token = ? AND l.kind = ? AND l.expires > ?');
     $st->execute([hash('sha256', $t), $kind, cx_time()]);
     return $st->fetch() ?: null;
@@ -210,8 +211,11 @@ function lien_email(): void {
         $t = cx_link_new((int)$u['id'], $kind);
         $url = $base . '#' . $kind . '=' . $t;
         if ($kind === 'connexion') {
-            $subject = 'Votre lien de connexion à Cercles';
-            $body = "Bonjour,\n\nPour vous connecter à Cercles sans mot de passe, ouvrez ce lien (valable 15 minutes, une seule fois) :\n\n$url\n\n";
+            // Un code à taper en plus du lien : sur iPhone, l'app installée sur l'écran d'accueil ne partage pas sa connexion
+            // avec Safari, où s'ouvrent les liens des e-mails.
+            $code = cx_code_new((int)$u['id']);
+            $subject = "Cercles : votre code de connexion $code";
+            $body = "Bonjour,\n\nVotre code de connexion à Cercles : " . substr($code, 0, 3) . ' ' . substr($code, 3) . "\n\nTapez-le dans l'application (valable 15 minutes).\n\nOu ouvrez ce lien pour vous connecter dans ce navigateur (valable 15 minutes, une seule fois) :\n\n$url\n\n";
         } else {
             $subject = 'Choisir un nouveau mot de passe pour Cercles';
             $body = "Bonjour,\n\nPour choisir un nouveau mot de passe, ouvrez ce lien (valable 1 heure, une seule fois) :\n\n$url\n\n";
@@ -223,6 +227,50 @@ function lien_email(): void {
     $wait = 0.8 - (microtime(true) - $t0);
     if ($wait > 0) usleep((int)($wait * 1e6));
     cx_json(['ok' => true]);
+}
+/** Code de connexion à 6 chiffres (empreinte en base, liée au compte), remplace le précédent. */
+function cx_code_new(int $uid): string {
+    $c = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $db = cx_db();
+    $db->prepare('DELETE FROM cx_links WHERE user_id = ? AND kind = ?')->execute([$uid, 'code']);
+    $db->prepare('INSERT INTO cx_links (token, user_id, kind, expires) VALUES (?, ?, ?, ?)')->execute([cx_code_hash($uid, $c), $uid, 'code', cx_time(CX_LINK_TTL['code'])]);
+    return $c;
+}
+function cx_code_hash(int $uid, string $c): string { return hash('sha256', "cercles-code:$uid:$c"); }
+/**
+ * Connexion avec le code reçu par e-mail : { email, code, souvenir }.
+ * Au bout de CX_CODE_TRIES erreurs, le code est effacé : il faut en demander un nouveau.
+ */
+function code(): void {
+    $b = cx_body();
+    $email = strtolower(trim((string)($b['email'] ?? '')));
+    $c = preg_replace('/\D/', '', (string)($b['code'] ?? ''));
+    $db = cx_db();
+    $db->prepare('DELETE FROM cx_attempts WHERE tried < ?')->execute([cx_time(-900)]);
+    $key = 'mc:' . substr(hash('sha256', $email), 0, 40);
+    $st = $db->prepare('SELECT COUNT(*) FROM cx_attempts WHERE ip = ?');
+    $st->execute([$key]);
+    $n = (int)$st->fetchColumn();
+    $st = $db->prepare('SELECT id, pass FROM cx_users WHERE email = ?');
+    $st->execute([$email]);
+    $u = $st->fetch();
+    $ok = false;
+    if ($u && $n < CX_CODE_TRIES && strlen($c) === 6) {
+        $st = $db->prepare('SELECT 1 FROM cx_links WHERE user_id = ? AND kind = ? AND token = ? AND expires > ?');
+        $st->execute([(int)$u['id'], 'code', cx_code_hash((int)$u['id'], $c), cx_time()]);
+        $ok = (bool)$st->fetchColumn() && strpos((string)$u['pass'], '!') !== 0;
+    }
+    if (!$ok) {
+        $db->prepare('INSERT INTO cx_attempts (ip, tried) VALUES (?, ?)')->execute([$key, cx_time()]);
+        if ($u && $n + 1 >= CX_CODE_TRIES) $db->prepare('DELETE FROM cx_links WHERE user_id = ? AND kind = ?')->execute([(int)$u['id'], 'code']);
+        usleep(400000);
+        cx_fail($n + 1 >= CX_CODE_TRIES ? 'Trop d\'erreurs : demandez un nouveau code.' : 'Code incorrect ou expiré.', $n + 1 >= CX_CODE_TRIES ? 429 : 401);
+    }
+    $id = (int)$u['id'];
+    $db->prepare('DELETE FROM cx_links WHERE user_id = ? AND kind IN (?, ?)')->execute([$id, 'code', 'connexion']);
+    $db->prepare('DELETE FROM cx_attempts WHERE ip = ?')->execute([$key]);
+    cx_open($id, !empty($b['souvenir']));
+    cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }
 /** Ce qu'un lien permet, sans l'utiliser : { email, kind }. */
 function lien_info(): void {
@@ -252,7 +300,7 @@ function connexion(): void {
     $b = cx_body();
     $u = cx_link_user((string)($b['token'] ?? ''), 'connexion');
     if (!$u || strpos((string)$u['pass'], '!') === 0) cx_fail('Ce lien n\'est plus valable (il sert une seule fois et expire vite). Demandez-en un nouveau.', 404);
-    cx_db()->prepare('DELETE FROM cx_links WHERE user_id = ? AND kind = ?')->execute([(int)$u['id'], 'connexion']);
+    cx_db()->prepare('DELETE FROM cx_links WHERE user_id = ? AND kind IN (?, ?)')->execute([(int)$u['id'], 'connexion', 'code']);
     cx_open((int)$u['id'], !empty($b['souvenir']));
     cx_json(['user' => cx_user(), 'contact' => cx_contact()]);
 }

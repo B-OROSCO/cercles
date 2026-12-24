@@ -1,7 +1,7 @@
 <?php
 // API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|fileids|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
 // |hist|undo|backups|backup_get|restore|reminders|reminders_set|ics|cron
-// |lien|lien_email|reinit|connexion|appareils|mail_cfg (accès : acces.php)
+// |lien|lien_email|reinit|connexion|code|appareils|mail_cfg (accès : acces.php)
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/suivi.php';
@@ -34,6 +34,7 @@ try {
         case 'lien_email': lien_email(); break;
         case 'reinit': reinit(); break;
         case 'connexion': connexion(); break;
+        case 'code': code(); break;
         case 'appareils': appareils(cx_require_user()); break;
         case 'mail_cfg': mail_cfg(cx_require_admin()); break;
         case 'data': data(cx_require_user()); break;
