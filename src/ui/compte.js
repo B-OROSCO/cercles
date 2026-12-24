@@ -5,6 +5,7 @@ import { S, COLLS, api, flush, pending, onSync, onRevert, sync } from '../server
 import { privacyHTML } from '../privacy.js';
 import { dataTable } from '../table.js';
 import { personOptions, psortToggle } from '../psort.js';
+import { lookBind, lookHTML } from './apparence.js';
 import { rekeep } from '../keep.js';
 import { all, commit, view } from '../main.js';
 import { $, CT, D, F, alertBox, ask, checked, closeM, esc, fm, localData, modal, plural } from './core.js';
@@ -241,6 +242,7 @@ function openAcct() {
     <p>${esc(S.user.email)}${S.user.role === 'admin' ? ' · <b>administrateur</b> <button type="button" class="sm" data-act="users">Gérer les utilisateurs</button> <button type="button" class="sm" data-act="srvbackup" title="Toutes les tables et toutes les pièces jointes, dans un fichier .zip">Sauvegarde du serveur</button>' : ''}</p>
     <label>Ma fiche <select name="moi" class="psel"><option value="">— non reliée —</option>${personOptions(ps, cur)}</select></label> ${psortToggle()}
     <p class="note">La personne qui vous représente dans vos cercles.</p>
+    ${lookHTML()}
     <fieldset><legend>Changer le mot de passe</legend>
       <label>Mot de passe actuel <input name="pa" type="password" autocomplete="current-password"></label>
       <label>Nouveau (10 caractères minimum) <input name="pn" type="password" autocomplete="new-password"></label>
@@ -264,7 +266,7 @@ function openAcct() {
     } catch (e) { err.textContent = e.message; return false; }
     renderBanner(); all(); if (sel && !String(sel).startsWith('ev:')) panel();
   }, 'Enregistrer', false, '<button type="button" class="ghost danger" data-act="logout">Se déconnecter</button>');
-  devicesBox();
+  lookBind(); devicesBox();
   if (S.user.role === 'admin') mailBox();
 }
 /** Appareils où l'option « Se souvenir de moi » a été cochée : on peut les oublier un par un ou tous sauf celui-ci. */

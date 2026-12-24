@@ -133,6 +133,12 @@ function cx_upsert(string $table, array $cols, array $keys): string {
     if (cx_pg()) return $sql . ' ON CONFLICT (' . implode(', ', $keys) . ') DO UPDATE SET ' . implode(', ', array_map(fn($c) => "$c = EXCLUDED.$c", $upd));
     return $sql . ' ON DUPLICATE KEY UPDATE ' . implode(', ', array_map(fn($c) => "$c = VALUES($c)", $upd));
 }
+/** Préférences du compte : masques, rejets, ignores (données de l'application) et skin (affichage). */
+function cx_prefs(int $uid): array {
+    $st = cx_db()->prepare('SELECT data FROM cx_prefs WHERE user_id = ?');
+    $st->execute([$uid]);
+    return json_decode((string)($st->fetchColumn() ?: '{}'), true) ?: [];
+}
 function cx_data_dir(): string { return __DIR__ . '/data'; }
 
 function cx_https(): bool {

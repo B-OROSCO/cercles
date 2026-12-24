@@ -10,9 +10,14 @@ import '@fontsource/inter/latin-ext-500.css';
 import '@fontsource/inter/latin-ext-600.css';
 import '@fontsource/sora/latin-ext-500.css';
 import '@fontsource/sora/latin-ext-600.css';
+// Titres du skin Parchemin : le navigateur ne télécharge cette police que si ce skin est utilisé.
+import '@fontsource/source-serif-4/latin-600.css';
+import '@fontsource/source-serif-4/latin-ext-600.css';
+import { applyLook, applySkin } from './prefs.js';
 import { S, detect, api, loginScreen, invitationScreen, linkScreen, notInstalledScreen } from './server.js';
 
 async function start() {
+  applyLook(); // avant la connexion : l'écran de connexion a déjà le thème et le skin de cet appareil
   if (await detect()) {
     if (!S.installed) { notInstalledScreen(); return; }
     // Liens reçus par e-mail : le jeton est dans l'ancre (#…), jamais envoyé au serveur dans l'adresse ni gardé dans l'historique.
@@ -22,6 +27,7 @@ async function start() {
     else if (h && (h[1] === 'reinit' || !S.user)) await linkScreen(h[1], h[2]);
     else if (!S.user) await loginScreen();
     S.data = await api('data');
+    applySkin(S.data.skin);
   }
   document.documentElement.classList.toggle('remote', S.remote);
   await import('./main.js');
