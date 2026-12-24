@@ -26,6 +26,7 @@ import { openMembers, renderCircles } from './ui/cercles.js';
 import { openCase, openDup, openIncoh, openLinks, reopenReview } from './ui/qualite.js';
 import { renderKpi } from './ui/indicateurs.js';
 import { formCircle, formEvent, formLink, formPerson } from './ui/formulaires.js';
+import { openLook } from './ui/apparence.js';
 import { isAdmin, renderUsers } from './ui/compte.js';
 
 Object.assign(hooks, { fsExit, reopenReview });
@@ -56,7 +57,7 @@ document.addEventListener('click', e => {
     evall: () => { F.ev = null; filters(); drawGraph(); },
     lkx: () => { setSelL(null); hl(); panel(); },
     pathg: () => showPathInGraph(), pathx: () => { setHLPATH(null); hl(); panel(); },
-    review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), icsdl: () => icsAct('icsdl'), icscopy: () => icsAct('icscopy'), icsnew: () => icsAct('icsnew'), icsdel: () => icsAct('icsdel'), restore: () => doRestore(id), hist: () => openHist(0), histp: () => openHist(+id), undo: () => doUndo(id), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
+    look: () => openLook(), review: () => openReview(), cmembers: () => openMembers(id), qdup: () => openDup(), qcase: () => openCase(), qinc: () => openIncoh(), icsdl: () => icsAct('icsdl'), icscopy: () => icsAct('icscopy'), icsnew: () => icsAct('icsnew'), icsdel: () => icsAct('icsdel'), restore: () => doRestore(id), hist: () => openHist(0), histp: () => openHist(+id), undo: () => doUndo(id), pprint: () => printPerson(id), path: () => openPath(id || ''), chprint: () => printChrono(), tprint: () => REL.printTree(), qlnk: () => openLinks(),
     oe: () => openEvent(id), day: () => openDay(id), nedate: () => formEvent(null, id),
     gomonth: () => { EV.vue = 'mois'; EV.m = +id; renderEvents(); },
     calprev: () => { if (EV.vue === 'mois') { EV.m--; if (EV.m < 0) { EV.m = 11; EV.y--; } } else EV.y--; renderCal(); },
