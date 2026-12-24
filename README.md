@@ -32,6 +32,7 @@ Un carnet de relations personnel. On y range ses proches en **cercles** (famille
 
 - **Visite guidée** : au premier passage d'un nouvel utilisateur (compte neuf, invité ou carnet vide), quelques étapes montrent le graphe, la fiche, les filtres, l'arbre, les évènements, la recherche et l'onglet Données. Un carnet vide peut charger l'exemple d'un clic. Le bouton « ? » du bandeau (ou l'onglet Données) relance la visite.
 - **Accessibilité** : le graphe et l'arbre se parcourent au clavier (Tab pour y entrer, flèches pour passer d'une personne à sa voisine, Entrée pour la choisir, Échap pour désélectionner, Suppr pour masquer dans l'arbre). Lien « Aller au contenu », fenêtres annoncées comme boîtes de dialogue (le focus y reste et revient au bouton d'origine), contrastes vérifiés en clair et en sombre.
+- **Apparence** : six skins au choix (Origine, Lagon, Forêt, Parchemin, Prune, Contraste élevé) depuis Mon compte ou l'onglet Données, chacun en clair et en sombre. Le skin est enregistré avec le compte et suit l'utilisateur sur ses appareils ; le thème clair ou sombre et l'affichage compact restent propres à chaque appareil.
 
 ## Développement
 
@@ -76,7 +77,7 @@ Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.
 | `public/api/` | API PHP (`index.php`), outils communs (`lib.php`), installation (`install.php`) |
 | `src/main.js` | Point d'entrée de l'interface : navigation entre onglets, actions des boutons, rafraîchissement |
 | `src/ui/core.js` | Socle commun : données, enregistrement, fenêtres, petites fonctions d'affichage (n'importe aucun autre module de `src/ui/`) |
-| `src/ui/*.js` | Un module par partie de l'interface : `graphe`, `fiche`, `personnes`, `evenements`, `cercles`, `donnees`, `qualite`, `indicateurs`, `formulaires`, `imports`, `impression`, `compte` |
+| `src/ui/*.js` | Un module par partie de l'interface : `graphe`, `fiche`, `personnes`, `evenements`, `cercles`, `donnees`, `qualite`, `indicateurs`, `formulaires`, `imports`, `impression`, `compte`, `apparence` |
 | `src/model.js` | Modèle de données, types de liens, dates, migration |
 | `src/calendar.js` | Grilles de mois et anniversaires (sans DOM) |
 | `src/relations.js` | Onglet Relations : réseau des liens et arbre familial |
@@ -86,5 +87,6 @@ Les publications suivantes ne touchent ni `api/config.php` ni `api/data/`.
 | `src/kinship.js` | Déduction de la parenté (sans DOM) |
 | `src/files.js` | Pièces jointes dans IndexedDB |
 | `src/contacts.js` | Lecture des fichiers CSV et vCard (sans DOM) |
-| `src/style.css` | Styles (thème clair et sombre) |
+| `src/prefs.js` | Skin, thème clair ou sombre, affichage compact |
+| `src/style.css` | Styles et skins (chacun en clair et en sombre) |
 | `tests/` | Tests unitaires |

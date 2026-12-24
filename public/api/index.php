@@ -1,5 +1,5 @@
 <?php
-// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|password|delete_me|file|fileids|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
+// API Cercles. Appels : index.php?a=session|login|logout|data|sync|profile|skin|password|delete_me|file|fileids|upload|delfiles|clearfiles|users|share|invitation|accept|invite|admin_users|admin_user|backup
 // |hist|undo|backups|backup_get|restore|reminders|reminders_set|ics|cron
 // |lien|lien_email|reinit|connexion|appareils|mail_cfg (accès : acces.php)
 declare(strict_types=1);
@@ -39,6 +39,7 @@ try {
         case 'data': data(cx_require_user()); break;
         case 'sync': sync(cx_require_user()); break;
         case 'profile': profile(cx_require_user()); break;
+        case 'skin': skin(cx_require_user()); break;
         case 'password': password(cx_require_user()); break;
         case 'delete_me': delete_me(cx_require_user()); break;
         case 'upload': upload(cx_require_user()); break;
@@ -110,12 +111,11 @@ function data(array $u): void {
     $st = $db->prepare('SELECT coll, data FROM cx_items WHERE owner_id = ?');
     $st->execute([$u['id']]);
     foreach ($st as $r) if (isset($out[$r['coll']])) $out[$r['coll']][] = json_decode($r['data'], true);
-    $st = $db->prepare('SELECT data FROM cx_prefs WHERE user_id = ?');
-    $st->execute([$u['id']]);
-    $p = json_decode((string)($st->fetchColumn() ?: '{}'), true) ?: [];
+    $p = cx_prefs((int)$u['id']);
     $out['masques'] = $p['masques'] ?? [];
     $out['rejets'] = $p['rejets'] ?? [];
     $out['ignores'] = $p['ignores'] ?? [];
+    $out['skin'] = $p['skin'] ?? '';
     $out['vide'] = !$out['cercles'] && !$out['personnes'] && !$out['evenements'] && !$out['liens'];
     // Ce que les autres partagent avec moi, marqué _o (propriétaire) et _w (modifiable).
     $out['recus'] = [];
@@ -187,7 +187,7 @@ function sync(array $u): void {
         }
     }
     if (isset($b['prefs']) && is_array($b['prefs'])) {
-        $p = ['masques' => array_values(array_filter((array)($b['prefs']['masques'] ?? []), 'is_string')), 'rejets' => array_values(array_filter((array)($b['prefs']['rejets'] ?? []), 'is_string')), 'ignores' => array_values(array_filter((array)($b['prefs']['ignores'] ?? []), 'is_string'))];
+        $p = ['masques' => array_values(array_filter((array)($b['prefs']['masques'] ?? []), 'is_string')), 'rejets' => array_values(array_filter((array)($b['prefs']['rejets'] ?? []), 'is_string')), 'ignores' => array_values(array_filter((array)($b['prefs']['ignores'] ?? []), 'is_string'))] + cx_prefs($me);
         $db->prepare(cx_upsert('cx_prefs', ['user_id', 'data'], ['user_id']))->execute([$me, json_encode($p, JSON_UNESCAPED_UNICODE)]);
     }
     $db->commit();
@@ -244,6 +244,15 @@ function profile(array $u): void {
     if ($pid !== null && !cx_valid_id($pid)) cx_fail('Personne invalide.');
     cx_db()->prepare('UPDATE cx_users SET personne_id = ? WHERE id = ?')->execute([$pid, $u['id']]);
     cx_json(['user' => cx_user()]);
+}
+
+/** Skin choisi dans Mon compte : rangé avec les préférences du compte, il suit l'utilisateur sur tous ses appareils. */
+function skin(array $u): void {
+    $k = (string)(cx_body()['skin'] ?? '');
+    if (!preg_match('/^[a-z]{1,20}$/', $k)) cx_fail('Skin inconnu.');
+    $p = ['skin' => $k] + cx_prefs((int)$u['id']);
+    cx_db()->prepare(cx_upsert('cx_prefs', ['user_id', 'data'], ['user_id']))->execute([$u['id'], json_encode($p, JSON_UNESCAPED_UNICODE)]);
+    cx_json(['skin' => $k]);
 }
 
 function password(array $u): void {

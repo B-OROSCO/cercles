@@ -84,9 +84,7 @@ function cx_user_data(int $uid): array {
     $st = $db->prepare('SELECT coll, data FROM cx_items WHERE owner_id = ? ORDER BY coll, id');
     $st->execute([$uid]);
     foreach ($st as $r) if (isset($out[$r['coll']])) $out[$r['coll']][] = json_decode((string)$r['data'], true);
-    $st = $db->prepare('SELECT data FROM cx_prefs WHERE user_id = ?');
-    $st->execute([$uid]);
-    $p = json_decode((string)($st->fetchColumn() ?: '{}'), true) ?: [];
+    $p = cx_prefs($uid);
     foreach (['masques', 'rejets', 'ignores'] as $k) $out[$k] = $p[$k] ?? [];
     return $out;
 }
@@ -151,7 +149,7 @@ function restore(array $u): void {
     $db->prepare('DELETE FROM cx_items WHERE owner_id = ?')->execute([$me]);
     $ins = $db->prepare('INSERT INTO cx_items (owner_id, coll, id, data, updated) VALUES (?, ?, ?, ?, ?)');
     foreach (CX_COLLS as $c) foreach (($d[$c] ?? []) as $o) if (is_array($o) && cx_valid_id($o['id'] ?? null)) $ins->execute([$me, $c, $o['id'], json_encode($o, JSON_UNESCAPED_UNICODE), cx_time()]);
-    $p = ['masques' => $d['masques'] ?? [], 'rejets' => $d['rejets'] ?? [], 'ignores' => $d['ignores'] ?? []];
+    $p = ['masques' => $d['masques'] ?? [], 'rejets' => $d['rejets'] ?? [], 'ignores' => $d['ignores'] ?? []] + cx_prefs($me);
     $db->prepare(cx_upsert('cx_prefs', ['user_id', 'data'], ['user_id']))->execute([$me, json_encode($p, JSON_UNESCAPED_UNICODE)]);
     // Partages de cercles qui n'existent plus.
     $ids = array_map(fn($c) => (string)($c['id'] ?? ''), $d['cercles'] ?? []);
