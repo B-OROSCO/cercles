@@ -151,6 +151,11 @@ function cx_session(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
     ini_set('session.use_strict_mode', '1');   // refuse un identifiant de session inventé
     ini_set('session.use_only_cookies', '1');
+    // Sessions rangées dans api/data/sessions (fermé au web) : chez un hébergeur mutualisé, le dossier commun est vidé
+    // au bout de 24 min d'inactivité par défaut, ce qui déconnectait bien avant les 4 h prévues.
+    $dir = cx_data_dir() . '/sessions';
+    if (is_dir($dir) || @mkdir($dir, 0700, true)) ini_set('session.save_path', $dir);
+    ini_set('session.gc_maxlifetime', (string)CX_IDLE);
     session_name('cercles_sid');
     session_set_cookie_params(cx_cookie_params());
     session_start();

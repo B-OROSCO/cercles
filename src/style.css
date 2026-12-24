@@ -321,7 +321,10 @@ ul.devs li{line-height:1.4}
 #login .lhint{margin:-8px 0 0 26px;font-size:12px}
 #login .llinks{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;margin:0;font-size:13px}
 #login .llinks .link{font-weight:500}
-#login input{padding:10px 12px;border:1px solid var(--line);border-radius:calc(10px*var(--rk));background:var(--bg)}
+#login .lor{display:flex;align-items:center;gap:10px;margin:2px 0 -4px;font-size:12px;color:var(--mute)}
+#login .lor::before,#login .lor::after{content:"";flex:1;border-top:1px solid var(--line)}
+#login input.lcode{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
+#login input{font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:calc(10px*var(--rk));background:var(--bg)}
 #login .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:calc(10px*var(--rk));text-decoration:none}
 #acct{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none;padding-bottom:6px}
 #acct button{min-height:36px;background:transparent;color:#fff;border-color:var(--bline);font-size:14px}

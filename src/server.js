@@ -180,49 +180,95 @@ const loginBox = () => {
   el.hidden = false;
   return el;
 };
-const remember = (checked = false) => `<label class="lcheck"><input type="checkbox" name="souvenir"${checked ? ' checked' : ''}> Se souvenir de moi sur cet appareil</label>
-  <p class="note lhint">30 jours sans avoir à se reconnecter. À éviter sur un ordinateur partagé.</p>`;
+const remember = (checked = true) => `<label class="lcheck"><input type="checkbox" name="souvenir"${checked ? ' checked' : ''}> Rester connecté sur cet appareil (30 jours)</label>
+  <p class="note lhint">Décochez sur un ordinateur partagé.</p>`;
 /** Connexion réussie : l'écran disparaît et la promesse est résolue avec l'utilisateur. */
 const done = (el, r, resolve) => { S.user = r.user; S.contact = r.contact || null; el.hidden = true; el.innerHTML = ''; resolve(r.user); };
 const LINK_GONE = 'Ce lien n\'est plus valable (il sert une seule fois et expire vite). Demandez-en un nouveau.';
+const validEmail = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
 
-/** Affiche l'écran de connexion et résout avec l'utilisateur connecté. */
+/**
+ * Affiche l'écran de connexion et résout avec l'utilisateur connecté.
+ * Deux façons d'entrer : le mot de passe, ou un code à 6 chiffres reçu par e-mail (avec un lien dans le même e-mail).
+ * Le code sert surtout sur iPhone : l'app installée sur l'écran d'accueil ne partage pas sa connexion avec Safari,
+ * où s'ouvrent les liens des e-mails.
+ */
 export function loginScreen(message = '', email = '') {
   return new Promise(resolve => {
     const el = loginBox();
+    let keep = true;   // « Rester connecté », gardé d'un écran à l'autre
     const show = (msg, mail) => {
       el.innerHTML = `<form class="lbox" novalidate>
         <h1>Cercles de relations</h1>
         <p class="note">${esc(msg || 'Connectez-vous pour accéder à vos cercles.')}</p>
-        <label>E-mail<input name="email" type="email" autocomplete="username" required value="${esc(mail)}"></label>
-        <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
-        ${remember()}
+        <label>E-mail<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required value="${esc(mail)}"></label>
+        <label>Mot de passe<input name="password" type="password" autocomplete="current-password"></label>
+        ${remember(keep)}
         <p class="msg" role="alert"></p>
         <button class="pri">Se connecter</button>
-        <p class="llinks"><button type="button" class="link" data-l="reinit">Mot de passe oublié ?</button>
-          <button type="button" class="link" data-l="connexion">Recevoir un lien de connexion par e-mail</button></p>
+        <p class="lor"><span>ou, sans mot de passe</span></p>
+        <button type="button" data-l="code">Recevoir un code par e-mail</button>
+        <p class="llinks"><button type="button" class="link" data-l="reinit">Mot de passe oublié ?</button></p>
         ${privacyBox()}
       </form>`;
       const f = el.querySelector('form'), m = el.querySelector('.msg');
       (mail ? f.password : f.email).focus();
-      el.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => askLink(b.dataset.l, f.email.value.trim())));
+      f.souvenir.addEventListener('change', () => { keep = f.souvenir.checked; });
+      el.querySelector('[data-l=reinit]').addEventListener('click', () => askReset(f.email.value.trim()));
+      el.querySelector('[data-l=code]').addEventListener('click', () => {
+        const v = f.email.value.trim();
+        if (!validEmail(v)) { m.textContent = 'Indiquez d\'abord l\'adresse e-mail de votre compte.'; f.email.focus(); return; }
+        sendCode(v, m, el.querySelector('[data-l=code]'));
+      });
       f.addEventListener('submit', async e => {
         e.preventDefault(); m.textContent = '';
+        if (!f.password.value) { m.textContent = 'Saisissez votre mot de passe, ou recevez un code par e-mail.'; f.password.focus(); return; }
         const b = f.querySelector('button.pri'); b.disabled = true;
         try { done(el, await api('login', { email: f.email.value.trim(), password: f.password.value, souvenir: f.souvenir.checked }), resolve); }
         catch (err) { m.textContent = err.message; f.password.select(); }
         b.disabled = false;
       });
     };
-    /** Mot de passe oublié ou connexion sans mot de passe : un lien est envoyé par e-mail. */
-    const askLink = (kind, mail) => {
-      const reinit = kind === 'reinit';
+    /** Envoie le code (et le lien) par e-mail, puis affiche la saisie du code. */
+    const sendCode = async (v, m, b) => {
+      m.textContent = ''; b.disabled = true;
+      try { await api('lien_email', { email: v, kind: 'connexion' }); askCode(v); }
+      catch (err) { m.textContent = err.message; b.disabled = false; }
+    };
+    const askCode = v => {
       el.innerHTML = `<form class="lbox" novalidate>
-        <h1>${reinit ? 'Mot de passe oublié' : 'Connexion sans mot de passe'}</h1>
-        <p class="note">${reinit
-          ? 'Indiquez l\'adresse de votre compte : vous recevrez un lien pour choisir un nouveau mot de passe (valable 1 heure).'
-          : 'Indiquez l\'adresse de votre compte : vous recevrez un lien qui vous connecte directement (valable 15 minutes, une seule fois).'}</p>
-        <label>E-mail<input name="email" type="email" autocomplete="username" required value="${esc(mail)}"></label>
+        <h1>Regardez vos e-mails</h1>
+        <p class="note">Si un compte existe pour <b>${esc(v)}</b>, un code à 6 chiffres vient de lui être envoyé (valable 15 minutes). Il peut mettre une minute à arriver : regardez aussi dans les indésirables.</p>
+        <input type="email" name="email" value="${esc(v)}" autocomplete="username" hidden>
+        <label>Code reçu<input name="code" class="lcode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" placeholder="123 456" required></label>
+        ${remember(keep)}
+        <p class="msg" role="alert"></p>
+        <button class="pri">Me connecter</button>
+        <p class="llinks"><button type="button" class="link" data-again>Renvoyer un code</button><button type="button" class="link" data-back>Retour</button></p>
+      </form>`;
+      const f = el.querySelector('form'), m = el.querySelector('.msg');
+      f.code.focus();
+      f.souvenir.addEventListener('change', () => { keep = f.souvenir.checked; });
+      el.querySelector('[data-back]').addEventListener('click', () => show('', v));
+      el.querySelector('[data-again]').addEventListener('click', e => sendCode(v, m, e.currentTarget));
+      const go = async () => {
+        m.textContent = '';
+        const c = f.code.value.replace(/\D/g, '');
+        if (c.length !== 6) { m.textContent = 'Le code a 6 chiffres.'; return; }
+        const b = f.querySelector('button.pri'); b.disabled = true;
+        try { done(el, await api('code', { email: v, code: c, souvenir: f.souvenir.checked }), resolve); }
+        catch (err) { m.textContent = err.message; f.code.select(); b.disabled = false; }
+      };
+      // Code collé ou proposé par le clavier de l'iPhone : connexion dès qu'il est complet.
+      f.code.addEventListener('input', () => { if (f.code.value.replace(/\D/g, '').length === 6) go(); });
+      f.addEventListener('submit', e => { e.preventDefault(); go(); });
+    };
+    /** Mot de passe oublié : un lien est envoyé par e-mail pour en choisir un nouveau. */
+    const askReset = mail => {
+      el.innerHTML = `<form class="lbox" novalidate>
+        <h1>Mot de passe oublié</h1>
+        <p class="note">Indiquez l'adresse de votre compte : vous recevrez un lien pour choisir un nouveau mot de passe (valable 1 heure).</p>
+        <label>E-mail<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required value="${esc(mail)}"></label>
         <p class="msg" role="alert"></p>
         <button class="pri">Recevoir le lien</button>
         <p class="llinks"><button type="button" class="link" data-back>Retour à la connexion</button></p>
@@ -233,13 +279,13 @@ export function loginScreen(message = '', email = '') {
       f.addEventListener('submit', async e => {
         e.preventDefault(); m.textContent = '';
         const v = f.email.value.trim();
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { m.textContent = 'Adresse e-mail invalide.'; return; }
+        if (!validEmail(v)) { m.textContent = 'Adresse e-mail invalide.'; return; }
         const b = f.querySelector('button.pri'); b.disabled = true;
         try {
-          await api('lien_email', { email: v, kind });
+          await api('lien_email', { email: v, kind: 'reinit' });
           el.querySelector('.lbox').innerHTML = `<h1>Regardez vos e-mails</h1>
-            <p>Si un compte existe pour <b>${esc(v)}</b>, un e-mail vient de lui être envoyé avec ${reinit ? 'un lien pour choisir un nouveau mot de passe' : 'un lien de connexion'}.</p>
-            <p class="note">Il peut mettre quelques minutes à arriver : pensez à regarder dans les courriers indésirables. Vous pouvez fermer cette page.</p>
+            <p>Si un compte existe pour <b>${esc(v)}</b>, un e-mail vient de lui être envoyé avec un lien pour choisir un nouveau mot de passe.</p>
+            <p class="note">Il peut mettre quelques minutes à arriver : pensez à regarder dans les courriers indésirables. Sur iPhone, le lien s'ouvre dans Safari : une fois le mot de passe choisi, revenez dans l'app et connectez-vous avec.</p>
             <p class="llinks"><button type="button" class="link" data-back>Retour à la connexion</button></p>`;
           el.querySelector('[data-back]').addEventListener('click', () => show('', v));
         } catch (err) { m.textContent = err.message; b.disabled = false; }
